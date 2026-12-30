@@ -21,6 +21,7 @@ import {
 import { contributionsFor } from './contributions'
 import { iconLibraryState, loadIconLibrary } from '../icons/iconLibrary'
 import { isIconName } from '../icons/registry'
+import { isPlainPath } from './modOpenPath'
 import { callHost } from './hostApi'
 import type { NoteEvent } from './noteEvents'
 import { workerSource } from './workerBootstrap'
@@ -384,6 +385,8 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
             return next
         },
         noteEvent(e) {
+            // a mod reaches no dot folder by `notes.read` either
+            if (!isPlainPath(e.path)) return
             for (const m of [...running.values()]) {
                 if (!m.manifest.adds.hooks?.includes(e.kind)) continue
                 const withText = m.manifest.permissions.includes('notes:read')

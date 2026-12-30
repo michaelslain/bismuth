@@ -5,7 +5,8 @@
 import { readFileSync } from 'node:fs'
 import { fail, flag, optionalVault } from './args'
 import { resolveRunRegistryBase, runRegistryBlocked, tokenForPort } from '../../core/src/runRegistry'
-import { AGENT_KEY_HEADER, agentRoute } from '../../core/src/ownerToken'
+import { AGENT_KEY_HEADER, agentRoute, FILTERED_HEADER } from '../../core/src/ownerToken'
+import type { VisibilityChannel } from '../../core/src/visibility'
 import { proxiedFetch, sandboxProxy } from './sandboxRequest'
 
 /** Builds the "could not reach" message for a failed connection to `base`. Lets each
@@ -167,6 +168,9 @@ export async function call(...request: Parameters<typeof callText>): Promise<unk
  *  agent app key (see {@link credentialHeaders}): core answers a request without a credential with
  *  a 401, and the CLI turns a 401 into {@link REFUSED_MESSAGE}.
  *  The token is a per-call, best-effort identity attach; it is never fabricated.
+ *
+ *  `asAgent` asks as an ai session's channel, so core filters the answer for it. `unfiltered` is asked about an
+ *  answer core does not say it filtered, and its words are why that answer is not handed on.
  */
 export async function callText(
     base: string,
@@ -174,12 +178,14 @@ export async function callText(
     path: string,
     body?: unknown,
     errLabel?: UnreachableLabel,
+    asAgent?: { channel: VisibilityChannel; unfiltered(): Promise<string | undefined> },
 ): Promise<string> {
     const url = `${base}${path.startsWith('/') ? '' : '/'}${path}`
     const { headers, agent } = credentialHeaders(base)
     // The key opens a few routes only; asking for another would just be refused.
     if (agent && !agentRoute(method, path)) return fail(AGENT_REFUSED_MESSAGE)
     if (body !== undefined) headers['content-type'] = 'application/json'
+    if (asAgent) headers['x-bismuth-channel'] = asAgent.channel
     let res: Response
     try {
         res = await send(
@@ -198,6 +204,10 @@ export async function callText(
     if (res.status === 401) fail(agent ? AGENT_REFUSED_MESSAGE : REFUSED_MESSAGE)
     if (!res.ok)
         fail(`${method} ${path} → ${res.status}: ${errorMessageOf(text)}`)
+    if (asAgent && !res.headers.get(FILTERED_HEADER)) {
+        const why = await asAgent.unfiltered()
+        if (why) fail(why)
+    }
     return text
 }
 
@@ -264,9 +274,9 @@ function askAccess(): { base: string; key: string; proxied: boolean } | undefine
     return base && key && isLoopback(base) ? { base, key, proxied: true } : undefined
 }
 
-/** Run an ai turn in the app for a sandboxed process that cannot start one, or undefined when it was handed
- *  no way to ask. The answers are {@link tryCall}'s. */
-export async function askApp(path: '/ask' | '/find-ai', body: unknown, timeoutMs: number): Promise<TryCallResult | undefined> {
+/** Ask the app for what a sandboxed process cannot do itself, an ai turn or a write of a setting, or undefined when it
+ *  was handed no way to ask. The answers are {@link tryCall}'s. */
+export async function askApp(path: '/ask' | '/find-ai' | '/agent/settings', body: unknown, timeoutMs: number): Promise<TryCallResult | undefined> {
     const at = askAccess()
     if (!at) return undefined
     const init = {

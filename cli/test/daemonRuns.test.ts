@@ -98,6 +98,8 @@ test('in an agent channel daemon changes drops hidden files, deleted ones too', 
     expect(r.code).toBe(0)
     const view = JSON.parse(r.stdout)
     expect(view.files.map((f: { path: string }) => f.path)).toEqual(['plan.md'])
+    expect(view.leftOut).toBe(2)
+    expect(view.files[0].hunks).toHaveLength(1) // as in a vault that hides nothing
     expect(r.stdout).not.toContain('secret')
     expect(r.stdout).not.toContain('old secret')
 })
@@ -127,15 +129,104 @@ test('daemon undo exits 1 and names the file it left when the person edited the 
     expect(readFileSync(join(vault, 'plan.md'), 'utf8')).toBe('one\nMINE\nthree\n')
 })
 
-test('in an agent channel daemon undo refuses a run holding a hidden file, naming only a count', async () => {
+test('in an agent channel daemon undo leaves the hidden files, naming only a count', async () => {
     const { vault, id } = await recordedVault()
     const r = await cli(['daemon', 'undo', id, '--vault', vault], 'chat')
     expect(r.code).toBe(1)
-    expect(r.stderr).toContain('2 files')
-    expect(r.stderr).not.toContain('secret')
-    expect(r.stderr).not.toContain('Hidden')
-    expect(readFileSync(join(vault, 'plan.md'), 'utf8')).toBe('one\nTWO\nthree\n') // untouched
+    expect(JSON.parse(r.stdout)).toMatchObject({ changed: ['plan.md'], already: [], left: [], withheld: 2 })
+    expect(r.stdout).toContain('the person can put them back')
+    expect(r.stdout + r.stderr).not.toContain('secret')
+    expect(r.stdout + r.stderr).not.toContain('Hidden')
+    expect(readFileSync(join(vault, 'plan.md'), 'utf8')).toBe('one\ntwo\nthree\n')
+    expect(readFileSync(join(vault, 'Hidden', 'secret.md'), 'utf8')).toBe('private, edited\n')
+    expect(existsSync(join(vault, 'Hidden', 'gone.md'))).toBe(false)
 })
+
+/** Words enough for a note to be known by, wherever they stand. */
+const WORDS = 'the quiet falcon leaves the northern harbour before the second bell rings\n'
+
+/** A vault with one hidden note and two visible ones, and a run that edited all three. */
+async function threeNoteVault(): Promise<{ vault: string; id: string }> {
+    const vault = temp('bismuth-cli-runs-')
+    known(vault)
+    writeFileSync(join(vault, 'a.md'), 'a1\n')
+    writeFileSync(join(vault, 'b.md'), 'b1\n')
+    writeFileSync(join(vault, 'zebra.md'), `---\nvisibility: hidden\n---\n${WORDS}`)
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 't' })
+    await run.toolStarted('t', {})
+    writeFileSync(join(vault, 'a.md'), 'a2\n')
+    writeFileSync(join(vault, 'b.md'), 'b2\n')
+    writeFileSync(join(vault, 'zebra.md'), `---\nvisibility: hidden\n---\n${WORDS}and more\n`)
+    await run.toolFinished('t')
+    await run.finish()
+    return { vault, id: run.id }
+}
+
+test('an agent puts back the two visible files, the person then the third, and redo restores all', async () => {
+    const { vault, id } = await threeNoteVault()
+    const read = () => ['a.md', 'b.md', 'zebra.md'].map(f => readFileSync(join(vault, f), 'utf8'))
+    const ran = read()
+    const agent = await cli(['daemon', 'undo', id, '--vault', vault], 'daemon')
+    expect(JSON.parse(agent.stdout)).toMatchObject({ left: [], withheld: 1 })
+    expect(JSON.parse(agent.stdout).changed.sort()).toEqual(['a.md', 'b.md'])
+    expect(agent.stdout).not.toContain('zebra')
+    expect(read()).toEqual(['a1\n', 'b1\n', ran[2]!])
+    const view = JSON.parse((await cli(['daemon', 'changes', id, '--vault', vault])).stdout)
+    expect(view.partial).toBe(true)
+    expect(view.left).toBeUndefined()
+
+    // --redo brings back just what was put back
+    expect((await cli(['daemon', 'undo', '--redo', id, '--vault', vault], 'daemon')).code).toBe(0)
+    expect(read()).toEqual(ran)
+    expect((await cli(['daemon', 'undo', id, '--vault', vault], 'daemon')).code).toBe(1)
+
+    const owner = await cli(['daemon', 'undo', id, '--vault', vault])
+    expect(owner.code).toBe(0)
+    expect(JSON.parse(owner.stdout).changed).toEqual(['zebra.md'])
+    expect(read()).toEqual(['a1\n', 'b1\n', `---\nvisibility: hidden\n---\n${WORDS}`])
+    expect((await cli(['daemon', 'undo', '--redo', id, '--vault', vault])).code).toBe(0)
+    expect(read()).toEqual(ran)
+}, 60_000)
+
+test('a deleted visible note is shown to an agent and put back, with a note hidden', async () => {
+    const vault = temp('bismuth-cli-runs-')
+    known(vault)
+    writeFileSync(join(vault, 'open.md'), 'open words\n')
+    writeFileSync(join(vault, 'zebra.md'), `---\nvisibility: hidden\n---\n${WORDS}`)
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 't' })
+    await run.toolStarted('t', {})
+    rmSync(join(vault, 'open.md'))
+    await run.toolFinished('t')
+    await run.finish()
+    const view = JSON.parse((await cli(['daemon', 'changes', run.id, '--vault', vault], 'chat')).stdout)
+    expect(view.files).toMatchObject([{ path: 'open.md', change: 'deleted' }])
+    expect(view.files[0].hunks[0].lines).toEqual([{ kind: 'del', text: 'open words' }])
+    expect(view.leftOut).toBeUndefined()
+    expect((await cli(['daemon', 'undo', run.id, '--vault', vault], 'chat')).code).toBe(0)
+    expect(readFileSync(join(vault, 'open.md'), 'utf8')).toBe('open words\n')
+}, 60_000)
+
+test('a visible file whose old text quotes a hidden note keeps its name, loses its text and is not put back', async () => {
+    const vault = temp('bismuth-cli-runs-')
+    known(vault)
+    writeFileSync(join(vault, 'open.md'), `I copied: ${WORDS}`)
+    writeFileSync(join(vault, 'zebra.md'), `---\nvisibility: hidden\n---\n${WORDS}`)
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 't' })
+    await run.toolStarted('t', {})
+    writeFileSync(join(vault, 'open.md'), 'cleaned\n')
+    await run.toolFinished('t')
+    await run.finish()
+    const r = await cli(['daemon', 'changes', run.id, '--vault', vault], 'daemon')
+    expect(JSON.parse(r.stdout).files).toMatchObject([{ path: 'open.md', added: 1, removed: 1, hunks: [], withheld: true }])
+    expect(r.stdout).not.toContain('falcon')
+    const undo = await cli(['daemon', 'undo', run.id, '--vault', vault], 'daemon')
+    expect(undo.code).toBe(1)
+    expect(JSON.parse(undo.stdout)).toMatchObject({ changed: [], withheld: 1 })
+    expect(readFileSync(join(vault, 'open.md'), 'utf8')).toBe('cleaned\n')
+}, 60_000)
 
 test('in an agent channel daemon undo works on a run of visible files only', async () => {
     const vault = temp('bismuth-cli-runs-')
@@ -254,6 +345,7 @@ test('a deleted file that said visibility: hidden, and a hidden file changed bes
     writeFileSync(join(vault, 'plan.md'), 'a\nb\n')
     writeFileSync(join(vault, 'del.md'), '---\nvisibility: hidden\n---\nsecret one\n')
     writeFileSync(join(vault, 'beside.md'), '---\nvisibility: hidden\n---\nsecret two\n')
+    known(vault)
     await commitVault(vault, 'init')
     const run = await startRunRecorder(vault, { kind: 'cron', name: 't' })
     writeFileSync(join(vault, 'beside.md'), '---\nvisibility: hidden\n---\nsecret two, edited\n')
@@ -275,9 +367,11 @@ test('a deleted file that said visibility: hidden, and a hidden file changed bes
 
     const undo = await cli(['daemon', 'undo', run.id, '--vault', vault], 'daemon')
     expect(undo.code).toBe(1)
-    expect(undo.stderr).toContain('2 files')
-    expect(readFileSync(join(vault, 'plan.md'), 'utf8')).toBe('a\nB\n')
-})
+    expect(JSON.parse(undo.stdout)).toMatchObject({ changed: ['plan.md'], withheld: 1 })
+    expect(undo.stdout).not.toContain('del.md')
+    expect(readFileSync(join(vault, 'plan.md'), 'utf8')).toBe('a\nb\n')
+    expect(existsSync(join(vault, 'del.md'))).toBe(false)
+}, 30_000)
 
 // -- what an agent can reach with a record it wrote itself --------------------------------------
 
@@ -310,7 +404,7 @@ async function hidingVault() {
     return { vault, id, before, after }
 }
 
-test('a record naming hidden text under a harmless path shows an agent names and counts, no text', async () => {
+test('a record naming hidden text under a harmless path shows an agent no text', async () => {
     const { vault, id, before, after } = await hidingVault()
     await forge(vault, 'aaaaaaaaa-0001', [edit('plan.md', before, after), edit('new.txt', null, after)])
     const asks = AGENTS.flatMap(([channel, via]) => ['aaaaaaaaa-0001', id].map(run => ({ channel, via, run })))
@@ -320,33 +414,35 @@ test('a record naming hidden text under a harmless path shows an agent names and
             expect([channel, via, r.code]).toEqual([channel, via, 0])
             expect(r.stdout).not.toContain('private')
             const { files } = JSON.parse(r.stdout)
-            expect(files[0]).toMatchObject({ path: 'plan.md', change: 'edited', added: 1, removed: 1, hunks: [] })
+            expect(files[0]).toMatchObject({ path: 'plan.md', change: 'edited', added: 1, removed: 1 })
+            // the forged record gives no text; the real one gives the visible file's own
+            expect([run, files[0].hunks.length]).toEqual([run, run === id ? 1 : 0])
         }),
     )
     const owner = await cli(['daemon', 'changes', 'aaaaaaaaa-0001', '--vault', vault])
     expect(owner.stdout).toContain('private, edited')
 }, 60_000)
 
-test('in a vault that hides notes an agent cannot put a run back or redo it, a forged one included', async () => {
+test('in a vault that hides notes an agent cannot have a forged record write anything', async () => {
     const { vault, before, after } = await hidingVault()
     await forge(vault, 'aaaaaaaaa-0001', [edit('leak.md', after, null)])
     await forge(vault, 'aaaaaaaaa-0002', [edit('leak.md', null, null)], [edit('leak.md', before, null)])
     const asks = AGENTS.flatMap(([channel, via]) =>
         [['aaaaaaaaa-0001'], ['aaaaaaaaa-0002', '--redo']].map(args => ({ channel, via, args })),
     )
-    await Promise.all(
-        asks.map(async ({ channel, via, args }) => {
-            const r = await cli(['daemon', 'undo', ...args, '--vault', vault], channel, via)
-            expect([channel, via, ...args, r.code]).toEqual([channel, via, ...args, 1])
-            expect(r.stderr).toContain('this vault hides notes')
-            expect(existsSync(join(vault, 'leak.md'))).toBe(false)
-        }),
-    )
+    // one after another: a run is put back by one process at a time
+    for (const { channel, via, args } of asks) {
+        const r = await cli(['daemon', 'undo', ...args, '--vault', vault], channel, via)
+        expect([channel, via, ...args, r.code, r.stderr]).toEqual([channel, via, ...args, 1, ''])
+        expect(JSON.parse(r.stdout)).toMatchObject({ changed: [], withheld: 1 })
+        expect(r.stdout).not.toContain('leak')
+        expect(existsSync(join(vault, 'leak.md'))).toBe(false)
+    }
     expect((await cli(['daemon', 'undo', 'aaaaaaaaa-0001', '--vault', vault])).code).toBe(0)
     expect(existsSync(join(vault, 'leak.md'))).toBe(true)
 }, 60_000)
 
-test('a hidden folder the run emptied still counts: no text, no put back for an agent', async () => {
+test('a record naming what stood in a hidden folder the run emptied: no text, nothing put back for an agent', async () => {
     const vault = temp('bismuth-cli-runs-')
     mkdirSync(join(vault, 'Hidden'))
     writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Hidden: hidden\n')
@@ -497,9 +593,10 @@ test('the MCP tool runs both commands under the same rules', async () => {
     try {
         const changes = await runCli(ROOT, ['daemon', 'changes', id, '--vault', vault])
         expect(changes.code).toBe(0)
-        expect(JSON.parse(changes.stdout).files).toMatchObject([{ path: 'plan.md', hunks: [] }])
+        expect(JSON.parse(changes.stdout).files).toMatchObject([{ path: 'plan.md', added: 1, removed: 1 }])
+        expect(changes.stdout).not.toContain('secret')
         expect((await runCli(ROOT, ['daemon', 'undo', id, '--vault', vault])).code).toBe(1)
-        expect(readFileSync(join(vault, 'plan.md'), 'utf8')).toBe('one\nTWO\nthree\n')
+        expect(readFileSync(join(vault, 'plan.md'), 'utf8')).toBe('one\ntwo\nthree\n')
     } finally {
         for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]
         Object.assign(process.env, saved)

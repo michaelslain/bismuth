@@ -42,6 +42,9 @@ import { ownPlace } from './ownName'
 import { otherVaults, otherVaultsCheck, protectedPlaces } from './strayLink'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { runRecordPath } from './runRegistry'
+import { trashLedgerDir, trashLedgerFile, trashOrigins, type TrashOrigin } from './trashOrigins'
+import { modConsentDir } from './mods/modConsent'
+import { asideFolder, copyRecordsDir } from './hiddenFreeCopy'
 import { mapWithConcurrency } from './concurrency'
 import { foldCase, nameFoldFor, type NameFold } from './diskNames'
 import { claudeProjectDirs, decodeText, isNoFile, NO_WAIT, NOT_A_FILE, readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
@@ -217,7 +220,30 @@ interface WalkedFile {
     closed?: true
     /** A note that another vault hides. */
     hidden?: true
+    /** Set for what no rule can name by the path the walk took, or what leads to such a thing. */
+    odd?: Odd
 }
+
+/** Something with a name that is no text in UTF-8, judged by the bytes of its path. */
+interface Odd {
+    /** What is read for it. */
+    at: Buffer
+    /** The folder of the vault above it that a rule can name, closed whole when it is hidden. `real` is where that is. */
+    in?: { rel: string; real?: string }
+    /** Where it really is, when what is around it there is to be closed for it too: the folder above it that a rule
+     *  can name. */
+    end?: Buffer
+    /** A link with a name that is text, which has a rule of its own. */
+    isNamed?: true
+}
+
+/** A hidden file that no rule can name, in a folder that cannot be closed for it: the folder, and its name as far
+ *  as it reads. */
+type Unnamed = { folder: string; name: string }
+
+/** What a walk notes of the names that are no text. `pseudo` are the paths it took by way of such a name, under which
+ *  no rule of the vault names anything. */
+type Odds = { unnamed: Unnamed[]; pseudo: Set<string> }
 
 /**
  * Walk EVERY regular file under `root` — any extension, any directory, INCLUDING
@@ -268,10 +294,8 @@ async function listVisibilityFiles(
     elsewhere?: HiddenElsewhere,
     /** Takes in what is outside the vault, so that a change there is noticed. */
     outside?: OutsideLinks,
-    /** Whether a file with such a level of its own is hidden. */
-    hides: (level: FileVisibility) => boolean = level => isVisibilityLiteral(level) && level !== 'all',
-    /** Filled with the folder of each note with a name that is no text, and whether the note shows itself. */
-    odds: { rel: string; real: string; isShown: boolean }[] = [],
+    /** Filled with what no rule can name. */
+    odds: Odds = { unnamed: [], pseudo: new Set() },
 ): Promise<WalkedFile[]> {
     const out: WalkedFile[] = []
     let budget = maxEntries
@@ -281,6 +305,80 @@ async function listVisibilityFiles(
     /** Those of them that no rule is on or in. */
     const bare: typeof shut = []
     let own: string[] | undefined
+    const isPseudo = (rel: string) => Array.from(odds.pseudo).some(p => isWithin(rel, p))
+    const spend = (): void => {
+        if (--budget < 0) throw new VisibilityUndeterminedError(`vault has more than ${maxEntries} reachable entries (symlink fan-out?) — the walk stopped early`)
+    }
+
+    /** Judges `at`, the bytes of the path of something that no rule can name, which the walk calls `rel`. `isPassing`
+     *  where only what is outside the vault counts, as in the folder of git. */
+    const judgeOdd = async (at: Buffer, rel: string, held: Omit<Odd, 'at'>, chain: string[], isPassing: boolean): Promise<void> => {
+        spend()
+        const st = await lstat(at).catch(e => (isGone(e) ? ('gone' as const) : undefined))
+        if (st === 'gone') return
+        const text = at.toString()
+        const odd = { at, ...held }
+        /** What cannot be looked at counts as hidden. */
+        const close = (): void => {
+            out.push({ rel, canonicalAbs: text, closed: true, odd })
+        }
+        if (!st) return close()
+        await outside?.odd(at, st.isDirectory())
+        if (st.isSymbolicLink()) return oddLink(at, rel, chain, isPassing)
+        if (st.isDirectory()) {
+            const names = await readdir(at, { encoding: 'buffer' }).catch(async e => (isGone(e) || (await isShutByOther(e, at, LIST)) ? [] : undefined))
+            if (!names) return close()
+            for (const bytes of names) {
+                const name = bytes.toString()
+                const isGit = fold(name) === '.git'
+                // the history of a repository there holds its notes
+                if (isGit && held.in?.real !== undefined && hiddenFolder(held.in.rel, held.in.real)) close()
+                await judgeOdd(inFolder(at, bytes), `${rel}/${name}`, held, chain, isPassing || isGit || name === '.settings')
+            }
+            return
+        }
+        if (st.isFile() && (!isPassing || (!isWithin(text, canonicalRoot) && !GIT_OBJECT.test(basename(text))))) out.push({ rel, canonicalAbs: text, odd })
+    }
+
+    /** The link at `at`, whose own name no rule can name. */
+    const oddLink = async (at: Buffer, rel: string, chain: string[], isPassing: boolean): Promise<void> => {
+        const to = await endByBytes(at)
+        if (to.odd) return oddTarget(rel, at.toString(), to.odd, to.isFolder === true, chain, isPassing, false)
+        const { real, isFolder } = to
+        // nothing there, or judged at its own place
+        if (real === undefined || isWithin(real, canonicalRoot)) return
+        if (!isFolder) {
+            out.push({ rel, canonicalAbs: at.toString(), target: real, odd: { at: Buffer.from(real) } })
+            return
+        }
+        if (chain.includes(real)) return
+        odds.pseudo.add(rel)
+        if (hiddenFolder(splitRelPath(rel).dir, real)) out.push({ rel, canonicalAbs: real, closed: true, odd: { at: Buffer.from(real), end: Buffer.from(real) } })
+        if (!isPassing) return walk(real, rel, real, [...chain, real])
+        const entry = { name: basename(real), isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false }
+        return passBy(entry, rel, dirname(real), chain)
+    }
+
+    /** The link `rel`, at `link`, to `to`, a path that no rule can name. `isNamed` when one can name the link itself. */
+    const oddTarget = async (rel: string, link: string, to: Buffer, isFolder: boolean, chain: string[], isPassing: boolean, isNamed: boolean): Promise<void> => {
+        const isOut = !isWithin(to.toString(), canonicalRoot)
+        // what is in the vault is judged at its own place, and only a name for the link leads to it by text
+        if (!isOut && (isPassing || !isNamed)) return
+        await outside?.odd(to, isFolder)
+        if (!isFolder) {
+            out.push({ rel, canonicalAbs: link, target: to.toString(), odd: { at: to, ...(isOut && { end: to }), ...(isNamed && { isNamed }) } })
+            return
+        }
+        const key = to.toString('latin1')
+        if (chain.includes(key)) return
+        if (!isNamed) odds.pseudo.add(rel)
+        // what is hidden by the path of the link is closed where it is as well
+        await judgeOdd(to, rel, { ...(isNamed && { in: { rel } }), end: to }, [...chain, key], isPassing)
+    }
+
+    /** Judges each name in the folder `rel`, at the real place `real`, that is no text. */
+    const oddIn = (rel: string, real: string, chain: string[], isPassing: boolean) => (at: Buffer, name: string) =>
+        judgeOdd(at, rel ? `${rel}/${name}` : name, isPseudo(rel) ? { end: at } : { in: { rel, real } }, chain, isPassing)
 
     /** Closes what other vaults hide, for the link `rel` to `real`, a folder that holds the vault. */
     const closeElsewhere = async (rel: string, real: string): Promise<void> => {
@@ -304,11 +402,16 @@ async function listVisibilityFiles(
             })
             listed?.(beside)
             if (beside === 'gone') return
-            // no rule can name it
-            const isOdd = beside.some(e => e.name.includes(NO_TEXT)) && !(await readdir(p, { encoding: 'buffer' })).every(isText)
-            if (isOdd) throw cannotTell(p, 'a name in it is no text')
+            // no rule can name it, and the folder it is in holds a way to the vault
+            if (beside.some(e => e.name.includes(NO_TEXT))) {
+                const names = await readdir(p, { encoding: 'buffer' }).catch(e => {
+                    throw cannotTell(p, e)
+                })
+                for (const bytes of names) if (!isText(bytes) && (await holdsFile(inFolder(Buffer.from(p), bytes)))) odds.unnamed.push({ folder: p, name: bytes.toString() })
+            }
             for (const { name } of beside) {
                 const next = join(p, name)
+                if (name.includes(NO_TEXT) && !(await lstat(next).catch(() => undefined))) continue
                 const to = isLink(next) ? leadsTo(next) : undefined
                 // a link there may lead back
                 if (to === undefined || !(isWithin(to, canonicalRoot) || kept.some(k => isWithin(k, to)))) await closeAround(next)
@@ -317,6 +420,7 @@ async function listVisibilityFiles(
         for (const p of places) await closeAround(p)
         // a note that hides itself, in a folder that no rule hides
         for (const p of await elsewhere.notes(outside)) if (!places.some(folder => isWithin(p, folder))) out.push({ rel: relOf(p), canonicalAbs: p, hidden: true })
+        for (const u of elsewhere.unnamed()) if (!places.some(folder => isWithin(u.folder, folder))) odds.unnamed.push(u)
     }
 
     /** Looks through what the walk passes by, such as the folder of git, for files outside the vault: a script can leave a
@@ -331,6 +435,7 @@ async function listVisibilityFiles(
             out.push({ rel, canonicalAbs: at, closed: true })
             return
         }
+        if (to?.odd) return oddTarget(rel, at, to.odd, to.isFolder === true, chain, true, !isPseudo(rel))
         if (to?.real === undefined || (isLink && isWithin(to.real, canonicalRoot))) return
         const { real, dangling } = to
         if (dangling) {
@@ -354,7 +459,7 @@ async function listVisibilityFiles(
             .then(found => {
                 listed?.(found)
                 // outside the vault a file may be a hidden note too
-                return textEntries(real, found, (_, st) => isWithin(real, canonicalRoot) && st.isFile(), outside)
+                return textEntries(real, found, oddIn(rel, real, [...chain, real], true), outside)
             })
             .catch(async e => {
                 if (e instanceof VisibilityUndeterminedError) throw e
@@ -417,33 +522,20 @@ async function listVisibilityFiles(
             return
         }
         listed?.(entries)
-        // the names that are text are judged below, and nothing else can tell of what file another one is the second name
-        const isPlain = async (at: Buffer, st: Stats) => {
-            if (st.isSymbolicLink()) return false
-            if (!st.isFile()) return true
-            const own = st.nlink > 1 ? undefined : await readOwnVisibility(at)
-            if (st.nlink > 1 || hides(own)) return false
-            odds.push({ rel: relDir, real: canonDir, isShown: isVisibilityLiteral(own) })
-            return true
-        }
-        await textEntries(dir, entries, isPlain, outside).catch(e => {
+        entries = await textEntries(dir, entries, oddIn(relDir, canonDir, chain, false), outside).catch(e => {
             throw e instanceof VisibilityUndeterminedError ? e : cannotTell(relDir || 'the vault root', e)
         })
-        if (relDir !== '') dirs.set(relDir, canonDir)
+        if (relDir !== '' && !isPseudo(relDir)) dirs.set(relDir, canonDir)
         for (const d of entries) {
             const isGit = fold(d.name) === '.git'
-            if (isGit) repos.push({ rel: relDir, canonicalAbs: canonDir })
+            if (isGit && !isPseudo(relDir)) repos.push({ rel: relDir, canonicalAbs: canonDir })
             if (isGit || d.name === '.settings') {
                 // an agent's own commands go by the rules of the vault itself, wherever those are kept
                 if (relDir === '' && !isGit) continue
                 await passBy(d, relDir ? `${relDir}/${d.name}` : d.name, canonDir, chain)
                 continue
             }
-            if (--budget < 0) {
-                throw new VisibilityUndeterminedError(
-                    `vault has more than ${maxEntries} reachable entries (symlink fan-out?) — the walk stopped early`,
-                )
-            }
+            spend()
             const rel = relDir ? `${relDir}/${d.name}` : d.name
             // denied as a folder, like `.git`: an agent's own sandbox cannot list it, and that must
             // not make the whole vault undetermined for the commands the agent runs
@@ -464,6 +556,10 @@ async function listVisibilityFiles(
                 outside?.link(at, real, endText(end), async () => endText(await endOfLink(canonDir, d.name)))
                 if (isUnnamed) {
                     out.push({ rel, canonicalAbs: at, closed: true })
+                    continue
+                }
+                if (end.odd) {
+                    await oddTarget(rel, at, end.odd, isFolder === true, chain, false, !isPseudo(rel))
                     continue
                 }
                 if (real !== undefined && isFolder) {
@@ -501,34 +597,93 @@ const NO_TEXT = '\uFFFD'
 
 const isText = (bytes: Buffer) => Buffer.from(bytes.toString()).equals(bytes)
 
-/** Those of `entries`, the listing of the folder `dir`, whose name is text. The others cannot be judged by a path, so it
- *  throws when one of them is, or holds, anything but folders and what `isPlain`, such as the files git makes for a branch. */
-async function textEntries(dir: string, entries: Entry[], isPlain: (at: Buffer, st: Stats) => boolean | Promise<boolean>, outside?: OutsideLinks): Promise<Entry[]> {
+const inFolder = (folder: Buffer, name: Buffer) => Buffer.concat([folder, Buffer.from(sep), name])
+
+/** Those of `entries`, the listing of the folder `dir`, whose name is text. The others cannot be judged by a path, so
+ *  `odd` is given the bytes of each. */
+async function textEntries(dir: string, entries: Entry[], odd: (at: Buffer, name: string) => Promise<void>, outside?: OutsideLinks): Promise<Entry[]> {
     if (!entries.some(e => e.name.includes(NO_TEXT))) return entries
-    const inFolder = (folder: Buffer, name: Buffer) => Buffer.concat([folder, Buffer.from(sep), name])
     // git may remove one meanwhile, which says nothing of the others
     const orGone = (e: unknown) => {
         if (!isGone(e)) throw e
         outside?.gone(dir)
-    }
-    const checkOdd = async (at: Buffer): Promise<void> => {
-        const st = await lstat(at).catch(orGone)
-        if (!st) return
-        if (st.isDirectory()) {
-            await outside?.oddFolder(at)
-            for (const name of (await readdir(at, { encoding: 'buffer' }).catch(orGone)) ?? []) await checkOdd(inFolder(at, name))
-        } else if (!(await isPlain(at, st))) throw cannotTell(at.toString(), 'its name is no text')
     }
     const found: Entry[] = entries.filter(e => !e.name.includes(NO_TEXT))
     for (const bytes of (await readdir(dir, { encoding: 'buffer' }).catch(orGone)) ?? []) {
         const name = bytes.toString()
         if (!name.includes(NO_TEXT)) continue
         const at = inFolder(Buffer.from(dir), bytes)
-        // two names may read the same, so each is asked by its bytes
-        const st = isText(bytes) ? await lstat(at).catch(orGone) : await checkOdd(at)
+        if (!isText(bytes)) {
+            await odd(at, name)
+            continue
+        }
+        const st = await lstat(at).catch(orGone)
         if (st) found.push({ name, isFile: () => st.isFile(), isDirectory: () => st.isDirectory(), isSymbolicLink: () => st.isSymbolicLink() })
     }
     return found
+}
+
+/** Whether `at` is a file or holds one, or may: one that cannot be looked at counts. */
+async function holdsFile(at: Buffer): Promise<boolean> {
+    try {
+        const st = await lstat(at)
+        if (!st.isDirectory()) return st.isFile()
+        for (const name of await readdir(at, { encoding: 'buffer' })) if (await holdsFile(inFolder(at, name))) return true
+        return false
+    } catch (e) {
+        return !isGone(e)
+    }
+}
+
+/** The folder above `path` that is the nearest one a rule can name, and the first name below it, which is no text.
+ *  A `path` that is text is its own folder. */
+function namedAbove(path: Buffer): { folder: string; name: string } {
+    const names: string[] = []
+    for (let from = 1; from <= path.length; ) {
+        const cut = path.indexOf(sep, from)
+        const end = cut < 0 ? path.length : cut
+        const name = path.subarray(from, end)
+        if (!isText(name)) return { folder: `${sep}${names.join(sep)}`, name: name.toString() }
+        names.push(name.toString())
+        from = end + 1
+    }
+    return { folder: path.toString(), name: '' }
+}
+
+/** Where the link at `path` leads by the bytes of the names, for one with a name on the way that is no text. Empty
+ *  where nothing opens. `odd` is an end that is no text. */
+async function endByBytes(path: string | Buffer): Promise<LinkEnd> {
+    try {
+        const bytes = await realpath(path, { encoding: 'buffer' })
+        const isFolder = (await stat(bytes)).isDirectory()
+        return isText(bytes) ? { real: bytes.toString(), isFolder } : { odd: bytes, isFolder }
+    } catch (e) {
+        if (isGone(e) || ['ELOOP', 'ENAMETOOLONG'].includes((e as NodeJS.ErrnoException)?.code ?? '') || (await isShutOnTheWay(e, path))) return {}
+        throw cannotTell(path.toString(), e)
+    }
+}
+
+/** Whether `e` says that the link at `path` goes into a folder that another user or the sandbox keeps shut
+ *  ({@link isShutByOther}): the last one that can be seen on the way to what it leads to. */
+async function isShutOnTheWay(e: unknown, path: string | Buffer): Promise<boolean> {
+    const above = (at: Buffer) => at.subarray(0, at.lastIndexOf(sep))
+    let at: Buffer = Buffer.from(path)
+    let rest: Buffer = Buffer.alloc(0)
+    for (let links = 0; links < TOO_MANY_LINKS; ) {
+        const st = await lstat(at).catch(() => undefined)
+        if (st?.isSymbolicLink()) {
+            const to = await readlink(at, { encoding: 'buffer' }).catch(() => undefined)
+            if (!to) return false
+            at = Buffer.concat([to.toString().startsWith(sep) ? to : inFolder(above(at), to), rest])
+            rest = Buffer.alloc(0)
+            links++
+        } else if (st) return isShutByOther(e, at, SEARCH)
+        else if (at.lastIndexOf(sep) > 0) {
+            rest = Buffer.concat([at.subarray(at.lastIndexOf(sep)), rest])
+            at = above(at)
+        } else return false
+    }
+    return false
 }
 
 /** The permission to go through a folder, and to list it. */
@@ -538,7 +693,7 @@ const LIST = 0o4
 /** Whether `e`, from a look into the folder at the real place `dir`, says that another user such as root, or the sandbox of
  *  this process, keeps it shut. A script can shut a folder of the person's own to have it passed by, and open it later.
  *  `needs` are the permission bits of the look. */
-async function isShutByOther(e: unknown, dir: string, needs: number): Promise<boolean> {
+async function isShutByOther(e: unknown, dir: string | Buffer, needs: number): Promise<boolean> {
     const code = (e as NodeJS.ErrnoException)?.code
     if (code === 'EPERM') return true
     const st = code === 'EACCES' ? await stat(dir).catch(() => null) : null
@@ -590,8 +745,8 @@ async function followLink(dir: string, name: string): Promise<LinkEnd | undefine
         let to: string
         try {
             const bytes = await readlink(step, { encoding: 'buffer' })
+            if (!isText(bytes)) return await endByBytes(join(dir, name))
             to = bytes.toString()
-            if (!isText(bytes)) throw cannotTell(step, 'it leads to a name that is no text')
         } catch (e) {
             if (e instanceof VisibilityUndeterminedError) throw e
             const code = (e as NodeJS.ErrnoException)?.code
@@ -621,11 +776,12 @@ async function followLink(dir: string, name: string): Promise<LinkEnd | undefine
     return { real: await realpath(at).then(real => ownPlace(at, real), () => at) }
 }
 
-/** `isUnnamed`: the link opens something whose path is longer than the system takes, so no rule can name it there. */
-type LinkEnd = { real?: string; isFolder?: boolean; dangling?: true; kind?: Stats; isUnnamed?: true }
+/** `isUnnamed`: the link opens something whose path is longer than the system takes, so no rule can name it there.
+ *  `odd`: it opens something whose path is no text, at these bytes. */
+type LinkEnd = { real?: string; isFolder?: boolean; dangling?: true; kind?: Stats; isUnnamed?: true; odd?: Buffer }
 
 /** What tells one end of a link from another. */
-const endText = (end: LinkEnd | undefined): string => JSON.stringify(end && [end.real, end.dangling, end.isFolder ?? end.kind?.isDirectory(), end.isUnnamed])
+const endText = (end: LinkEnd | undefined): string => JSON.stringify(end && [end.real, end.dangling, end.isFolder ?? end.kind?.isDirectory(), end.isUnnamed, end.odd?.toString('latin1')])
 
 /** The end of the link `name`, in the folder at the real place `dir`, that leads to a path the system does not take. */
 async function unnamedEnd(dir: string, name: string): Promise<LinkEnd | undefined> {
@@ -659,7 +815,7 @@ async function passedLink(dir: string, name: string): Promise<LinkEnd | undefine
 async function endOfLink(dir: string, name: string): Promise<LinkEnd> {
     const look = async (path: string) => {
         const bytes = await realpath(path, { encoding: 'buffer' })
-        if (!isText(bytes)) throw cannotTell(path, 'it leads to a name that is no text')
+        if (!isText(bytes)) return { odd: bytes, isFolder: (await stat(bytes)).isDirectory() }
         const real = ownPlace(path, bytes.toString())
         // the place itself, for the link may lead elsewhere by now
         return { real, isFolder: (await stat(real)).isDirectory() }
@@ -954,6 +1110,7 @@ interface ResolvedFile {
      *  overrides an explicit value, in either direction (see applyStemInheritance). */
     explicit: boolean
     closed?: true
+    odd?: Odd
     /** The file itself, by its number on the disk, when it has more names than this one. */
     file?: { id: string; names: number }
 }
@@ -1030,7 +1187,10 @@ export const inTrash = (rel: string): boolean => rel.startsWith('.') && foldCase
 function applyLinkTargets(files: ResolvedFile[]): void {
     const linked = files.filter(f => f.target !== undefined || f.canonicalAbs !== f.abs)
     if (linked.length === 0) return
-    const real = new Map(files.filter(f => f.target === undefined && f.canonicalAbs === f.abs).map(f => [f.abs, f.visibility]))
+    const real = new Map<string, Visibility>()
+    // two names that are no text may read the same: the stricter one speaks for both
+    for (const f of files)
+        if (f.target === undefined && f.canonicalAbs === f.abs && VISIBILITY_RANK[f.visibility] >= VISIBILITY_RANK[real.get(f.abs) ?? 'all']) real.set(f.abs, f.visibility)
     const outside = new Map<string, Visibility>()
     for (const f of linked) {
         const place = f.target ?? f.canonicalAbs
@@ -1078,7 +1238,10 @@ const hasMoreNames = (paths: ResolvedFile[]): boolean => new Set(paths.map(f => 
 function hiddenFilesIn(vaults: string[] | undefined, channel: VisibilityChannel): Promise<Set<string> | undefined> {
     if (!vaults) return Promise.resolve(undefined)
     return Promise.all(vaults.map(of => buildDenyPaths(of, channel, { isAlone: true })))
-        .then(lists => new Set(lists.flatMap(absDenyPaths).flatMap(p => lstatSync(p, { bigint: true, throwIfNoEntry: false }) ?? []).map(st => `${st.dev}:${st.ino}`)))
+        .then(lists => new Set([
+            ...lists.flatMap(absDenyPaths).flatMap(p => lstatSync(p, { bigint: true, throwIfNoEntry: false }) ?? []).map(st => `${st.dev}:${st.ino}`),
+            ...lists.flatMap(l => oddFilesByList.get(l) ?? []),
+        ]))
         .catch(() => undefined)
 }
 
@@ -1088,11 +1251,14 @@ type HiddenElsewhere = {
     isHidden: (real: string, holds?: boolean) => boolean
     /** Whether the file with this number on the disk has a name in a folder hidden there, or may have. */
     isHiddenFile: (id: string) => boolean
-    /** Every real place outside the vault that is hidden there. Undefined when that cannot be told. */
+    /** Every real place outside the vault that is hidden there. Undefined when that cannot
+ *  be told, or when it hides a file that no rule can name. */
     places: () => string[] | undefined
     /** The real place of every note outside the vault that is hidden in another vault, by a rule or by itself. It takes a
      *  walk of each, whose folders and links `outside` takes in. */
     notes: (outside?: OutsideLinks) => Promise<string[]>
+    /** What another vault hides and no rule can name, as far as {@link HiddenElsewhere.notes} found. */
+    unnamed: () => Unnamed[]
     /** The other vaults, as they were at the first question. Undefined when the list of them cannot be read. */
     vaults: () => string[] | undefined
     /** Whether one of the places asked about has another answer by now. */
@@ -1108,6 +1274,7 @@ function hiddenElsewhere(root: string, canonicalRoot: string, channel: Visibilit
     const placesBy = (vaults: ReturnType<typeof rules>) => vaults.places()?.filter(p => !isWithin(p, canonicalRoot))
     let all: { was: string[] | undefined } | undefined
     let noted: Promise<string[]> | undefined
+    const unnamed: Unnamed[] = []
     // one look for all that rests on it: a vault may be moved away and back between two
     let known: { vaults: string[] | undefined } | undefined
     const vaultsNow = () => (known ??= { vaults: otherVaults(root) }).vaults
@@ -1119,6 +1286,7 @@ function hiddenElsewhere(root: string, canonicalRoot: string, channel: Visibilit
             const list = await walkDenyEntries(vault, channel, { isAlone: true }, { elsewhere: nothingElsewhere, outside }).catch(e => {
                 throw e instanceof VisibilityUndeterminedError ? cannotTell(vault, e) : e
             })
+            unnamed.push(...(unnamedByList.get(list) ?? []))
             for (const { abs } of list.filter(isNoteEntry)) {
                 const real = leadsTo(abs)
                 // a link, or the name that the vault had while it was moved away for a moment
@@ -1148,6 +1316,7 @@ function hiddenElsewhere(root: string, canonicalRoot: string, channel: Visibilit
         },
         places: () => (all ??= { was: placesBy((check ??= rules())) }).was,
         notes: outside => (noted ??= notesBy(outside)),
+        unnamed: () => unnamed,
         vaults: vaultsNow,
         hasChanged() {
             if (known && String(known.vaults) !== String(otherVaults(root))) return true
@@ -1164,49 +1333,64 @@ function hiddenElsewhere(root: string, canonicalRoot: string, channel: Visibilit
 }
 
 /** For a vault that is walked by its own rules alone. */
-const nothingElsewhere: HiddenElsewhere = { isHidden: () => false, isHiddenFile: () => false, places: () => [], notes: async () => [], vaults: () => [], hasChanged: () => false }
+const nothingElsewhere: HiddenElsewhere = { isHidden: () => false, isHiddenFile: () => false, places: () => [], notes: async () => [], unnamed: () => [], vaults: () => [], hasChanged: () => false }
 
 /** Tells of a file outside the vault whether one beside it, of the same name before the first dot, hides itself: a
  *  drawing and its exports are hidden together there as well, and a link to one of them shows no other. */
-function hiddenBeside(canonicalRoot: string, channel: VisibilityChannel, outside: OutsideLinks): (place: string) => Promise<boolean> {
-    /** The files of a folder outside, by that part of their names. Null for one that is shut and can be opened again. */
-    const byStem = async (dir: string): Promise<Map<string, string[]> | null> => {
-        const listed = await outside.folder(dir)
-        const listing = await readdir(dir, { withFileTypes: true }).catch(async e => (isGone(e) ? 'gone' : (await isShutByOther(e, dir, LIST)) ? 'shut' : null))
-        listed(listing === 'shut' ? undefined : (listing ?? undefined))
+function hiddenBeside(canonicalRoot: string, channel: VisibilityChannel, outside: OutsideLinks): (place: string | Buffer) => Promise<boolean> {
+    /** The files of a folder outside, by that part of their names: the path of each, or its bytes for a name that is
+     *  no text. Null for one that is shut and can be opened again. */
+    const byStem = async (dir: string | Buffer): Promise<Map<string, (string | Buffer)[]> | null> => {
+        const listed = typeof dir === 'string' ? await outside.folder(dir) : undefined
+        const shut = async (e: unknown) => (isGone(e) ? 'gone' : (await isShutByOther(e, dir, LIST)) ? 'shut' : null)
+        const listing = await readdir(dir, { withFileTypes: true }).catch(shut)
+        listed?.(listing === 'shut' ? undefined : (listing ?? undefined))
         if (!listing) return null
         if (typeof listing === 'string') return new Map()
-        const files = listing.filter(d => d.isFile())
-        const fold = nameFoldFor(dir)
-        return Map.groupBy(files.map(d => d.name), name => fold(preDotStem(name)))
+        const found: { name: string; at: string | Buffer }[] = listing.filter(d => d.isFile() && !d.name.includes(NO_TEXT)).map(d => ({ name: d.name, at: join(dir.toString(), d.name) }))
+        if (listing.some(d => d.name.includes(NO_TEXT)))
+            for (const bytes of await readdir(dir, { encoding: 'buffer' }).catch(() => [])) {
+                if (!bytes.toString().includes(NO_TEXT)) continue
+                const at = inFolder(Buffer.from(dir), bytes)
+                if ((await lstat(at).catch(() => undefined))?.isFile()) found.push({ name: bytes.toString(), at })
+            }
+        const fold = nameFoldFor(dir.toString())
+        return new Map(Array.from(Map.groupBy(found, f => fold(preDotStem(f.name))), ([stem, files]) => [stem, files.map(f => f.at)] as const))
     }
-    const folders = new Map<string, Promise<Map<string, string[]> | null>>()
-    /** Those of `names` that hide themselves. */
-    const hidersIn = async (dir: string, names: string[]): Promise<string[]> => {
-        const levels = await mapWithConcurrency(names, READ_CONCURRENCY, async name => {
-            const at = join(dir, name)
+    const folders = new Map<string, Promise<Map<string, (string | Buffer)[]> | null>>()
+    /** Those of `paths` that hide themselves. */
+    const hidersIn = async (paths: (string | Buffer)[]): Promise<(string | Buffer)[]> => {
+        const levels = await mapWithConcurrency(paths, READ_CONCURRENCY, async at => {
+            if (typeof at !== 'string') {
+                await outside.odd(at)
+                return readOwnVisibility(at)
+            }
             const level = await readOwnVisibility(at, st => outside.file(at, st))
             outside.level(at, level)
             return level
         })
-        return names.filter((_, i) => isVisibilityLiteral(levels[i]) && !isVisibleToChannel(levels[i], channel))
+        return paths.filter((_, i) => isVisibilityLiteral(levels[i]) && !isVisibleToChannel(levels[i], channel))
     }
-    const hiders = new Map<string, Promise<string[]>>()
+    const hiders = new Map<string, Promise<(string | Buffer)[]>>()
     return async place => {
-        if (isWithin(place, canonicalRoot)) return false
-        const dir = dirname(place)
-        const folder = folders.get(dir) ?? byStem(dir)
-        folders.set(dir, folder)
-        const name = basename(place)
-        const stem = nameFoldFor(dir)(preDotStem(name))
+        const bytes = Buffer.from(place)
+        if (isWithin(place.toString(), canonicalRoot)) return false
+        const cut = bytes.lastIndexOf(sep)
+        const above = bytes.subarray(0, cut || 1)
+        const dir = isText(above) ? above.toString() : above
+        const id = above.toString('latin1')
+        const folder = folders.get(id) ?? byStem(dir)
+        folders.set(id, folder)
+        const stem = nameFoldFor(dir.toString())(preDotStem(bytes.subarray(cut + 1).toString()))
         const files = await folder
         if (!files) return true
         const beside = files.get(stem) ?? []
-        if (beside.every(n => n === name)) return false
-        const key = join(dir, stem)
-        const hiding = hiders.get(key) ?? hidersIn(dir, beside)
+        const isOther = (p: string | Buffer) => !bytes.equals(Buffer.from(p))
+        if (!beside.some(isOther)) return false
+        const key = JSON.stringify([id, stem])
+        const hiding = hiders.get(key) ?? hidersIn(beside)
         hiders.set(key, hiding)
-        return (await hiding).some(n => n !== name)
+        return (await hiding).some(isOther)
     }
 }
 
@@ -1238,7 +1422,7 @@ const haveOthersChanged = ({ own, rules: was }: Others): boolean =>
 
 /** What the vault at `root` closes to a session in the one at the real place `own`. Undefined when that cannot be told. */
 const placesIn = (root: string, own: string, channel: VisibilityChannel): Promise<Places | undefined> =>
-    buildDenyPaths(root, channel).then(theirs => besides(theirs, own, realOr(root)), () => undefined)
+    buildDenyPaths(root, channel).then(theirs => (unnamedByList.has(theirs) ? undefined : besides(theirs, own, realOr(root))), () => undefined)
 
 /** Whether `path` or a folder around it is one of `places`. */
 function isUnder(path: string, places: Set<string>): boolean {
@@ -1271,8 +1455,10 @@ async function haveNotesOfOthersChanged(entries: DenyEntry[], { own, channel, wa
  * from `channel`: a session may name a path in one by itself, with no link there. Those are no entries, so what goes by
  * whether this vault hides anything, such as a count or the sandbox of the shell, stays as it was.
  *
- * A vault whose rules cannot be read is closed whole, and where one hides too much to name each, the folders around are
- * closed. Throws when the list of vaults cannot be read, or when even that names too much.
+ * A vault whose rules cannot be read is closed whole. The rules of a session have to fit in one argument of a command
+ * line, so where the others hide more than that, `ruled` has what fits and the check before each tool call holds the rest
+ * (agentWriteGuard.ts), note by note. The sandbox of a shell has no such check: there the folders around are closed
+ * (`folded`). Throws when the list of vaults cannot be read.
  */
 export async function withOtherVaults(entries: DenyEntry[], vault: string, channel: VisibilityChannel): Promise<DenyEntry[]> {
     const own = realOr(vault)
@@ -1290,20 +1476,38 @@ export async function withOtherVaults(entries: DenyEntry[], vault: string, chann
             return { root, top, was: told && new Set(told.paths), places: root === top ? places : { ...places, paths: places.paths.filter(p => !isWithin(p, root)), alone: places.alone.filter(p => !isWithin(p, root)) } }
         }),
     )
-    const lists: Others['lists'] = []
-    let room = hidesAnything(entries) ? ROOM_BESIDE_OWN : ROOM_ALONE
-    // the vault with the least to hide first, so that one that hides much takes what the others leave
     const queue = found.filter(f => f.places.paths.length + f.places.unseen.length > 0).sort((a, b) => a.places.paths.length - b.places.paths.length)
-    for (const [n, { root, top, places }] of queue.entries()) {
-        const paths = foldUp(places.paths, Math.max(LEAST_OF_ONE, Math.floor(room / (queue.length - n))), keptOpen, top)
-        room = Math.max(0, room - paths.length)
+    const listOf = ({ root, top, places }: (typeof queue)[number], paths = places.paths) => {
         const byLink = root === top ? [] : paths.filter(p => isWithin(p, top)).map(p => join(root, relative(top, p)))
-        lists.push({ root, alone: places.alone, entries: entriesOf([...paths, ...byLink], places) })
+        return entriesOf([...paths, ...byLink], places)
     }
-    const ruleSets = lists.map(l => buildAgentDeny(l.entries, 'linux'))
-    if (Buffer.byteLength(JSON.stringify(Array.from(new Set(ruleSets.flat())))) > MOST_BYTES) {
-        const most = lists[ruleSets.reduce((at, rules, i) => (rules.length > ruleSets[at]!.length ? i : at), 0)]!.root
-        throw new VisibilityUndeterminedError(`the other vaults on this computer hide more places than a session can be told, most of them the vault at ${most}`)
+    const lists: Others['lists'] = queue.map(f => ({ root: f.root, alone: f.places.alone, entries: listOf(f), ruled: [], folded: [] }))
+    // the sandbox of a vault that hides something takes room for the same argument
+    let left = hidesAnything(entries) ? MOST_BYTES / 2 : MOST_BYTES
+    for (const list of lists) {
+        list.ruled = asManyAsFit(list.entries, left)
+        left -= rulesSize(list.ruled)
+    }
+    let room = process.platform === 'darwin' ? SANDBOX_ROOM_MAC : SANDBOX_ROOM
+    for (const [n, f] of queue.entries()) {
+        const paths = foldUp(f.places.paths, Math.max(LEAST_OF_ONE, Math.floor(room / (queue.length - n))), keptOpen, f.top)
+        room = Math.max(0, room - paths.length)
+        lists[n]!.folded = listOf(f, paths)
+    }
+    // where the folders are too many as well, the vault that hides the most is shut to the shell as a whole. What it hides
+    // outside its folder, such as its chats, stays on the list
+    const whole = new Set<number>()
+    while (whole.size < queue.length && rulesSize(lists.flatMap(l => l.folded)) > MOST_BYTES) {
+        const sizes = lists.map((l, n) => (whole.has(n) ? -1 : rulesSize(l.folded)))
+        const n = sizes.indexOf(Math.max(...sizes))
+        whole.add(n)
+        const { top, places } = queue[n]!
+        const isOutside = (p: string) => !isWithin(p, top) && !isWithin(p, queue[n]!.root)
+        const outside = lists[n]!.folded.map(e => e.abs).filter(isOutside)
+        lists[n]!.folded = entriesOf([...closedWhole(top, own), ...outside], {
+            ...NONE, paths: places.paths, kinds: places.kinds, folders: places.folders.filter(f => outside.includes(f)),
+            unseen: places.unseen.filter(isOutside), worktrees: places.worktrees.filter(isOutside), later: places.later.filter(l => isOutside(l.folder)),
+        })
     }
     const hiding = roots.filter(root => lists.some(l => l.root === root) || limitsAgents(rules.get(root)))
     othersByList.set(entries, { own, channel, lists, rules, hiding, was: new Map(found.map(f => [f.root, f.was])), kept: Array.from(new Set(hiding.flatMap(settingsFilesOf))) })
@@ -1340,10 +1544,26 @@ export function secondNamesOfOthers(entries: DenyEntry[]): string[] {
 /** The other vaults that keep something from agents, of this channel or of another, for a list of {@link withOtherVaults}. */
 export const vaultsThatHide = (entries: DenyEntry[]): string[] => othersByList.get(entries)?.hiding ?? []
 
-/** How many paths of other vaults the rules of a session name: all rules have to fit in one argument of a command line.
- *  Fewer beside rules of the vault itself, which go to a sandbox that writes several for each. */
-const ROOM_ALONE = 200
-const ROOM_BESIDE_OWN = 60
+/** How long the rules for `entries` are, in bytes. */
+const rulesSize = (entries: DenyEntry[]): number => Buffer.byteLength(JSON.stringify(buildAgentDeny(entries, 'linux')))
+
+/** The first of `entries`, a list of {@link entriesOf}, whose rules take at most `most` bytes. */
+function asManyAsFit(entries: DenyEntry[], most: number): DenyEntry[] {
+    if (rulesSize(entries) <= most) return entries
+    // each has rules of its own, so half of them take about half
+    let [fits, over] = [0, entries.length]
+    while (over - fits > 1) {
+        const mid = Math.floor((fits + over) / 2)
+        if (rulesSize(entries.slice(0, mid)) <= most) fits = mid
+        else over = mid
+    }
+    return entries.slice(0, fits)
+}
+
+/** How many paths of other vaults the sandbox of a shell is told, in a vault that hides something itself: all has to fit
+ *  in one argument of a command line, and on macOS some versions of Claude Code write several rules for each. */
+const SANDBOX_ROOM = 200
+const SANDBOX_ROOM_MAC = 60
 /** How many of one vault are named before its folders are closed in their place, however many vaults there are. */
 const LEAST_OF_ONE = 20
 /** The most bytes the rules of the other vaults may take, half of what Linux allows for one argument. */
@@ -1379,7 +1599,7 @@ function foldUp(paths: string[], most: number, open: string[], top: string): str
 }
 
 /** One path for the folder `root`. When that holds the place `own`, one for each thing beside the way to it. */
-function closedWhole(root: string, own: string): string[] {
+export function closedWhole(root: string, own: string): string[] {
     if (!isWithin(own, root)) return [root]
     const out: string[] = []
     for (let at = own; at !== root; at = dirname(at)) for (const name of readdirSync(dirname(at))) if (join(dirname(at), name) !== at) out.push(join(dirname(at), name))
@@ -1452,6 +1672,25 @@ function entryOfOthers(entries: DenyEntry[], candidate: string, platform: NodeJS
         if (folder !== undefined) return { rel: folder, abs: folder, kind: 'folder' }
     }
     return undefined
+}
+
+/** Whether another vault hides `path`, for a list of {@link withOtherVaults}. */
+export const isHiddenByOthers = (entries: DenyEntry[], path: string): boolean => entryOfOthers(entries, path, process.platform) !== undefined
+
+/** Whether another vault hides more than the rules of the session name, for a list of {@link withOtherVaults}. */
+export const hasUnruledOfOthers = (entries: DenyEntry[]): boolean => (othersByList.get(entries)?.lists ?? []).some(l => l.ruled.length < l.entries.length)
+
+/** Whether the folder at `path` holds something another vault hides that no rule of the session names. */
+export function holdsUnruledOfOthers(entries: DenyEntry[], path: string): boolean {
+    const others = othersByList.get(entries)
+    if (!others) return false
+    const at = normalizeForCompare(leadsTo(resolve(others.own, path)))
+    const isIn = (p: string) => normalizeForCompare(p).startsWith(at === '/' ? at : `${at}/`)
+    return others.lists.some(({ entries: all, ruled }) => {
+        if (ruled.length === all.length) return false
+        const named = new Set([...absDenyPaths(ruled), ...unseenForms(ruled)])
+        return [...absDenyPaths(all), ...unseenForms(all)].some(p => !named.has(p) && isIn(p))
+    })
 }
 
 /** Whether the folder or file at `path` is, or holds, something another vault hides, for a list of {@link withOtherVaults}. */
@@ -1551,11 +1790,12 @@ const againByList = new WeakMap<DenyEntry[], (path: string) => boolean>()
 /** What the other vaults of this machine hide, by the list of a session of this one ({@link withOtherVaults}): `lists`
  *  has theirs, without what is in this vault, at the real place `own`, or holds it. `rules` are theirs as they were, `was`
  *  is every place that each of them hid, `hiding` is {@link vaultsThatHide}, `shut`
- *  is what {@link shutPlacesOfOthers} answered and `kept` is {@link settingsOfOthers}. */
+ *  is what {@link shutPlacesOfOthers} answered, `ruled` is those that
+ *  have rules, `folded` is what the sandbox of a shell is told and `kept` is {@link settingsOfOthers}. */
 type Others = {
     own: string
     channel: VisibilityChannel
-    lists: { root: string; alone: string[]; entries: DenyEntry[] }[]
+    lists: { root: string; alone: string[]; entries: DenyEntry[]; ruled: DenyEntry[]; folded: DenyEntry[] }[]
     rules: Map<string, string | undefined>
     hiding: string[]
     was: Map<string, Set<string> | undefined>
@@ -1564,8 +1804,37 @@ type Others = {
 }
 const othersByList = new WeakMap<DenyEntry[], Others>()
 
+/** The hidden files of each list that no rule can name, in a folder that cannot be closed for them. */
+const unnamedByList = new WeakMap<DenyEntry[], Unnamed[]>()
+
+/** The number on the disk of each hidden file of a list that has a name that is no text, and more names than one. */
+const oddFilesByList = new WeakMap<DenyEntry[], string[]>()
+
+/**
+ * Why no session with a shell may start on `entries`: they hide something that no rule can name, which only a new
+ * name ends. Null when there is none. The text is for the person. What the daemon is told stays where its own runs
+ * read, so it names the folder alone.
+ */
+export function unnamedRefusal(entries: DenyEntry[], runs: VisibilityChannel = 'chat'): string | null {
+    const [first] = unnamedByList.get(entries) ?? []
+    if (!first) return null
+    const which = runs === 'chat' ? `the file or folder "${first.name}" in ${first.folder}` : `the file or folder in ${first.folder} whose name is not valid UTF-8`
+    return `Something hidden from AI has a name that is not valid UTF-8, so nothing can keep it from a shell. Rename ${which}, then try again.`
+}
+
 /** The lists that hide the whole trash. */
 const trashHiddenLists = new WeakSet<DenyEntry[]>()
+
+/** By each list that restricts the trash, the time of the oldest deletion that it leaves something open of. */
+const openSinceByList = new WeakMap<DenyEntry[], number>()
+
+/** The time that the name of the item of the trashed file `rel` starts with. A name with no such time counts as the
+ *  oldest when a pattern of {@link trashNames} could match it, and as none when not. */
+function deletedAt(rel: string): number {
+    const name = rel.split('/')[1] ?? ''
+    const stamp = TRASHED.exec(name)?.[1]
+    return stamp !== undefined ? Number(stamp) : /^\d/.test(name) ? 0 : Infinity
+}
 
 /** Every spelling of the {@link WORKTREES} folder of the vault, of each repository around it and of the one
  *  whose worktree the vault is, and of each {@link linkedWorktrees} elsewhere. In place of a folder that the
@@ -1880,10 +2149,6 @@ export const runFolders = (vaultRoot: string): string[] =>
 /** Whether `path` leads to a folder that holds the vault, which would be closed with it. */
 const leadsAround = (vaultRoot: string, path: string): boolean => isWithin(leadsTo(vaultRoot), leadsTo(path))
 
-/** Claude Code's tools that read past the rules of a vault that hides something: a search of the whole vault
- *  returns a hidden file's lines, and a git worktree is a copy of the notes ({@link WORKTREES}). */
-export const TOOLS_OFF_WHEN_HIDING: readonly string[] = ['Grep', 'Glob', 'EnterWorktree']
-
 /** A note or other vault file the vault itself marks off-limits, or a closed folder of them: what a count
  *  of hidden notes counts. */
 export const isNoteEntry = (e: DenyEntry): boolean => e.kind === undefined || e.kind === 'folder'
@@ -2100,7 +2365,7 @@ async function walkDenyEntries(
     const hidesBy = (rules: Record<string, Visibility>, cache = new Map<string, Visibility>()) => (dir: string) =>
         !isVisibleToChannel(cascadeForDir(dir, rules, cache, fold), channel)
     const ownHides = hidesBy(ownRules)
-    // an agent's sandbox shuts a trashed folder whole, whichever rule hid what was in it
+    // an agent's sandbox may shut a trashed folder whole, whichever rule hid what was in it
     const hiddenFolder = (rel: string, real: string) => inTrash(rel) || (!inMemory(rel) && ownHides(rel)) || elsewhere.isHidden(real)
     const hidesItself = async (path: string): Promise<boolean | undefined> => {
         for (let i = 1; ; i++) {
@@ -2128,7 +2393,7 @@ async function walkDenyEntries(
             hidesItself,
             (path, name) => readOwnVisibility(path, undefined, undefined, name),
         )
-    const odds: Parameters<typeof listVisibilityFiles>[11] = []
+    const odds: Odds = { unnamed: [], pseudo: new Set() }
     const dirs = new Map<string, string>()
     const walked = await listVisibilityFiles(
         root,
@@ -2141,7 +2406,6 @@ async function walkDenyEntries(
         fold,
         elsewhere,
         outside,
-        hides,
         odds,
     )
     // A folder of the vault that is really in a hidden one of another vault is as hidden as by a rule of this one. An
@@ -2159,10 +2423,10 @@ async function walkDenyEntries(
         walked,
         READ_CONCURRENCY,
         async (file): Promise<ResolvedFile> => {
-            const { rel, canonicalAbs, dangling, closed, hidden } = file
+            const { rel, canonicalAbs, dangling, closed, hidden, odd } = file
             const { dir, base } = splitRelPath(rel)
             // `explicit`: a neighbour's rule never reaches it by its name, nor its own a neighbour.
-            if (closed || hidden) return { rel, abs: join(canonicalRoot, rel), canonicalAbs, dir, stem: rel, visibility: 'hidden', explicit: true, ...(closed && { closed }) }
+            if (closed || hidden) return { rel, abs: join(canonicalRoot, rel), canonicalAbs, dir, stem: rel, visibility: 'hidden', explicit: true, ...(closed && { closed }), ...(odd && { odd }) }
             // Memory notes (.daemon/memory/**) are gated by their OWN frontmatter only, NEVER folder
             // cascade — this keeps the native-tool deny list in agreement with the `recall` MCP tool /
             // searchMemory, which filter memory notes by frontmatter visibility and know nothing of the
@@ -2173,24 +2437,27 @@ async function walkDenyEntries(
                 ? 'all'
                 : cascadeForDir(dir, folderVisibility, cascadeCache, fold)
             // at its real place: the way there by a link may be missing, or lead elsewhere by now
-            const at = file.target ?? canonicalAbs
-            // another vault is outside whole
-            const seen = dangling ? undefined : (st?: Stats) => outside.file(at, st)
+            const path = file.target ?? canonicalAbs
+            const at = odd?.at ?? path
+            // another vault is outside whole. A name that is no text is taken in by its bytes
+            const seen = dangling || odd ? undefined : (st?: Stats) => outside.file(path, st)
             let held: ResolvedFile['file']
             const onOpen = ({ dev, ino, nlink }: BigIntStats) => {
                 if (nlink > 1n) held = { id: `${dev}:${ino}`, names: Number(nlink) }
             }
             const byPlace = await readOwnVisibility(at, seen, onOpen)
-            outside.level(at, byPlace)
+            if (!odd) outside.level(path, byPlace)
             // a link may name it as a base, whose rule is read in another way
-            const byName = isBasePath(rel) === isBasePath(at) ? byPlace : await readOwnVisibility(at, seen, onOpen, rel)
-            if (isBasePath(rel) !== isBasePath(at)) outside.level(at, byName, rel)
+            const isOtherKind = isBasePath(rel) !== isBasePath(at.toString())
+            const byName = isOtherKind ? await readOwnVisibility(at, seen, onOpen, rel) : byPlace
+            if (isOtherKind && !odd) outside.level(path, byName, rel)
             const rank = (level: FileVisibility) => (isVisibilityLiteral(level) ? VISIBILITY_RANK[level] : -1)
             const own = rank(byName) > rank(byPlace) ? byName : byPlace
             const explicit = isVisibilityLiteral(own)
             // where a link to nothing yet leads, what is made there later is as hidden as its folder
-            const place = file.target ?? (dangling ? leadsTo(canonicalAbs) : canonicalAbs)
-            const isShut = !explicit && (elsewhere.isHidden(place) || (!dangling && file.target !== undefined && (await besideHidden(file.target))))
+            const place = odd ? (odd.end ? namedAbove(odd.end).folder : (odd.in?.real ?? dirname(path))) : (file.target ?? (dangling ? leadsTo(canonicalAbs) : canonicalAbs))
+            const linked = odd ? odd.end : file.target
+            const isShut = !explicit && (elsewhere.isHidden(place) || (!dangling && linked !== undefined && (await besideHidden(linked))))
             const target = dangling && isShut ? place : dangling && !explicit ? undefined : file.target
             return {
                 rel,
@@ -2202,6 +2469,7 @@ async function walkDenyEntries(
                 stem: preDotStem(base),
                 visibility: isVisibilityLiteral(own) ? own : isShut ? 'hidden' : cascade,
                 explicit,
+                ...(odd && { odd }),
                 ...(held && { file: held }),
             }
         },
@@ -2219,30 +2487,50 @@ async function walkDenyEntries(
     applyNames()
     const byRule = new Set(resolved.filter(f => !f.explicit && !isVisibleToChannel(f.visibility, channel)))
 
-    // Deleting a note moves it to `.trash/<ms>-<name>`, which drops its folder cascade and (for a
-    // folder) its whole path — a trashed copy of a hidden note would resolve visible. So once the
-    // vault restricts ANYTHING for this channel, the trash is restricted too: a restricted file, OR
-    // a folderVisibility rule that restricts the channel even when its folder is gone (deleted
-    // folder, rule left behind). When nothing is restricted the trash adds nothing: non-Claude chat
-    // backends refuse to start when any entry is restricted, so a rule-free vault must stay at zero
-    // even with a non-empty trash.
+    // Deleting a note moves it to `.trash/<ms>-<name>`, away from the folder rule that may hide it. So once the
+    // vault restricts ANYTHING for this channel (a note, or a folderVisibility rule, its folder gone or not), a
+    // trashed file is closed unless its item has a record of where it came from (trashOrigins.ts), and the level
+    // recorded there, the rules of now for that place, its own level and those beside it in the item all show it.
+    // When nothing is restricted the trash adds nothing: non-Claude chat backends refuse to start when any entry
+    // is restricted, so a rule-free vault must stay at zero even with a non-empty trash.
     const folderRestricts = Object.values(folderVisibility).some(
         v => !isVisibleToChannel(v, channel),
     )
-    const trashHidden =
+    const trashRestricts =
         folderRestricts ||
         resolved.some(
             f => !inTrash(f.rel) && !isVisibleToChannel(f.visibility, channel),
         )
-    if (trashHidden)
-        for (const f of resolved) if (inTrash(f.rel)) f.visibility = 'hidden'
+    const origins = trashRestricts ? trashOrigins(root) : new Map<string, TrashOrigin>()
+    /** What the record of its item gives the trashed file or folder `rel`. */
+    const trashLevel = (rel: string, isFolder = false): Visibility => {
+        const [, name, ...rest] = rel.split('/')
+        const record = origins.get(`.trash/${name}`)
+        if (!record) return 'hidden'
+        const from = [record.from, ...rest].join('/')
+        const dir = isFolder ? from : splitRelPath(from).dir
+        const now = inMemory(from) && !shutElsewhere.has(dir) ? 'all' : cascadeForDir(dir, folderVisibility, cascadeCache, fold)
+        return VISIBILITY_RANK[now] > VISIBILITY_RANK[record.level] ? now : record.level
+    }
+    if (trashRestricts) {
+        for (const f of resolved) {
+            if (!inTrash(f.rel)) continue
+            const level = trashLevel(f.rel)
+            if (VISIBILITY_RANK[level] > VISIBILITY_RANK[f.visibility]) f.visibility = level
+        }
+        applyStemInheritance(resolved, fold)
+    }
     applyNames()
     applyLinkTargets(resolved)
     if (applyToCompanions(resolved, fold)) applyLinkTargets(resolved)
-    const hiddenRepos = repos.filter(
-        r =>
-            (trashHidden && inTrash(r.rel)) || ruleHides(r.rel),
-    )
+    const trashed = trashRestricts ? resolved.filter(f => inTrash(f.rel)) : []
+    const openTrash = trashed.filter(f => isVisibleToChannel(f.visibility, channel))
+    // a repository holds earlier text of what was in its folder, so all of that must be open
+    const isShutRepo = (rel: string) =>
+        trashRestricts &&
+        inTrash(rel) &&
+        (!isVisibleToChannel(trashLevel(rel, true), channel) || trashed.some(f => f.rel.startsWith(`${rel}/`) && !isVisibleToChannel(f.visibility, channel)))
+    const hiddenRepos = repos.filter(r => isShutRepo(r.rel) || ruleHides(r.rel))
 
     // Past chats hidden from this channel (`.settings` chatVisibility) are entries too, so every
     // consumer — the sandbox, managedSettings, the CLI gate, isDeniedPath — denies their session files
@@ -2261,9 +2549,10 @@ async function walkDenyEntries(
     //    file is an entry of its own when it is hidden, and a link in a hidden folder leaves it visible.
     //    Nor does a link in the trash to a file that its own `visibility` key shows.
     const shown = new Set(resolved.filter(f => f.explicit && isVisibleToChannel(f.visibility, channel)).map(f => f.target ?? f.canonicalAbs))
+    const isPseudo = (rel: string) => Array.from(odds.pseudo).some(p => isWithin(rel, p))
     const entries: DenyEntry[] = (
         resolved
-            .filter(f => !isVisibleToChannel(f.visibility, channel))
+            .filter(f => !isVisibleToChannel(f.visibility, channel) && (!f.odd || f.odd.isNamed) && !isPseudo(f.rel))
             // One ENTRY per file — `entries.length` stays a count of NOTES, which is what the refusal
             // messages report — with the other spellings in `aliases` (absent in an ordinary vault).
             // Both candidates collapse into `abs` for a vault with no symlink and a canonical root, so the
@@ -2273,7 +2562,7 @@ async function walkDenyEntries(
                     ...new Set([
                         f.canonicalAbs,
                         join(root, f.rel),
-                        ...(f.target !== undefined && !f.target.startsWith(join(canonicalRoot, sep)) && !(inTrash(f.rel) && shown.has(f.target)) ? [f.target] : []),
+                        ...(f.target !== undefined && !f.odd && !f.target.startsWith(join(canonicalRoot, sep)) && !(inTrash(f.rel) && shown.has(f.target)) ? [f.target] : []),
                     ]),
                 ].filter(a => a !== f.abs)
                 return {
@@ -2286,18 +2575,45 @@ async function walkDenyEntries(
     )
     const visible = resolved.filter(f => isVisibleToChannel(f.visibility, channel)).map(f => f.dir)
     for (const [rel, v] of Object.entries(folderVisibility)) if (isVisibleToChannel(v, channel)) visible.push(rel)
-    for (const { rel, isShown } of odds) if (isShown) visible.push(rel)
     const whole = wholeFolders({ root, canonicalRoot, dirs, visible, ruleHides, fold })
-    const isWhole = (place: string) => whole.some(p => isWithin(place, p))
-    for (const rel of new Set(odds.filter(o => !o.isShown).map(o => o.rel))) {
-        if (!ruleHides(rel) || inTrash(rel) || (inMemory(rel) && !shutElsewhere.has(rel))) continue
-        const [abs, real] = [join(canonicalRoot, rel), dirs.get(rel) ?? canonicalRoot]
-        // no rule can name the note, so its folder is closed whole, but never with something in it that is shown
-        // a folder in the `.daemon` is no whole one, for what the app keeps beside it
-        const isAlone = inDaemon(rel) && fold(rel) !== '.daemon' && !visible.some(v => isWithin(fold(v), fold(rel)))
-        if (!(isWhole(abs) || isAlone) || !(isWithin(real, canonicalRoot) || isWhole(real) || (isAlone && ![canonicalRoot, homedir()].some(p => isWithin(p, real))))) continue
-        const aliases = Array.from(new Set([real, join(root, rel)])).filter(a => a !== abs)
-        entries.push({ rel, abs, ...(aliases.length > 0 && { aliases }), kind: 'folder' })
+    // What no rule can name is kept shut by a rule on what is around it
+    const around = [canonicalRoot, homedir(), tmpdir(), '/tmp', ...sandboxAllowWrite()].flatMap(bothSpellings)
+    const isWide = (place: string) => around.some(p => isWithin(p, place))
+    const added = new Set<string>()
+    const add = (e: DenyEntry): void => {
+        const key = JSON.stringify([e.abs, e.kind])
+        if (!added.has(key)) entries.push(e)
+        added.add(key)
+    }
+    /** The place outside the vault, which the walk did not reach by a path of the vault. */
+    const addOutside = (place: string, kind?: 'folder') => add({ rel: place, abs: place, ...(kind && { kind }) })
+    for (const f of resolved.filter(f => !isVisibleToChannel(f.visibility, channel))) {
+        const { odd, target } = f
+        if (!odd) {
+            // by way of a link with a name that is no text, only the real place has a path
+            if (isPseudo(f.rel) && !isWithin(target ?? f.canonicalAbs, canonicalRoot)) addOutside(target ?? f.canonicalAbs, f.closed && 'folder')
+            continue
+        }
+        if (odd.in) {
+            const { rel, real } = odd.in
+            // the folder the daemon works in is never closed whole, no more than the vault
+            if (rel === '' || fold(rel) === '.daemon' || (real !== undefined && !isWithin(real, canonicalRoot) && isWide(real))) {
+                odds.unnamed.push({ folder: real ?? join(canonicalRoot, rel), name: f.rel.slice(rel ? rel.length + 1 : 0).split('/')[0]! })
+            } else {
+                const abs = join(canonicalRoot, rel)
+                const aliases = Array.from(new Set([...(real === undefined ? [] : [real]), join(root, rel)])).filter(a => a !== abs)
+                add({ rel, abs, ...(aliases.length > 0 && { aliases }), kind: 'folder' })
+            }
+        }
+        if (odd.end) {
+            const { folder, name } = namedAbove(odd.end)
+            const rel = isWithin(folder, canonicalRoot) ? toPosix(relative(canonicalRoot, folder)) : undefined
+            if (isWide(folder) || (rel !== undefined && fold(rel) === '.daemon')) odds.unnamed.push({ folder, name: name || basename(folder) })
+            else if (rel === undefined) addOutside(folder, 'folder')
+            else add({ rel, abs: folder, kind: 'folder' })
+        }
+        // a link with such a name to a file outside, which is closed where it is
+        if (!odd.in && !odd.end && !odd.isNamed && target !== undefined && !isWithin(target, canonicalRoot)) addOutside(target)
     }
     const unseen = unseenFolders(root, canonicalRoot, folderVisibility, channel, resolved, hiddenRepos, fold)
     if (hiddenRepos.length > 0) {
@@ -2320,10 +2636,12 @@ async function walkDenyEntries(
     const runs = (await Promise.all([...new Set([...(notes ? [...RUN_FOLDERS, WORKTREES] : []), ...inVault])].map(r => runRecordsEntry(root, canonicalRoot, r)))).flat()
     const mirrored = otherCheckoutForms(root, treesOf)
     for (const e of entries) {
-        const more = mirrored(e.rel)
+        const more = isAbsolute(e.rel) ? [] : mirrored(e.rel)
         if (more.length > 0) e.aliases = Array.from(new Set([...(e.aliases ?? []), ...more]))
     }
     const list = [...entries, ...runs, ...chatEntries]
+    if (odds.unnamed.length > 0) unnamedByList.set(list, odds.unnamed)
+    oddFilesByList.set(list, resolved.flatMap(f => (f.odd && f.file && !isVisibleToChannel(f.visibility, channel) ? [f.file.id] : [])))
     if (unseen.length > 0) unseenByList.set(list, Array.from(new Set(unseen.flatMap(u => [...u.forms, ...mirrored(u.rel)]))))
     elsewhereByList.set(list, { elsewhere, outside })
     worktreesByList.set(list, worktrees)
@@ -2331,9 +2649,16 @@ async function walkDenyEntries(
     nestedByList.set(list, Array.from(dirs).flatMap(([rel, real]) => (rel.endsWith(`/${CLAUDE_FOLDER}`) && !worktrees.some(w => isWithin(real, w)) ? [real] : [])))
     laterWorktreesByList.set(list, places.later)
     const wholeRels = whole.filter(p => isWithin(p, canonicalRoot)).map(p => p.slice(canonicalRoot.length + 1))
-    ruledByList.set(list, [...whole, ...wholeRels.flatMap(mirrored)])
+    // a folder in the trash with nothing open in it is one rule too
+    const shutItems = Array.from(Map.groupBy(trashed, f => f.rel.split('/', 2).join('/'))).flatMap(([item, files]) =>
+        dirs.get(item) === join(canonicalRoot, item) && files.every(f => !isVisibleToChannel(f.visibility, channel)) ? Array.from(new Set([join(canonicalRoot, item), join(root, item)])) : [],
+    )
+    ruledByList.set(list, [...whole, ...wholeRels.flatMap(mirrored), ...shutItems])
     wholeByList.set(list, [...ruledByList.get(list)!, ...worktrees])
-    if (trashHidden) trashHiddenLists.add(list)
+    if (trashRestricts) {
+        if (openTrash.length === 0) trashHiddenLists.add(list)
+        openSinceByList.set(list, openTrash.reduce((since, f) => Math.min(since, deletedAt(f.rel)), Infinity))
+    }
     const again = closedAgain({ files: resolved.filter(f => !isVisibleToChannel(f.visibility, channel)), byRule, dirs, roots: [canonicalRoot, root], mirrored })
     if (again) againByList.set(list, again)
     if (opts.places) {
@@ -2650,7 +2975,7 @@ function rulePaths(path: string): string[] {
  * shell, where the whole list must fit in one command line ({@link early}).
  */
 export function buildAgentDeny(entries: DenyEntry[], platform: NodeJS.Platform = process.platform): string[] {
-    const others = (othersByList.get(entries)?.lists ?? []).flatMap(l => buildAgentDeny(l.entries, platform))
+    const others = (othersByList.get(entries)?.lists ?? []).flatMap(l => buildAgentDeny(l.ruled, platform))
     if (!hidesAnything(entries)) return Array.from(new Set(others))
     const unseen = [...unseenForms(entries), ...(worktreesByList.get(entries) ?? [])]
     const { paths, named } = foldedFor([...absDenyPaths(entries), ...unseen], entries, platform)
@@ -2693,7 +3018,8 @@ function foldedFor(paths: string[], entries: DenyEntry[], platform: NodeJS.Platf
     if (platform !== 'darwin') return { paths: mountPlaces(paths, platform), named: later }
     const { covers, trash } = trashNames(entries)
     const again = againByList.get(entries)
-    return { paths: foldInto(cutDeep(paths.filter(p => !covers(p) && !again?.(p)), entries), cutDeep(wholeByList.get(entries) ?? [], entries)), named: [...trash, ...later] }
+    const whole = (wholeByList.get(entries) ?? []).filter(f => !covers(f))
+    return { paths: foldInto(cutDeep(paths.filter(p => !covers(p) && !again?.(p)), entries), cutDeep(whole, entries)), named: [...trash, ...later] }
 }
 
 const TRASHED = /^(\d{13})-/
@@ -2701,17 +3027,18 @@ const TRASHED = /^(\d{13})-/
 /**
  * The hidden files of the trash as patterns. A name there starts with the time of its deletion
  * (`stampedTrashPath`), so a few patterns cover every name up to the newest one. What an agent deletes while
- * its session runs gets a later time, and it can still restore that. None when the trash is not hidden as a
- * whole: an earlier name may then be a visible file.
+ * its session runs gets a later time, and it can still restore that. The patterns end before the oldest deletion
+ * that something is open of; the closed files after it are named one by one.
  */
 function trashNames(entries: DenyEntry[], now = Date.now()): { covers: (path: string) => boolean; trash: NamesIn[] } {
     const folders = new Set<string>()
     let newest = 0
-    for (const e of trashHiddenLists.has(entries) ? entries : []) {
+    const openSince = openSinceByList.get(entries)
+    for (const e of openSince === undefined ? [] : entries) {
         // the folder as the disk spells it, `.trash` or `.Trash`
         const top = e.rel.split('/', 1)[0]!
         const stamp = e.kind === 'chat' || !inTrash(e.rel) ? undefined : TRASHED.exec(e.rel.slice(top.length + 1))?.[1]
-        if (stamp === undefined || Number(stamp) > now) continue
+        if (stamp === undefined || Number(stamp) > now || Number(stamp) >= openSince!) continue
         newest = Math.max(newest, Number(stamp))
         for (const form of absForms(e)) if (form.endsWith(`/${e.rel}`)) folders.add(form.slice(0, -e.rel.length) + top)
     }
@@ -3041,7 +3368,10 @@ export function sandboxDenyRead(
     ]
 }
 
-const hiddenByOthers = ({ own, lists }: Others): string[] => lists.flatMap(l => sandboxDenyRead(l.entries, l.root)).filter(p => !isWithin(own, p))
+/** What the other vaults hide as few paths, folders in place of many files, for a sandbox that goes by a list with little room. */
+export const foldedOfOthers = (entries: DenyEntry[]): string[] => (othersByList.has(entries) ? hiddenByOthers(othersByList.get(entries)!) : [])
+
+const hiddenByOthers = ({ own, lists }: Others): string[] => lists.flatMap(l => sandboxDenyRead(l.folded, l.root)).filter(p => !isWithin(own, p))
 
 /** What Bismuth keeps for the vault at `root` outside it, with text or names out of its notes or the key of its core. */
 const storesOf = (root: string): string[] =>
@@ -3055,6 +3385,7 @@ const storesOf = (root: string): string[] =>
         ...['pdf-text', 'vault-vectors', 'chat-vectors'].map(dir => bismuthHome('cache', dir, vaultCacheKey(v))),
         bismuthHome('cache', 'recall', vaultCacheKey(join(v, '.daemon', 'memory'))),
         bismuthHome('moves', movesFileOf(v)),
+        trashLedgerFile(v),
     ])
 
 /**
@@ -3351,8 +3682,10 @@ export function claudeSandboxDenyRead(
  * by path or name), the ai cluster names (written from note titles), the graph layouts (their node ids
  * name tags), the calendar sync state (event titles and descriptions), the cron and process
  * definitions that a running cron found and those the person saved, the doctor's backups of the
- * files it rewrites, the error log (an error can quote the line it failed on), what the last moves changed in the
- * notes that link to them (names out of hidden notes), the names of what the person saved during a run and the places outside a vault the person let agents write to. The app reads them; no
+ * files it rewrites, the error log (an error can quote the line it failed on), where each entry of a trash came
+ * from (folders the person hid), which mods the person agreed to run, what the last moves changed in the
+ * notes that link to them (names out of hidden notes), the names of what the person saved during a run, which vault each
+ * copy of one is of (hiddenFreeCopy.ts) and the places outside a vault the person let agents write to. The app reads them; no
  * command in the sandboxed shell needs one.
  */
 export function machineDenyPaths(): string[] {
@@ -3370,6 +3703,10 @@ export function machineDenyPaths(): string[] {
             bismuthHome('logs', 'app-errors.jsonl'),
             bismuthHome('moves'),
             bismuthHome('user-writes'),
+            trashLedgerDir(),
+            modConsentDir(),
+            copyRecordsDir(),
+            asideFolder(),
             outsideWritesFile(),
             `${outsideWritesFile()}.broken`,
         ].flatMap(p => bothSpellings(p)),

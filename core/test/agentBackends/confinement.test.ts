@@ -789,7 +789,8 @@ describe('write-protected paths', () => {
     })
 
     test('codex arguments mark the protected paths read-only and keep a denied one denied', () => {
-        const toml = codexConfinementArgs(['/v/a.md', '/v/.claude/x.md'], ['/v/.settings', '/v/.claude'])[3]
+        // every rule of the list: what Linux folds of a tree that is not there is in codexRules.test.ts
+        const toml = codexConfinementArgs(['/v/a.md', '/v/.claude/x.md'], ['/v/.settings', '/v/.claude'], 'darwin')[3]
         expect(toml).toContain('"/v/.settings"="read"')
         expect(toml).toContain('"/v/.claude"="read"')
         expect(toml).toContain('"/v/.claude/x.md"="none"')

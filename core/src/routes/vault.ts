@@ -60,7 +60,7 @@ import {
     type DenyEntry,
     type Visibility,
 } from '../visibility'
-import { filterDocuments, folderRestricted } from '../visibilityFilter'
+import { filterByPath, filterDocuments, filterTree, folderRestricted } from '../visibilityFilter'
 import { normalizeVaultRel } from '../writeGate'
 import { visibleRows } from '../bases/source'
 import { hiddenInFeed, underDenyList } from '../server/denyMemo'
@@ -79,6 +79,8 @@ import { replaceInVault } from '../replace'
 import { beginLongUserWrite } from '../daemonRuns/userWrites'
 import { noteDefinition } from '../definitionNotes'
 import { noteSettingsSaved } from '../fullAuto'
+import { noteLockSaved } from '../settingsGuard'
+import { agreeToModsSaved } from '../mods/modConsent'
 import { spawnVaultBackend } from '../openFolder'
 import {
     ok,
@@ -158,12 +160,13 @@ export default function vaultRoutes(
     const fileHeader = (file: string | null): Record<string, string> => (file ? { 'X-Bismuth-File': file } : {})
     const readDenied = (denied: DenyEntry[], rel: string): boolean => readDeniedIn(cfg.vault, denied, rel)
     return {
-        'GET /templates': async (_, __) => {
+        'GET /templates': async (req, __) => {
             const folder = ctx.appConfig.templates?.folder ?? 'Templates'
-            return ok(await listTemplates(cfg.vault, folder))
+            const templates = await listTemplates(cfg.vault, folder)
+            return ok(filterByPath(templates, await denyEntriesAfterRead(req), t => t.path))
         },
 
-        'GET /tree': async (_, __) => {
+        'GET /tree': async (req, __) => {
             const cachedTree = await treeCache.get()
             // Overlay per-folder icons + resolved AI visibility (both stored in settings.yaml)
             // onto tree entries. Done per-request on a shallow copy so a folder-icon/visibility
@@ -209,7 +212,12 @@ export default function vaultRoutes(
                 else next.visibility = resolved
                 return next
             })
-            return ok(entries)
+            const channel = requestChannel(req)
+            if (channel === 'owner') return ok(entries)
+            const denied = await denyEntriesAfterRead(req)
+            const shown = filterTree(entries, denied, await folderRestricted(cfg.vault, channel))
+            // the cached tree may still hold a note that was hidden and is gone, which no list tells of
+            return ok(shown.filter(e => e.kind === 'dir' || existsSync(join(cfg.vault, e.path))))
         },
 
         'GET /vault-data': async (req, __) => {
@@ -374,7 +382,11 @@ export default function vaultRoutes(
                 try {
                     await writeNote(cfg.vault, path, contents, { mustExist: !!baseText })
                     // what the editor had shown them before is what they changed
-                    if (isOwner && path === SETTINGS_FILE) noteSettingsSaved(cfg.vault, baseText, contents)
+                    if (isOwner && path === SETTINGS_FILE) {
+                        noteSettingsSaved(cfg.vault, baseText, contents)
+                        noteLockSaved(cfg.vault, baseText, contents)
+                        agreeToModsSaved(cfg.vault, baseText, contents)
+                    }
                     written = fileKey(resolveInVault(cfg.vault, path))
                     if (isOwner) noteDefinition(cfg.vault, path, contents)
                 } catch (e) {
@@ -1047,7 +1059,7 @@ export function vaultMutatingRoutes(
                 return ok()
             },
             // both ends: what is in the trash was hidden by the folder it came from or by its own
-            // frontmatter, and the walk marks the whole trash once the vault hides anything
+            // frontmatter, and once the vault hides anything the walk closes what nothing shows was visible
             b => movedPaths(b.trashPath, b.to),
             paths => paths.slice(0, 2),
         ),
@@ -1163,7 +1175,7 @@ export function vaultMutatingRoutes(
                 ) {
                     return error('invalid path', 400)
                 }
-                await setFolderIcon(cfg.vault, path, icon ?? '')
+                await setFolderIcon(cfg.vault, path, icon ?? '', { asAgent: false })
                 // GET /tree overlays icons from the cached ctx.appConfig (no per-request .settings read),
                 // and the watcher-driven loadAppConfig refresh lands a debounce (~250ms) AFTER this
                 // mutation's SSE — patch the in-memory map synchronously so the client's immediate
@@ -1192,7 +1204,7 @@ export function vaultMutatingRoutes(
                     return error('invalid path', 400)
                 if (theme !== null && theme !== undefined && (typeof theme !== 'string' || !THEME_NAME_RE.test(theme)))
                     return error('invalid theme name', 400)
-                await setFileTheme(cfg.vault, path, theme ?? null)
+                await setFileTheme(cfg.vault, path, theme ?? null, { asAgent: false })
                 return ok()
             },
             () => SETTINGS_FILE,
@@ -1236,7 +1248,7 @@ export function vaultMutatingRoutes(
                 const current =
                     (ctx.appConfig.folderVisibility as Record<string, Visibility> | undefined) ?? {}
                 const sameFolder = Object.keys(current).filter(k => k !== key && isSameFolder(cfg.vault, folderKey(k), key))
-                await setFolderVisibility(cfg.vault, path, visibility ?? null)
+                await setFolderVisibility(cfg.vault, path, visibility ?? null, { asAgent: false })
                 // A folder-visibility change re-gates every open chat: flag live sessions so their next
                 // turn respawns query() with a fresh deny list (managedSettings/sandbox are spawn-fixed).
                 invalidateChatVisibility()

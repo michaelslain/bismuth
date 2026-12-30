@@ -1,5 +1,6 @@
 import type { CommandMap } from '../types'
-import { flag, requireVault, memoryDir, out } from '../args'
+import { flag, requireVault, memoryDir, out, fail } from '../args'
+import { cliGateChannel } from '../../../core/src/visibilityCliGate'
 import { commitVault, snapshotMessage } from '../../../core/src/backup'
 import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 
@@ -9,6 +10,17 @@ export const commands: CommandMap = {
         usage: '[--port N]',
         async run(args) {
             const portArg = flag(args, 'port')
+            const vault = requireVault(args)
+            // A core an ai session starts answers whoever holds its token as the owner, and its boot rewrites
+            // and follows files as if it could read every one, so it starts only where nothing is hidden.
+            const channel = cliGateChannel()
+            if (channel) {
+                const { vaultHidesFrom } = await import('../../../core/src/visibilityFilter')
+                if (await vaultHidesFrom(vault, channel).catch(() => true))
+                    fail(
+                        'refused: this vault hides notes from AI sessions, and a server one of them starts would answer it as the owner; use the running app, or ask the person to run `bismuth serve`',
+                    )
+            }
             // Loaded on use: the server adds ~0.05s to every CLI start.
             const { createServer } = await import('../../../core/src/server')
             const { takeOwnerTokenFromEnv } = await import('../../../core/src/ownerToken')
@@ -16,7 +28,7 @@ export const commands: CommandMap = {
             const ownerToken = takeOwnerTokenFromEnv()
             const s = createServer({
                 ownerToken,
-                vault: requireVault(args),
+                vault,
                 memory: memoryDir(args),
                 port: portArg ? Number(portArg) : 4321,
             })

@@ -17,6 +17,7 @@ import { readLocalModel } from './agentBackends/localModelProbe'
 import { aiEngine, engineBackend, mostFor, packTurns, textBudget, turnOn, type AiDeps } from './aiTurn'
 import { writeFileAtomic } from './atomicWrite'
 import { linesOf, runHeadlessTurn } from './chatProviders/headlessTurn'
+import type { TurnHold } from './agentBackends/confinement'
 import { locateQuote } from './searchPrompt'
 import { MAX_AI_MATCHES } from './findAi'
 import { contentHash, lineAt, loadSummaries, replyPathKey, summariesFile, type NoteSummary, type SummaryPoint } from './noteSummaryStore'
@@ -92,6 +93,11 @@ export type BuildSummariesOpts = {
     vault: string
     /** Vault-relative note paths to consider (already filtered by visibility). */
     paths: string[]
+    /** Whether the stored summary of a note outside `paths` stays as it is: a run that may not see the note
+     *  neither rewrites nor drops it. */
+    keeps?: (path: string) => boolean
+    /** Set when an agent builds: each turn is kept from what the vault hides from it (headlessTurn.ts). */
+    hold?: TurnHold
     readText: (path: string) => Promise<string>
     chatProvider?: unknown
     model?: string
@@ -116,10 +122,11 @@ export async function buildSummaries(
     const file = o.file ?? summariesFile(o.vault)
     const stored = await loadSummaries(o.vault, file)
     const keep = new Set(o.paths)
-    const removed = [...stored.keys()].filter(p => !keep.has(p)).length
+    const stays = (p: string) => keep.has(p) || !!o.keeps?.(p)
+    const removed = [...stored.keys()].filter(p => !stays(p)).length
     // before the backend check: a build that cannot run still drops what is hidden since the last one
     if (removed)
-        await writeFileAtomic(file, [...stored.values()].filter(s => keep.has(s.path)).map(s => `${JSON.stringify(s)}\n`).join(''))
+        await writeFileAtomic(file, [...stored.values()].filter(s => stays(s.path)).map(s => `${JSON.stringify(s)}\n`).join(''))
     const backend = engineBackend(o, deps)
     const todo: { path: string; text: string; hash: string }[] = []
     /** Notes whose text did not change since a summary that covers only their opening. */
@@ -176,6 +183,7 @@ export async function buildSummaries(
                     cwd: dir,
                     text: buildSummaryPrompt(sent),
                     timeoutMs: TURN_TIMEOUT_MS,
+                    ...(o.hold ? { hold: o.hold } : {}),
                 })
                 const byPath = new Map(parseSummaryReply(reply).map(r => [replyPathKey(r.path), r]))
                 const lines: string[] = []
@@ -202,7 +210,7 @@ export async function buildSummaries(
     }
     await Promise.all(Array.from({ length: Math.min(turns.length, engine.local ? engine.atOnce : (o.concurrency ?? engine.atOnce)) }, worker))
     // Compact: one line per note still in the vault, newest summary wins.
-    const merged = new Map([...(await loadSummaries(o.vault, file))].filter(([p]) => keep.has(p)))
+    const merged = new Map([...(await loadSummaries(o.vault, file))].filter(([p]) => stays(p)))
     for (const [p, s] of fresh) merged.set(p, s)
     await writeFileAtomic(file, [...merged.values()].map(s => JSON.stringify(s)).join('\n') + (merged.size ? '\n' : ''))
     return { total: o.paths.length, summarised: done, unchanged, failed, removed, backend: engine.backend }

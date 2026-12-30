@@ -87,6 +87,8 @@ export type ModListEntry = {
     enabled: boolean
     valid: boolean
     state: ModState
+    /** Why core tells a mod that is switched on in `.settings` as off (modGate.ts). */
+    reason?: string
     problems: ModProblem[]
     lastFault: ModFault | null
     permissions: ModPermission[]

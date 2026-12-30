@@ -308,6 +308,13 @@ export async function pinRun(vault: string, r: RunRecord): Promise<void> {
     }
 }
 
+/** The blob ids the run's pin holds in the area's repo; none where it has no pin. */
+export async function pinnedBlobs(vault: string, area: RunArea, id: string): Promise<Set<string>> {
+    if (!ID_RE.test(id) || !(await areaRepoReady(vault, area))) return new Set()
+    const r = await gitRaw(areaRoot(vault, area), ['ls-tree', `${REF_PREFIX}${id}`])
+    return new Set(r.code === 0 ? text(r).split('\n').map(line => line.split('\t')[1] ?? '') : [])
+}
+
 async function runPinRefs(root: string): Promise<string[]> {
     // a for-each-ref pattern matches whole path components, so ask for the folder and filter
     const r = await gitRaw(root, ['for-each-ref', '--format=%(refname)', 'refs/bismuth/'])

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
-import { guardOthersSettings, guardSearches } from '../src/agentWriteGuard'
+import { guardOthersSettings, guardSearches, guardWrites } from '../src/agentWriteGuard'
+import { writeReach } from '../src/agentWriteReach'
 import { claudeRules } from '../src/claudeRules'
 import { withFileLock } from '../src/files'
 import { moveWithLinks } from '../src/linkFix/moveLinks'
@@ -190,10 +191,10 @@ describe('a path in another vault, named with no link', () => {
         expect(denied.every(e => e.abs.startsWith(vault))).toBe(true)
     })
 
-    test('a search over it is refused, and one beside it is not', async () => {
+    test('a search that names a hidden place there is refused, and one of a folder around it only by a Claude Code that would show it', async () => {
         const { other, vault } = two()
         const denied = await withOtherVaults(await buildDenyPaths(vault, 'chat'), vault, 'chat')
-        const hook = guardSearches(denied).PreToolUse![0]!.hooks[0]!
+        const hook = guardSearches(denied, { vaultRoot: vault }).PreToolUse![0]!.hooks[0]!
         const ask = async (path?: string) => JSON.stringify(await hook({ tool_input: { path } } as never, undefined, {} as never)).includes('deny')
         expect(await Promise.all([other, dirname(other), join(other, 'Private')].map(ask))).toEqual([true, true, true])
         expect(await Promise.all([undefined, '.', vault, join(other, 'Open')].map(ask))).toEqual([false, false, false, false])
@@ -204,6 +205,13 @@ describe('a path in another vault, named with no link', () => {
         expect(await call('Grep', { pattern: 'x', path: '~' + '/..'.repeat(20) }, vault)).toBe(true)
         for (const pattern of [`${other}/**/*.md`, `${other}/Private/s.md`, `../${basename(other)}/*`, 'a*/../../**', `{${other},b}/*`]) expect(await call('Glob', { pattern }, vault), pattern).toBe(true)
         for (const pattern of ['**/*.md', `${other}/Open/*`, 'Open/o.md']) expect(await call('Glob', { pattern }, vault), pattern).toBe(false)
+
+        // one that leaves out each file with a rule searches all around it
+        const skips = guardSearches(denied, { vaultRoot: vault, skipsHidden: true }).PreToolUse![0]!.hooks[0]!
+        const isRefused = async (tool_name: string, tool_input: object) => JSON.stringify(await skips({ tool_name, tool_input, cwd: vault } as never, undefined, {} as never)).includes('deny')
+        expect(await Promise.all([other, dirname(other), join(other, 'Open')].map(path => isRefused('Grep', { pattern: 'x', path })))).toEqual([false, false, false])
+        for (const path of ['Private/s.md', 'own.md']) expect(await isRefused('Grep', { pattern: 'x', path: join(other, path) }), path).toBe(true)
+        expect(await isRefused('Glob', { pattern: `${other}/**/*.md` })).toBe(false)
     })
 
     test('many hidden notes there take few rules, and rules saved by half close no running chat', async () => {
@@ -243,6 +251,38 @@ describe('a path in another vault, named with no link', () => {
         }
     })
 
+    for (const [what, rules] of [['nothing', ''], ['something', RULES]] as const)
+        test(`more there than the rules hold are each refused by the check, and the notes beside them open, in a vault that hides ${what}`, async () => {
+            const other = vaultWith()
+            loose(join(other, 'Loose'), 900)
+            writeFileSync(join(other, 'Loose/open.md'), 'x')
+            writeFileSync(join(other, 'Loose/with space#1.md'), '---\nvisibility: hidden\n---\nx')
+            if (process.platform !== 'win32') writeFileSync(join(other, 'Loose/b\\s.md'), '---\nvisibility: hidden\n---\nx')
+            const vault = vaultWith({ '.settings': rules, 'Private/mine.md': 'x' })
+            register(vault, other)
+            const denied = await withOtherVaults(await buildDenyPaths(vault, 'chat'), vault, 'chat')
+            expect(sizeOf(denied)).toBeLessThan(80 * 1024)
+            // a link made since leads there as well
+            symlinkSync(join(other, 'Loose'), join(vault, 'Open/way'))
+            const own = { vaultRoot: vault, skipsHidden: true }
+            const hooks = rules ? guardWrites({ ...writeReach(vault, denied), skipsHidden: true }) : guardSearches(denied, own)
+            const isRefused = async (tool_name: string, tool_input: object) => JSON.stringify(await hooks.PreToolUse![0]!.hooks[0]!({ tool_name, tool_input, cwd: vault } as never, undefined, {} as never)).includes('deny')
+            for (let i = 0; i < 900; i += 100) expect(await isRefused('Read', { file_path: join(other, `Loose/n${i}.md`) }), `${i}`).toBe(true)
+            for (const file_path of ['Open/way/n899.md', `../${basename(other)}/Loose/n899.md`]) expect(await isRefused('Read', { file_path }), file_path).toBe(true)
+            expect(await isRefused('Edit', { file_path: join(other, 'Loose/n899.md') })).toBe(true)
+            expect(await isRefused('NotebookEdit', { notebook_path: join(other, 'Loose/n899.md') })).toBe(true)
+            expect(await isRefused('Read', { file_path: join(other, 'Loose/open.md') })).toBe(false)
+            // a search shows whatever has no rule
+            expect(await isRefused('Grep', { pattern: 'x', path: join(other, 'Loose') })).toBe(true)
+            expect(await isRefused('Grep', { pattern: 'x', path: join(other, 'Open') })).toBe(false)
+            const send = async (prompt: string) => JSON.stringify(await hooks.UserPromptSubmit!.at(-1)!.hooks[0]!({ prompt, cwd: vault } as never, undefined, {} as never)).includes('block')
+            for (const prompt of [`read @${other}/Loose/n899.md.`, `@"${other}/Loose/n899.md" please`, '@Open/way/n899.md#L1', `(@${other}/Loose/n899.md)…`, `@${other}/Loose/with\\ space#1.md`, '@Open/way/with\\ space#1.md#L2-4', `@"${other}/Loose/with space#1.md#L3"`, '@Open/way/b\\s.md']) expect(await send(prompt), prompt).toBe(true)
+            const started = performance.now()
+            expect(await send(`mail ${Array.from({ length: 20_000 }, (_, i) => `u${i}@x${i}.de`).join(' ')}`)).toBe(false)
+            expect(performance.now() - started).toBeLessThan(5000)
+            for (const prompt of [`read @${other}/Loose/open.md`, 'mail a@b.de', `${other}/Loose/n899.md`]) expect(await send(prompt), prompt).toBe(false)
+        })
+
     test('a folder that is missing gets no rule against writing, and the home folder is never closed', async () => {
         const other = vaultWith({ '.settings': 'folderVisibility:\n  Later: hidden\n' })
         const home = realpathSync(homedir())
@@ -275,7 +315,7 @@ describe('a path in another vault, named with no link', () => {
             expect(isDeniedPath(denied, path), path).toBe(is)
     })
 
-    test('many in a vault around this one name the hidden places alone, and too many to name start no session', async () => {
+    test('many in a vault around this one close the hidden places alone, however many there are', async () => {
         const outer = vaultWith({ 'Sub/mine/.settings': '', 'Sub/mine/n.md': 'x' })
         const vault = join(outer, 'Sub/mine')
         register(vault, outer)
@@ -287,7 +327,9 @@ describe('a path in another vault, named with no link', () => {
         expect(sizeOf(denied)).toBeLessThan(64 * 1024)
         loose(outer, 700)
         for (let i = 0; i < 400; i++) writeFileSync(join(outer, `réunion-${i}.md`), HIDDEN)
-        await expect(withOtherVaults(await buildDenyPaths(vault, 'chat'), vault, 'chat')).rejects.toThrow('than a session can be told')
+        const more = await withOtherVaults(await buildDenyPaths(vault, 'chat'), vault, 'chat')
+        for (const [rel, is] of [['n699.md', true], ['Loose/n299.md', true], ['réunion-399.md', true], ['Seen/n9.md', false], ['Open/o.md', false]] as const) expect(isDeniedPath(more, join(outer, rel)), rel).toBe(is)
+        expect(sizeOf(more)).toBeLessThan(64 * 1024)
     })
 
     test('a vault inside the one a command or a session works in keeps what it hides', async () => {

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test'
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildQueryOptions } from '../src/daemon/session'
 import { writeReach } from '../../core/src/agentWriteReach.ts'
@@ -33,22 +33,34 @@ test('a write outside is denied before the recorder hears of it, and one inside 
     expect(seen).toEqual(['before'])
     expect(hooks.PreToolUse![0]!.timeout).toBe(300)
     const agent = { ...inside, tool_name: 'Agent', tool_input: { prompt: 'x', isolation: 'worktree' } }
-    expect((await before(hooks, agent)).hookSpecificOutput?.permissionDecision).toBe('deny')
-    expect(hooks.PostToolUse).toBe(recorder.PostToolUse)
+    expect(await before(hooks, agent)).toEqual({})
+    expect(hooks.PostToolUse![0]).toBe(recorder.PostToolUse![0]!)
 })
 
-test('where a person answers, a write outside goes to them, and a worktree is refused all the same', async () => {
+test('where a person answers, a write outside goes to them', async () => {
     const hooks = guardWrites(reach, {}, mode => mode === 'default')
     const decided = async (input: object, permission_mode?: string) => (await before(hooks, { ...input, permission_mode })).hookSpecificOutput?.permissionDecision
     expect(await decided(outside, 'default')).toBe('ask')
     for (const mode of ['bypassPermissions', 'acceptEdits', 'plan', 'dontAsk', undefined]) expect(await decided(outside, mode), mode).toBe('deny')
     expect(await decided(inside, 'default')).toBeUndefined()
-    expect(await decided({ ...inside, tool_name: 'Agent', tool_input: { isolation: 'worktree' } }, 'default')).toBe('deny')
+    expect(await decided({ ...inside, tool_name: 'Agent', tool_input: { isolation: 'worktree' } }, 'default')).toBeUndefined()
 })
 
-test('no worktree is made, whatever asked for it', async () => {
-    const make = guardWrites(reach).WorktreeCreate![0]!.hooks[0]!
-    await expect(make({ hook_event_name: 'WorktreeCreate', name: 'agent-1' } as never, undefined, { signal: new AbortController().signal })).rejects.toThrow('worktree')
+test('a worktree is a copy without the hidden notes, and none is made beside a hook of the person\'s own', async () => {
+    const root = realpathSync(tempDir('guard-vault-'))
+    writeFileSync(join(root, 'open.md'), 'open')
+    writeFileSync(join(root, 's.md'), '---\nvisibility: hidden\n---\nx')
+    const signal = { signal: new AbortController().signal }
+    const hooks = guardWrites(writeReach(root, [{ rel: 's.md', abs: join(root, 's.md') }], { sources: ['project'] }))
+    const make = () => hooks.WorktreeCreate![0]!.hooks[0]!({ hook_event_name: 'WorktreeCreate', name: 'agent-1' } as never, undefined, signal)
+    const { worktreePath } = ((await make()) as { hookSpecificOutput: { worktreePath: string } }).hookSpecificOutput
+    expect([existsSync(join(worktreePath, 'open.md')), existsSync(join(worktreePath, 's.md'))]).toEqual([true, false])
+    await hooks.WorktreeRemove![0]!.hooks[0]!({ hook_event_name: 'WorktreeRemove', worktree_path: worktreePath } as never, undefined, signal)
+    expect(existsSync(worktreePath)).toBe(false)
+    await expect(hooks.WorktreeRemove![0]!.hooks[0]!({ hook_event_name: 'WorktreeRemove', worktree_path: root } as never, undefined, signal)).rejects.toThrow('stays')
+    mkdirSync(join(root, '.claude'))
+    writeFileSync(join(root, '.claude/settings.json'), JSON.stringify({ hooks: { WorktreeCreate: [{ hooks: [] }] } }))
+    await expect(make()).rejects.toThrow('worktree')
 })
 
 test('a check that breaks refuses', async () => {
@@ -56,9 +68,9 @@ test('a check that breaks refuses', async () => {
     expect(out.hookSpecificOutput?.permissionDecision).toBe('deny')
 })
 
-test('a session has the guard where the vault hides something, and no hook where it does not', async () => {
+test('a session has the guard where the vault hides something, and only the check of the settings where it does not', async () => {
     const ctx = { root: '/vault', name: 'bot', memoryDir: '/vault/.daemon/memory' } as unknown as VaultContext
-    expect(buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, []).hooks).toBeUndefined()
+    expect(buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, []).hooks?.PreToolUse?.map(m => m.matcher)).toEqual(['Write|Edit|MultiEdit'])
     const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, [{ rel: 's.md', abs: '/vault/s.md' }])
     expect((await before(o.hooks!, outside)).hookSpecificOutput?.permissionDecision).toBe('deny')
     expect(await before(o.hooks!, inside)).toEqual({})

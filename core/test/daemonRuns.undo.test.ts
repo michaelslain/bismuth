@@ -1628,3 +1628,120 @@ test.each(['cut back', 'about another file', 'ended early', 'its own'])('a save 
     const kept = bismuthHome('user-writes', vaultCacheKey(realpathSync(vault)))
     expect(existsSync(kept)).toBe(false)
 }, 30_000)
+
+// -- files a caller's `skip` leaves as they are -----------------------------------------------
+
+test('skip leaves both ends of a move and counts them: no second copy, and the person can put them back later', async () => {
+    const vault = await vaultWith({ 'a.md': 'the words of a\n', 'b.md': 'one\n' })
+    const id = await recorded(vault, () => {
+        renameSync(join(vault, 'a.md'), join(vault, 'moved.md'))
+        put(vault, 'b.md', 'two\n')
+    })
+    const res = await undoRun(vault, id, { check: () => path => path === 'moved.md' })
+    expect(res).toEqual({ changed: ['b.md'], already: [], left: [], withheld: 2 })
+    expect([existsSync(join(vault, 'a.md')), read(vault, 'moved.md'), read(vault, 'b.md')]).toEqual([false, 'the words of a\n', 'one\n'])
+    expect((await rec(vault, id)).undone).toMatchObject({ partial: true, files: [{ path: 'b.md' }] })
+
+    // redo brings back just what was put back
+    expect((await redoRun(vault, id)).changed).toEqual(['b.md'])
+    expect((await rec(vault, id)).undone).toBeUndefined()
+    await undoRun(vault, id, { check: () => path => path === 'moved.md' })
+    const rest = await undoRun(vault, id)
+    expect(rest.left).toEqual([])
+    expect(rest.changed.sort()).toEqual(['a.md', 'moved.md'])
+    expect([read(vault, 'a.md'), existsSync(join(vault, 'moved.md')), read(vault, 'b.md')]).toEqual(['the words of a\n', false, 'one\n'])
+    await redoRun(vault, id)
+    expect([existsSync(join(vault, 'a.md')), read(vault, 'moved.md'), read(vault, 'b.md')]).toEqual([false, 'the words of a\n', 'two\n'])
+})
+
+test('what an agent put back stays as the person left it, when the rest is put back later', async () => {
+    const vault = await vaultWith({ 'plan.md': 'one\n', 'zebra.md': 'z1\n' })
+    const id = await recorded(vault, () => {
+        put(vault, 'plan.md', 'one\nby the run\n')
+        put(vault, 'made.md', 'made by the run\n')
+        put(vault, 'zebra.md', 'z2\n')
+    })
+    const skip = { check: () => (path: string) => path === 'zebra.md' }
+    expect((await undoRun(vault, id, skip)).changed.sort()).toEqual(['made.md', 'plan.md'])
+    // the person wants both after all
+    put(vault, 'plan.md', 'one\nby the run\nand my line\n')
+    put(vault, 'made.md', 'made by the run\n')
+    const now = () => [read(vault, 'plan.md'), read(vault, 'made.md'), read(vault, 'zebra.md')]
+    expect((await undoRun(vault, id, skip)).changed).toEqual([])
+    expect(now()).toEqual(['one\nby the run\nand my line\n', 'made by the run\n', 'z2\n'])
+    expect((await undoRun(vault, id)).changed).toEqual(['zebra.md'])
+    expect(now()).toEqual(['one\nby the run\nand my line\n', 'made by the run\n', 'z1\n'])
+})
+
+test('an agent\'s put back killed after its first file leaves the rest, and the withheld file, to be put back later', async () => {
+    const vault = await vaultWith({ 'a.md': 'a1\n', 'b.md': 'b1\n', 'zebra.md': 'z1\n' })
+    const id = await recorded(vault, () => {
+        for (const f of ['a', 'b', 'zebra']) put(vault, `${f}.md`, `${f[0]}2\n`)
+    })
+    undoHooks.afterFile = n => {
+        if (n === 1) throw new Error('killed')
+    }
+    await expect(undoRun(vault, id, { check: () => path => path === 'zebra.md' })).rejects.toThrow('killed')
+    delete undoHooks.afterFile
+    expect((await rec(vault, id)).undone).toMatchObject({ applying: true, partial: true })
+    await undoRun(vault, id)
+    expect(['a.md', 'b.md', 'zebra.md'].map(f => read(vault, f))).toEqual(['a1\n', 'b1\n', 'z1\n'])
+    await redoRun(vault, id)
+    expect(['a.md', 'b.md', 'zebra.md'].map(f => read(vault, f))).toEqual(['a2\n', 'b2\n', 'z2\n'])
+})
+
+test('a redo killed after any file leaves nothing that a later put back skips', async () => {
+    const vault = await vaultWith({ 'plan.md': 'p1\n', 'zebra.md': 'z1\n' })
+    const id = await recorded(vault, () => {
+        put(vault, 'plan.md', 'p2\n')
+        put(vault, 'made.md', 'made\n')
+        put(vault, 'zebra.md', 'z2\n')
+    })
+    for (const at of [1, 2]) {
+        await undoRun(vault, id, { check: () => path => path === 'zebra.md' })
+        undoHooks.afterFile = n => {
+            if (n === at) throw new Error('killed')
+        }
+        await expect(redoRun(vault, id)).rejects.toThrow('killed')
+        delete undoHooks.afterFile
+        await undoRun(vault, id)
+        expect([read(vault, 'plan.md'), existsSync(join(vault, 'made.md')), read(vault, 'zebra.md')], `${at}`).toEqual(['p1\n', false, 'z1\n'])
+        await redoRun(vault, id)
+        expect([read(vault, 'plan.md'), read(vault, 'made.md'), read(vault, 'zebra.md')], `${at}`).toEqual(['p2\n', 'made\n', 'z2\n'])
+    }
+})
+
+test('a file that a cut-short put back never reached is put back later, hidden or changed meanwhile', async () => {
+    for (const how of ['hidden', 'changed']) {
+        const vault = await vaultWith({ 'a.md': 'a1\n', 'b.md': 'b1\n', 'zebra.md': 'z1\n' })
+        const id = await recorded(vault, () => {
+            for (const f of ['a', 'b', 'zebra']) put(vault, `${f}.md`, `${f[0]}2\n`)
+        })
+        undoHooks.afterFile = n => {
+            if (n === 1) throw new Error('killed')
+        }
+        await expect(undoRun(vault, id, { check: () => path => path === 'zebra.md' })).rejects.toThrow('killed')
+        delete undoHooks.afterFile
+        const rest = ['a.md', 'b.md'].find(f => read(vault, f).includes('2'))!
+        const hidden = how === 'hidden' ? ['zebra.md', rest] : ['zebra.md']
+        if (how === 'changed') put(vault, rest, 'mine\n')
+        for (let i = 0; i < 2; i++) await undoRun(vault, id, { check: () => path => hidden.includes(path) })
+        if (how === 'changed') put(vault, rest, `${rest[0]}2\n`)
+        await undoRun(vault, id)
+        expect(['a.md', 'b.md', 'zebra.md'].map(f => read(vault, f)), how).toEqual(['a1\n', 'b1\n', 'z1\n'])
+    }
+})
+
+test('skip on a redo keeps what it left in the record for the person', async () => {
+    const vault = await vaultWith({ 'a.md': 'a1\n', 'b.md': 'b1\n' })
+    const id = await recorded(vault, () => {
+        put(vault, 'a.md', 'a2\n')
+        put(vault, 'b.md', 'b2\n')
+    })
+    await undoRun(vault, id)
+    expect(await redoRun(vault, id, { check: () => path => path === 'a.md' })).toEqual({ changed: ['b.md'], already: [], left: [], withheld: 1 })
+    expect([read(vault, 'a.md'), read(vault, 'b.md')]).toEqual(['a1\n', 'b2\n'])
+    expect((await rec(vault, id)).undone).toMatchObject({ partial: true, files: [{ path: 'a.md' }] })
+    expect((await redoRun(vault, id)).changed).toEqual(['a.md'])
+    expect(read(vault, 'a.md')).toBe('a2\n')
+})

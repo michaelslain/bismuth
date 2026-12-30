@@ -1,5 +1,6 @@
 // core/src/server/websocket.ts
 
+import { claimedChannel } from '../ownerToken'
 import {
     createTerminalSession,
     killSession,
@@ -109,6 +110,8 @@ export type WsDeps = {
     effectiveMemoryDir(): string | undefined
 }
 
+const SOCKETS: ReadonlySet<string> = new Set(['/terminal', '/chat', '/ui'])
+
 /** Handles the terminal, chat and ui WebSocket upgrade requests; undefined for any other request.
  *  The access gate (access.ts) has already checked the credential, host and origin. */
 export function handleUpgrade(
@@ -118,6 +121,9 @@ export function handleUpgrade(
     deps: WsDeps,
 ): Response | undefined {
     const { cfg, effectiveMemoryDir } = deps
+    // The sockets are the person's alone: a shell, a chat and a window (agentRoutes.ts lists them as owner).
+    if (SOCKETS.has(url.pathname) && claimedChannel(req.headers) !== 'owner')
+        return withCors(error('forbidden', 403), req)
     // Terminal WebSocket upgrade.
     if (req.method === 'GET' && url.pathname === '/terminal') {
         const cols = Number(url.searchParams.get('cols'))

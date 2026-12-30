@@ -54,6 +54,8 @@ type Entry = {
     asks: Record<string, OutsideAsk>
     /** The person turned `agents.fullAuto` on (fullAuto.ts). */
     fullAuto?: true
+    /** The person turned `agents.lockSettings` on (settingsGuard.ts). */
+    lockSettings?: true
 }
 
 export const outsideWritesFile = (): string => bismuthHome('outside-writes.json')
@@ -120,6 +122,7 @@ function entryOf(table: Record<string, unknown>, key: string, now: number): Entr
     return {
         always: Array.isArray(raw.always) ? raw.always.filter((p): p is string => typeof p === 'string') : [],
         ...(raw.fullAuto === true && { fullAuto: true as const }),
+        ...(raw.lockSettings === true && { lockSettings: true as const }),
         once: kept(raw.once, (v): v is Once => isOnce(v) && v.until > now && v.until <= now + ASK_MS),
         // a question lasts as long as its page, whose buttons mean nothing without it, and one that gave an always as
         // long as that does
@@ -205,6 +208,15 @@ export function setFullAuto(vault: string, isOn: boolean): void {
     change(vault, e => {
         if (isOn) e.fullAuto = true
         else delete e.fullAuto
+    })
+}
+
+export const hasSettingsLock = (vault: string): boolean => read(vault).lockSettings === true
+
+export function setSettingsLock(vault: string, isOn: boolean): void {
+    change(vault, e => {
+        if (isOn) e.lockSettings = true
+        else delete e.lockSettings
     })
 }
 

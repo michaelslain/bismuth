@@ -65,6 +65,7 @@ const EXPECTED = [
     'GET /vault-data',
     'GET /version',
     'GET /voice/speech',
+    'POST /agent/settings',
     'POST /agents/free/install',
     'POST /agents/provider/config',
     'POST /agents/provider/open',

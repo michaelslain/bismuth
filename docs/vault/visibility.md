@@ -3,6 +3,9 @@
 Visibility marks a note or folder off-limits to Bismuth's own AI sessions, the daemon and the in-app chat, without changing your own access to it.
 Read this page to mark things, to learn what each level blocks and which AI backends can honour it, and to see where the boundary holds and where it does not.
 
+A hidden note limits that note, never the vault: with one note hidden, every command, setting and agent tool works as with none hidden, and only what would show or change the hidden note leaves it out.
+The few places where hiding costs more are listed in [what a hidden note still switches off](#what-a-hidden-note-still-switches-off).
+
 ```yaml
 # In a note's frontmatter
 ---
@@ -39,7 +42,7 @@ A note with no `visibility` key inherits from its folders. That is why an absent
 - CLI: `bismuth prop set "Private/secret.md" visibility hidden` marks a note.
   `bismuth prop set "Private/Trips.base.jsonl" visibility hidden` marks a `.base.jsonl` base by editing line 1 and leaving its rows as written.
   `bismuth folder-visibility Private hidden` marks a folder, and `bismuth folder-visibility Private --clear` removes the rule.
-  In a vault that restricts anything for a chat or the daemon, no AI session can run `folder-visibility` (see [rule files](#gate-rules-for-agents)). A session can set the level of a note it may read and write, since the level is a line of that note.
+  An AI session can run `folder-visibility` to hide more, never to show what is hidden ([what an agent may change](#what-may-an-agent-change-in-the-settings)). A session can set the level of a note it may read and write, since the level is a line of that note.
 - Settings file: edit `folderVisibility` in `.settings` directly.
 
 A folder you rename or move in the app, or with `bismuth move`, keeps its level: its rule, and the rules of the folders inside it, go to the new path. A folder moved into a stricter one takes the stricter level. When the rule cannot be written, such as when `.settings` is not valid YAML, the folder does not move and the message says why. A folder moved outside Bismuth, such as in Finder, leaves its rule on the old path, so set the level again on the new one.
@@ -60,7 +63,7 @@ A folder that one of your vaults hides stays hidden from the agents of your othe
 An agent of `Home` that names a path in `Work` by itself, with no link, is refused too where `Work` hides it, by a rule or by the note's own `visibility`:
 
 - `bismuth` commands and `bismuth_cli` refuse it.
-- The file tools of a Claude chat and of the daemon refuse it, and so do their searches of a folder that holds a hidden note.
+- The file tools of a Claude chat and of the daemon refuse it, and no search of theirs returns it.
 - The sandbox that a vault with hidden notes of its own gives its sessions closes it to the shell and to the other chat backends.
 - In a vault that hides nothing itself, the shell of a Claude chat and of the daemon is kept out of it as well, and so is opencode, Goose, Gemini, a recent Cline or Hermes on macOS. An opencode that does not say its version runs as in a vault with nothing hidden anywhere. [The shell of a vault that hides nothing](#the-shell-of-a-vault-that-hides-nothing) says what that shell can and cannot do.
 - The file tools of a Claude chat and of the daemon refuse a change of another vault's settings that would change what is hidden there, in any permission mode. All else in those settings can be changed.
@@ -69,15 +72,16 @@ An agent of `Home` that names a path in `Work` by itself, with no link, is refus
 What counts as hidden there:
 
 - Bismuth knows the vaults listed in `vaults.json` in its daemon folder.
-- The trash of a vault that hides something counts as hidden. So does a folder outside both vaults that a link in a hidden folder leads to: a link to it that worked before is closed once the other vault hides that folder.
+- What [the trash](#what-does-an-agent-read-of-the-trash) of a vault closes counts as hidden, and a link to any file in the trash of a vault with hidden folders is judged as one into them. So does a folder outside both vaults that a link in a hidden folder leads to: a link to it that worked before is closed once the other vault hides that folder.
 - A link to a single file is closed as well when a file beside it with the same name before the first dot has a `visibility` that hides it, such as the drawing that a picture was exported from.
 - A note with `visibility: all` of its own is open there as well.
-- The rules of a session have to fit in one command. Where another vault hides many single files, the folders they are in are closed to the session in their place, and where even that is too much, no session starts. Hide a folder in place of single notes to keep the rest open.
+- However many notes another vault hides one by one, the file tools refuse each by itself and open the notes beside them. The rules of a session have room for a few hundred such notes. Past that, `Grep` and `Glob` refuse a folder that holds one without a rule, while they still search the folders beside it, and a chat message that points at such a note with `@` is not sent.
+- The sandbox of a session in a vault that hides something itself takes about 200 places of other vaults (60 on macOS). Past that, its shell finds the folders around those notes closed. Hide a folder in place of single notes to keep the rest open.
 - A chat that is open takes up a changed folder rule of another vault at its next message, and so it does a `visibility` set or removed in a single note there.
 - A vault inside another one keeps what it hides when an agent works in the outer one. While `vaults.json` cannot be read, each inner folder with a `.settings` or a `settings.yaml` of its own is closed whole.
 - A vault whose rules cannot be read is closed whole to a path that an agent of another vault names. While `vaults.json` cannot be read, no Claude chat or daemon run starts, and an agent's command that names a path outside its vault is refused.
 - While the `.settings` or a hidden folder of another vault cannot be read, every link that leads outside this vault is closed to agents, and so is any new file that a command of theirs would make outside, because nothing tells what is hidden.
-- On Linux a name can hold bytes that are not UTF-8, and no rule can name such a file. A link with such a name, a link that leads to one, and a note with one that hides itself make Bismuth refuse the chat until you rename them, and so does a file with such a name that has a second name (a hard link). Other notes with such a name do not. One in a folder that a rule hides is closed with the whole folder when nothing in that folder is shown, by a note itself or by a rule on a folder in it. The `.daemon` itself is never closed this way.
+- On Linux a name can hold bytes that are not UTF-8, and no rule can name such a file or folder. Bismuth judges it by those bytes. One that holds nothing hidden changes nothing: a file that its folder, its own `visibility`, a second name (a hard link) or a file of the same name does not hide, a folder with only such files, and a link with such a name, whose target is judged like any link's. One that is hidden, or cannot be read, closes the nearest folder above it with a readable name, whole, with every note in it, also one that shows itself. A link that leads to such a name outside the vault closes the folder around its target in the same way. No folder can be closed for one at the top of the vault or directly in `.daemon`, or behind a link into the home folder, the temp folder or a folder around the vault. There no chat or daemon run with a shell starts until you rename it. The chat's message names the folder and the readable part of the name, and the daemon's names the folder alone. Commands of `bismuth` and file tools take names as text, so they cannot open such a file and keep working.
 - On Linux a link can also lead to a place whose path is longer than the system takes. No rule can name that place, so the link is closed.
 
 ### The shell of a vault that hides nothing
@@ -144,7 +148,7 @@ chatVisibility:
   A chat inheriting a restricting default shows a disabled `Effective: Hidden — inherited from the chat default` row; picking **Visible to Daemon + Chat** there stores an explicit `all` instead of clearing the chat's level.
   A restricted chat shows the sidebar's badge.
 - CLI: `bismuth chat visibility <id> hidden`, `bismuth chat visibility <id> --clear`, or `bismuth chat visibility --default chat-only` ([CLI reference](../cli/reference.md#chat)).
-  An AI session cannot run these.
+  An AI session may run these to tighten a level (`all`, then `chat-only`, then `hidden`), never to loosen one, and not while [`agents.lockSettings`](#what-may-an-agent-change-in-the-settings) is on.
 
 A chat's own level wins; a chat with none takes `default`, and with no `default` it is `all`.
 An explicit `all` on one chat keeps it visible under a restricting default, the way `visibility: all` keeps a note visible inside a hidden folder.
@@ -170,7 +174,7 @@ It restricts:
 - the in-app chat's tool calls and the editor-context text added to each message;
 - a `bismuth` command or HTTP request made by one of those sessions, which sees the vault minus the hidden notes;
 - the vault's git history, which holds earlier plaintext copies, because the agent's sandbox cannot read the git folder of the vault, of a repository around it, or of a repository inside it that holds a hidden file or sits in a hidden folder;
-- what the daemon's runs changed: their records are denied like a hidden note, and `bismuth daemon changes` gives an agent [names and counts only](#agents-and-what-a-daemon-run-changed);
+- what the daemon's runs changed: their records are denied like a hidden note, and `bismuth daemon changes` gives an agent [only what holds nothing hidden](#agents-and-what-a-daemon-run-changed);
 - the app's own ai features, run by you included: `ask ai` search, find, `bismuth ask`, note summaries, link suggestions, cluster names, ai page matching, transcription with `ai` and image descriptions send nothing of a hidden note to a backend.
 
 It does not restrict:
@@ -182,6 +186,42 @@ It does not restrict:
 - a selection made in a base view. Text you select there goes to the chat tagged with the base file's path, so a hidden note's row content that a base you can see displays can reach the chat if you select it. Selecting inside the hidden note itself is filtered;
 - a change made during a turn. A note hidden mid-turn is not covered until the turn ends.
 
+## What a hidden note still switches off
+
+A hidden note costs more than the note itself only where nothing can tell the note's text apart from the rest, or where nothing can hold the program that would read it.
+
+| Switched off | Why |
+|---|---|
+| `git` in an agent's own shell, in the vault and the repositories around it | The history holds earlier text of the note, under any name it ever had. |
+| Folders of another vault with many notes hidden one by one, in the shell of a session whose own vault hides something too | The sandbox takes its rules on one command line, which has room for about 200 places (60 on macOS). |
+| A chat or daemon run with a shell, while a hidden file at the top of the vault has a name that is not valid UTF-8 (Linux) | No rule can name the file, and its folder is the vault. Rename it. |
+| Agents reading or restoring what nothing shows to have been visible before it went to `.trash/` ([the trash](#what-does-an-agent-read-of-the-trash)) | A trashed file by itself says nothing of the folder it came from. |
+| `bismuth serve`, for agents | A server an agent starts would answer it as the owner. |
+| An agent's shell writing outside the vault, temp folders and `~/Downloads` | A program written there can run outside the sandbox and read the note. |
+| The shell segments of `bismuth settings status-bar`, for agents | A command's output cannot be checked for the note. |
+| OpenClaw, and Claude Code and Codex over ACP | Nothing holds where their tools run. |
+| Other agents than Claude Code and Codex on Linux, and every agent on Windows | No OS sandbox there holds them. |
+| A skill added after a Claude chat started, on Linux | Claude Code runs a skill's hooks outside the sandbox. |
+| The file tools writing `.claude` code files and `.mcp.json` (a chat in the mode that asks, asks) | They start programs outside the sandbox. |
+| Worktree copies and workflows, while you have a `WorktreeCreate` hook of your own | Your hook would copy the vault, hidden notes included. |
+| An agent switching on a [mod](../guides/mods.md) that reads notes | A mod that is on reads every note. |
+| A mod that asks to read notes and that you have not switched on with all it asks ([mods](../guides/mods.md#what-mods-run-in-a-vault-that-hides-notes)) | A mod that is on reads every note. |
+| An agent turning [`daemon.inheritUserMcp`](../settings/reference.md#daemon) on | The MCP servers of your own `claude` CLI run outside the sandbox. |
+
+### What does an agent read of the trash?
+
+A note you delete from a visible folder reads for an agent as it did before, and the agent can restore it. In a vault that hides `Journal/`, deleting `Ideas/plan.md` leaves it open in the trash, and deleting `Journal/monday.md` leaves it closed.
+
+Bismuth keeps a record of each delete in `~/.bismuth/trash/`, which agents can neither read nor write. While the vault hides anything from an agent, a trashed file is open to it only when the record, the folder rules as they are now, the file's own `visibility` and the files beside it in the same deleted entry all show it. These stay closed:
+
+- what was hidden when you deleted it, also after its rule is changed or removed;
+- what is in `.trash/` with no record, such as a file put there by hand or by a script;
+- a file deleted while another file with the same name before the first dot stays beside it, such as `plan.md` beside `plan.png`;
+- what was reached through a link or has a second name on the disk;
+- a whole folder that holds a link, a file with a second name, a vault of its own, or a folder with a rule of its own, and a folder in the trash that something else was moved into.
+
+An agent cannot restore a folder while anything in it is closed. A `bismuth` command that runs inside an agent's sandboxed shell cannot read the record either, so for it the whole trash is closed.
+
 ## Which AI backends can honour hidden notes?
 
 A vault with hidden notes keeps working with most agents in the chat: the agent runs, and only the hidden files are unreadable to it. A vault that restricts nothing works with every backend.
@@ -190,7 +230,7 @@ A vault with hidden notes keeps working with most agents in the chat: the agent 
 |---|---|---|---|
 | Claude Code | works, hidden files blocked | works, hidden files blocked | its own sandbox and deny rules |
 | opencode, Goose, Gemini CLI, Cline, Hermes Agent | works on macOS, hidden files blocked | cannot run the daemon | Bismuth starts it inside a macOS sandbox |
-| Codex | works, hidden files blocked (tested on macOS) | falls back to Claude Code | its own sandbox, given the list of hidden files |
+| Codex | works, hidden files blocked (tested on macOS) | works when its sandbox passes the start-up check, else that run goes to Claude Code | its own sandbox, given the list of hidden files |
 | OpenClaw, and the Claude Code and Codex ACP adapters | refused | cannot run the daemon | nothing holds it yet |
 
 The evidence for each row is in [Visibility acceptance](visibility-acceptance.md#other-backends).
@@ -203,14 +243,17 @@ OpenClaw is refused because its tools run in its own long-lived Gateway, which B
 
 A refused chat shows `<backend> can't honour this vault's hidden notes`, a message that gives only a count of restricted notes and never their names, and a **use claude code instead** button. Pick another agent, or unhide the notes.
 
-In a vault with hidden notes, a Claude Code chat writes files only in the vault, temp folders and `~/Downloads`, and does not change `.settings`, `.daemon/processes` or the `.claude` settings, hooks, skills and agents of the vault or of a folder in it. A chat set to ask before each write asks you about such a file instead.
+In a vault with hidden notes, a Claude Code session's shell writes only in the vault, temp folders and `~/Downloads`.
+Its file tools write there without a question, and [ask you](#when-an-agent-wants-to-write-outside-the-vault) for any other place.
+It changes `.settings` with its file tools under [the same checks as every agent write](#what-may-an-agent-change-in-the-settings).
+It does not write `.daemon/processes`, or the `.claude` settings, hooks, skills and agents of the vault or of a folder in it; a chat set to ask before each write asks you about such a file instead.
 
 Some more things work differently in a Claude Code chat there:
 
 - Its shell cannot change anything in the `.claude` folder of a subfolder, so a script that unpacks a project with such a folder in it, such as `git clone`, can fail there on macOS.
 - On Linux it runs the skills it started with and none of a subfolder, because the shell there can make one. Keep a skill in the `.claude/skills` at the top of the vault, and open a new chat after you add one.
 - On macOS, with a Claude Code older than 2.1.229 and more than about a hundred notes hidden one by one, its shell reads the vault and cannot write in it. The chat still changes notes with its file tools and `bismuth_cli`. Update Claude Code, or hide the folders that hold the notes, to give the shell its writes back.
-- It starts no agent that works in a git worktree of its own, and no workflow while your Claude Code settings have a `WorktreeCreate` hook, because a worktree is a second copy of the hidden notes.
+- An agent or workflow that asks for a git worktree gets a copy of the vault without the hidden notes, in a temp folder, because a worktree would check out every committed note. The copy has no `.git`, `.daemon`, `.trash` or `.settings`, and what the agent changes there stays there until someone copies it back or the computer clears its temp folder. A note hidden later is taken out of the copy when a session next starts. Which vault a copy is of is recorded in `~/.bismuth/copies/`, which agents can neither read nor write. With a `WorktreeCreate` hook in your own Claude Code settings, or in a plugin that is on, no copy is made and the agent is told why, because your hook would copy the hidden notes.
 - It opens nothing in the other git worktrees of the vault's repository, wherever they are, the visible notes in them included, except in one that holds the vault, your home folder, the temp folder or `~/Downloads`, where only its copies of the hidden notes are closed. A `bismuth` command it runs is refused when `--vault`, `--dir`, `--memory` or a path names another checkout of the repository, or `--vault` a folder above the vault. The vault of the chat itself is always taken, whichever folder the command runs in. A worktree you add while a chat runs is closed from the next chat on.
 - A main checkout made with `git init --separate-git-dir` is closed to a chat in one of its worktrees only when Bismuth finds it, because git does not record where it is. Bismuth looks in the folders above the vault and above the git folder, and in each for a folder named as the git folder is: `notes` for `notes.git` or `notes/.git`. Keep the main checkout at such a place, or its copies of hidden notes stay readable there.
 - On Linux a script it runs can replace a `.settings` or `.daemon/processes` that is a link to a place elsewhere, and so change what is hidden, or what the daemon runs, from the next session on. Keep the real file and folder in the vault to prevent that.
@@ -236,7 +279,8 @@ Cline needs version 3.0.76 or later. Codex is refused when several hundred hidde
 
 Bismuth refuses the chat when it cannot read the vault's `.settings` file, also when that is a link that leads to nothing, to an empty file or to a folder with no settings in it, and treats a note it cannot read as hidden.
 
-The daemon never throws on this. When a vault has any restricted note and `daemon.backend` names another backend, the run uses Claude Code instead. The reason is written at the top of the inbox page the run produces and in the cron's desktop notification.
+The daemon never throws on this. With `daemon.backend: codex` in a vault with a restricted note, each run first builds Codex's permission profile and checks that no hidden file opens, as the chat does. When the check refuses, that run uses Claude Code instead, and the reason is written at the top of the inbox page the run produces and in the cron's desktop notification.
+Any other backend that cannot hold the hidden files is replaced by Claude Code the same way.
 
 The mechanism behind each value is described under [Per-backend/per-channel enforcement](#per-backendper-channel-enforcement).
 
@@ -259,41 +303,47 @@ notes/plan.md:4:budget for the trip
 
 A hidden file's contents never appear in a result. Its name does: `find` lists it and the warning line names it, which matches the [threat model](#what-does-visibility-protect-and-what-does-it-not).
 
-Claude Code builds that ship dedicated `Grep` and `Glob` tools have them switched off in a restricted vault, because an unscoped scan through those tools runs outside the sandbox and a per-file rule cannot stop it. Builds without those tools search through Bash as shown and lose nothing. The `bismuth_cli` MCP tool stays available in a restricted vault, in the chat and the daemon alike: it runs through the same [visibility gate](#agents-and-the-bismuth-cli-filtered-not-refused) as `bismuth` in the session's own shell. It is also how such a session reaches the running app for anything but its windows, PDF rendering and search. The sandbox denies the folder holding the app's port and owner token. The chat's shell instead gets a key that opens the app's window routes, its PDF rendering and its blended search and nothing else, so `bismuth app …`, `bismuth render pdf` and `bismuth search` work from the shell, and every other command that talks to the running app fails there and goes through `bismuth_cli`. Search through that key leaves out every note hidden from the chat. A window list or reply sent to that key leaves out every pane showing a hidden file, and a hidden file cannot be opened with it.
+Claude Code's `Grep` and `Glob` tools stay on. From Claude Code 2.1.358 they leave a hidden file out of a search by themselves. With an older version, on Windows, or when the version cannot be told, a search of a folder that holds a hidden file is refused, and the shell's `grep` or `rg` is the way; a narrower folder works too. A search that names a hidden place is refused with every version.
+
+The `bismuth_cli` MCP tool works in such a vault, in the chat and the daemon alike: it runs through the same [visibility gate](#agents-and-the-bismuth-cli-filtered-not-refused) as `bismuth` in the session's own shell. It is also how such a session reaches the running app for anything but its windows, PDF rendering, search and settings. The sandbox denies the folder holding the app's port and owner token. The chat's shell instead gets a key that opens the app's window routes, its PDF rendering, its blended search, the writing of settings and `ask` and `find`, and nothing else. Search through that key leaves out every note hidden from the chat. A window list or reply sent to that key leaves out every pane showing a hidden file, and a hidden file cannot be opened with it.
 
 ## Agents and the `bismuth` CLI: filtered, not refused
 
 When an AI session runs a `bismuth` command, hiding a note costs it that one note and nothing more.
-A command that lists or aggregates notes (`search`, `map`, `tree`, `graph`, `task`, `rows`, `base render`, `card`, `calendar` and others) returns its normal result minus the notes hidden from that session's channel.
+A command that lists or aggregates notes (`search`, `map`, `tree`, `graph`, `task`, `rows`, `base render`, `export` and others) returns its normal result minus the notes hidden from that session's channel.
 An explicit path to a hidden note, such as `read Private/secret.md`, is refused.
-A short list of commands that cannot be filtered is refused whenever the vault restricts anything.
 Your own shell is never gated.
 
 Which notes are hidden depends on the channel: the daemon loses `hidden` and `chat-only` notes, and chat loses `hidden` ones. A hidden folder hides everything under it.
 
-The gate classifies every command by name into four tiers, and a command nobody classified is refused.
+The gate classifies every command by name. Every command of `bismuth --help` runs in a vault that hides notes; only a command nobody has classified is refused there.
 
 | Tier | Commands | Agent behaviour |
 |---|---|---|
-| Always safe | `backends` `doctor` `errors` `docs` `install` `uninstall` `app` `daemon` (except `changes` and `undo`) `agent-graph` `folder-icon` `backup` `page` `memory`, most of `settings`, `checkpoint advance` and `checkpoint ref` | Runs. None can return a note body; `errors` leaves out the text that could quote one, `page` leaves out a page that is hidden, and `page` and `daemon` are refused where a link leads their files to hidden notes. |
+| Always runs | `backends` `doctor` `errors` `docs` `install` `uninstall` `update` `app` `daemon` (except `changes` and `undo`) `agent-graph` `folder-icon` `folder-visibility` `settings` `feedback` `sample` `link-writes` `backup` `page` `memory` `checkpoint advance` `checkpoint ref` | Runs. None prints a hidden note's text. Each leaves out or refuses on its own what is yours alone. |
 | Path-scoped | `read` `write` `move` `delete` `restore` `mkdir` `prop` (except `prop check`) `render` `plot` `ocr` `highlights` `ink` `pdf` `book` `transcribe` `transcript` `button` `import anki` | Runs unless an argument names a restricted path. |
-| Filtered | `tree` `templates` `graph` `search` `history` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `jot` `brain` `comment` `clip` `links` `find` `ask` `summary show` `checkpoint diff` `prop check` `daemon changes` `daemon undo` | Runs with hidden notes left out; an explicit restricted path is still refused. |
-| Refused when the vault restricts anything | `api` `serve` `export` `chat` `update` `checkpoint` (other than `diff`, `advance`, `ref`) `folder-visibility` `settings set` `settings unset` `settings status-bar` `summary build`, and anything unclassified | Refused. |
+| Filtered | `tree` `templates` `graph` `search` `history` `map` `replace` `rows` `row` `base` `task` `card` `calendar` `gcal` `relay` `note` `daily` `jot` `brain` `comment` `clip` `links` `find` `ask` `chat` `api` `serve` `export` `summary` `theme` `mod` `image` `import obsidian` `checkpoint diff` `prop check` `daemon changes` `daemon undo` | Runs with hidden notes left out; an explicit restricted path is still refused. |
 
 For an AI session, `app` replies leave out panes showing a hidden file, and the command is refused when the rules, or the vault the app shows, cannot be read.
 
-Why each refused command stays refused:
-
-- `api` passes through to any HTTP route, and many routes have no per-channel filter.
-- `serve` starts a second core that the session could query directly.
-- `export` follows embeds and base sources, so a hidden note could be pulled in by an embed.
-- `chat` holds session transcripts, which have no single path to filter.
-- `folder-visibility`, `chat visibility`, `settings set` and `settings unset` rewrite the rules; a session that could clear a folder's `hidden` could read what it guarded. They are refused when the vault restricts anything for either channel, so a chat's `bismuth` commands cannot lift a `chat-only` rule that guards a folder from the daemon. The shell of a chat in a vault that hides nothing from chats may write anywhere in that vault, so it could still edit `.settings`.
-- `settings status-bar` prints the output of shell commands, which cannot be filtered. Its counts leave hidden notes and bases out.
-- `update` rebuilds the installed app with owner-level rights.
-- `summary build` runs an AI turn over many notes and stores what it writes.
-
 `memory` runs without the argument scan and protects itself: `remember` and `forget` on a hidden memory note are refused for an agent, `recall` hides memory notes marked `chat-only` or `hidden` whatever the channel, and an agent's `--memory` must be exactly `<vault>/.daemon/memory`. The folder of another checkout of the vault, which may hold older copies, is refused.
+
+### What does each filtered command leave out?
+
+Each of these commands runs for an agent in a vault that hides notes, and leaves out only what would show or change a hidden one.
+
+| Command | What an agent gets |
+|---|---|
+| `api` | Core answers it as its channel ([API routes](#closing-the-ambient-surfaces)). It may only `GET`. An answer a core does not mark as filtered is not printed. |
+| `chat` | Every past chat but those hidden by their own level or [naming or quoting a hidden note](#which-past-chats-can-an-agent-search). `list` and `delete --all` say in `leftOut` how many. `visibility` only tightens. |
+| `export` | An embed or base of a hidden note comes out as a missing one, and the output never lands on a hidden file. |
+| `summary build` | Summarises only what it may read, and keeps the stored summaries of the rest as they are. |
+| `theme`, `image describe` | A file that is hidden, or a link to a hidden note, reads as a missing one. |
+| `mod` | A mod whose files are hidden reads as not there. `mod enable` refuses a mod that asks to read notes. |
+| `import obsidian` | Copies [only what the agent may read](#an-agents-obsidian-import), and never over or into a hidden file or folder. |
+| `errors` | Every entry, without the free text of one that [names or quotes a hidden note](#what-does-an-agent-read-of-the-error-log). |
+| `settings status-bar` | Every segment, with the output of a shell command withheld. |
+| `serve` | Refused: a server it starts would answer it as the owner. It runs where nothing is hidden. |
 
 ### How do `ask` and `find` stay inside the rules?
 
@@ -305,12 +355,12 @@ Both send note text and the agent's own words to an AI turn, and those words cou
 
 ### What does an agent read of the error log?
 
-An error can quote the line it failed on, or name the file. `bismuth errors` gives an agent the time, kind, vault, build, stack frames and backend route of every entry, and leaves out the message and the rest when the entry's vault hides anything from it, cannot be read, or is not named.
+An error can quote the line it failed on, or name the file. `bismuth errors` gives an agent every entry, and leaves out the free text of one that names or quotes a hidden note of its vault, or whose vault cannot be read or is not named.
 The log file itself is closed to a sandboxed shell, where `errors` is refused and names `bismuth_cli`.
 
 ### Which past chats can an agent search?
 
-`bismuth history` gives an agent the past chats that hold nothing hidden from it, and says in `leftOut` how many others fall in the date range.
+`bismuth history` and `bismuth chat` give an agent the past chats that hold nothing hidden from it, and says in `leftOut` how many others fall in the date range.
 You get every chat from your own shell.
 
 A chat is left out when its log, tool calls and subagents included, does one of these:
@@ -321,8 +371,8 @@ A chat is left out when its log, tool calls and subagents included, does one of 
 - names a chat that is hidden from the agent.
 - was held in another folder. Two folders with nearly the same path (`My Vault` and `My-Vault`) share one log folder.
 
-`leftOut` depends on the dates and never on the words searched.
-Everything in `.trash` counts as hidden while the vault hides anything, so a chat that quotes a deleted note is left out too.
+For `history`, `leftOut` depends on the dates and never on the words searched; `chat search` gives no count.
+A chat that quotes a deleted note is left out too when [the trash](#what-does-an-agent-read-of-the-trash) keeps that note closed.
 An agent that names another folder with `--vault` is still held to the rules of the vault its session is in.
 
 The check reads the hidden notes, so it needs a process that may open them. In a sandboxed shell `history` is refused and names the `bismuth_cli` tool, which runs outside the sandbox.
@@ -368,11 +418,11 @@ These apply to the CLI's own dispatch and to the MCP `bismuth_cli` tool alike. T
 
 - Every candidate vault is checked. The gate collects each value of `--dir`, `--vault` and `BISMUTH_VAULT`, builds the deny list for each, and refuses if any refuses. Pointing `--dir` at an empty folder does not swap which vault is checked.
 - The working directory's vault is checked when no root is named. With none of `--dir`, `--vault` or `BISMUTH_VAULT` set, the gate checks the nearest ancestor directory of the working directory that holds a `.settings` file, the same vault the CLI falls back to. An agent whose shell sits in a vault is gated on that vault with no flags.
-- A subfolder cannot stand in for the vault. Outside the always-safe tier, a root inside a vault that holds the `.settings` file is refused, because it would drop the vault's folder rules. A root at or under `<vault>/.daemon/memory` is exempt.
-- A root outside the vault gives nothing hidden. In a vault that hides something, a `--vault`, `--dir` or `--memory` that is not the session's own vault is refused, for the always-safe commands too, when the folder is closed to the session or holds a link, at any depth, to a hidden note, a hidden folder or a protected file. `checkpoint advance` and `checkpoint ref` skip this, because they print no text of a note. `doctor` still runs on a folder whose settings cannot be read, and leaves its notes alone there. A command that is given a path is also refused for one that leads through a link in the vault to a protected file or, when the vault hides something, to the app's own files, such as its key. So is a path whose name, or a name the command makes from it (`x.png.draw` for `highlights x.png`), is a link to a hidden note or into a hidden folder. `render` and `plot check` take a path from the working directory, and are judged there too.
-- Rule files and runnable definitions are off-limits. `.settings`, `settings.yaml`, `.daemon/processes` and the `.daemon` folder itself are refused for every command that is not always-safe, even in a vault that restricts nothing. A process definition is code the daemon runs outside any sandbox.
+- A subfolder cannot stand in for the vault. Outside the always-run tier, a root inside a vault that holds the `.settings` file is refused, because it would drop the vault's folder rules. A root at or under `<vault>/.daemon/memory` is exempt.
+- A root outside the vault gives nothing hidden. In a vault that hides something, a `--vault`, `--dir` or `--memory` that is not the session's own vault is refused, for the always-run commands too, when the folder is closed to the session or holds a link, at any depth, to a hidden note, a hidden folder or a protected file. `checkpoint advance` and `checkpoint ref` skip this, because they print no text of a note. `doctor` still runs on a folder whose settings cannot be read, and leaves its notes alone there. A command that is given a path is also refused for one that leads through a link in the vault to a protected file or, when the vault hides something, to the app's own files, such as its key. So is a path whose name, or a name the command makes from it (`x.png.draw` for `highlights x.png`), is a link to a hidden note or into a hidden folder. `render` and `plot check` take a path from the working directory, and are judged there too.
+- Rule files and runnable definitions are off-limits. `.settings`, `settings.yaml`, `.daemon/processes` and the `.daemon` folder itself are refused for every command that names them and is not always-run, even in a vault that restricts nothing. The commands that write settings are [judged by what they would change](#what-may-an-agent-change-in-the-settings). A process definition is code the daemon runs outside any sandbox.
 - A place a command picks by itself is checked where a link leads it. A closed place there is a hidden note, a hidden folder, `.settings` or `.daemon/processes`, and in a vault that hides something also the app's own files and the config files of AI tools.
-  `page` commands, and the `daemon` commands other than `changes` and `undo`, are refused when a file or folder they keep in `.daemon/pages`, `.daemon/crons` or `.daemon/logs`, or `.daemon/identity.md`, is a link to a closed place. `page list` leaves out a page that is a link itself, and one that is hidden by its own `visibility` or its folder's rule. To `page resolve`, `page reply` and `page mark-failed` a hidden page is not there, and `page create` makes the page under the next free name (`mail-2`) where a hidden page or a link has the name asked for.
+  `page` commands, and the `daemon` commands other than `changes` and `undo`, are refused when a folder they keep, `.daemon/pages`, `.daemon/crons` or `.daemon/logs`, or `.daemon/identity.md`, is a link to a closed place, and when an argument names a file there that is one. One other file in those folders that leads to a hidden note is passed by alone, by the commands, the app's routes and the daemon's crons. `page list` leaves out a page that is hidden by its own `visibility` or its folder's rule. To `page resolve`, `page reply` and `page mark-failed` a hidden page is not there, and `page create` makes the page under the next free name (`mail-2`) where a hidden page or a link has the name asked for.
   A command that picks the note it writes, such as `jot`, `daily` or `memory remember`, is refused with `refused: a link there leads to files that are off-limits to this agent` when that note is a link to a closed place, and writes nothing.
   Where `.daemon/memory` is a link to a closed place, no agent gets the notes there: not from the `recall` tool, `memory recall` or `map --around`, and not in what Bismuth puts in by itself (the session-start brain, recall in a prompt, `ask`, and the brain report and facts of a cron). A script that swaps the folder for a link meanwhile gets none either.
   A note is written through any other link in the vault. Through one that leads outside it, an agent writes [only on your yes](#when-an-agent-wants-to-write-outside-the-vault).
@@ -399,28 +449,30 @@ These apply to the CLI's own dispatch and to the MCP `bismuth_cli` tool alike. T
   Moving a folder that holds nothing hidden is not.
 - The extension twins are checked. Every argument is checked as written, with `.md` appended and with `.base.jsonl` appended, because `calendar create` and `base create` add `.base.jsonl` after the gate looks, and `base`, `row` and `calendar` commands resolve an extensionless path to either form.
 - `bismuth api` allows only GET for an agent, because a path inside a JSON body has no boundary for the gate to scan.
-- HTTP-routed commands (`api`, `chat`, `gcal`, `relay`, `update`) are gated against the vault of every running core, not only the one named.
+- HTTP-routed commands (`api`, `chat`, `gcal`, `relay`) are gated against the vault of every running core, not only the one named.
 - Spellings are normalised. `..`, doubled slashes, symlinks, percent-encoding and case differences collapse to the real folder before the check.
-- `.trash` follows the vault. When anything is restricted for a channel, everything under `.trash/` is too, because a trashed copy sits outside its original folder rule. A vault that restricts nothing keeps zero restricted entries, so a full trash never causes a refusal. `POST /restore` and `POST /move` on an agent channel therefore refuse to take anything out of `.trash/` while the vault hides something from it.
+- `.trash` follows the record. While anything is restricted for a channel, what is under `.trash/` is closed unless its item's record shows it ([the trash](#what-does-an-agent-read-of-the-trash)). `noteTrashed` writes the record after each move into `.trash/`: a line in one JSON Lines file per vault, under `~/.bismuth/trash/`, with mode `0600`. A vault that restricts nothing keeps zero restricted entries, so a full trash never causes a refusal. `POST /restore` and `POST /move` on an agent channel refuse to take a closed file, or a folder that holds one, out of `.trash/`.
 - Channel precedence. With both variables set, the stricter wins: `chat` only if both say `chat`, otherwise `daemon`. A garbled value counts as `daemon`. An empty `BISMUTH_AGENT_CHANNEL` counts as unset, so a stray `export BISMUTH_AGENT_CHANNEL=` does not lock you out.
 
 ### Agents and what a daemon run changed
 
-`bismuth daemon changes <run>` and `bismuth daemon undo <run>` read old file contents out of the vault's git, so an agent gets less from them than you do.
+`bismuth daemon changes <run>` and `bismuth daemon undo <run>` read old file contents out of the vault's git, so in a vault that hides notes they work file by file for an agent.
 Your own shell and the daemon log keep both in full.
 
-| Vault | `daemon changes` for an agent | `daemon undo`, with or without `--redo`, for an agent |
+| File in the run | `daemon changes` for an agent | `daemon undo`, with or without `--redo` |
 |---|---|---|
-| Hides a note or folder from the agent's channel | Names and line counts of the visible files, with empty `hunks` | Refused |
-| Hides nothing from it | Names, counts and diffs | Runs, unless the run changed a protected file |
+| Visible, and its recorded contents hold nothing hidden | Name, line counts and diff | Put back |
+| On disk and visible, but its recorded contents hold something hidden | Name and counts, `withheld: true`, no diff | Left as it is, counted in `withheld` |
+| Hidden, or gone from disk and possibly a hidden one | Left out, counted in `leftOut` | Left as it is, counted in `withheld` |
 
-- The rule follows the vault, not the run. A run's record is a plain file an agent can write, and it can give any old text any name, so a list of hidden paths cannot filter the text.
-- A hidden file's name is always left out, including a file the run deleted. In a vault that hides notes, `daemon changes` leaves out every file that is not on disk under its recorded name, so an agent there also gets no names of visible files that are deleted or have another name since the run. `daemon undo` answers for such a run with a count.
-- Protected files are `.settings`, `settings.yaml`, `.daemon/processes`, `.daemon/crons`, `.mods` and every other dot-file or file in a dot-folder, except notes in `.daemon/memory` and `.daemon/pages`. Only you can put back a run that changed one.
-- A vault whose `.git`, or whose memory folder's `.git`, is missing, a symlink or a file pointing elsewhere, or that is not a vault Bismuth knows, counts as one that hides notes for both commands. Bismuth knows the vaults listed in `vaults.json` in its daemon folder.
-- While the vault holds a hidden note, the records in `.daemon/logs/runs` and the notes of the app's own saves in `.daemon/state` are denied to agents, through a link too. A sandboxed shell then answers `no run <id>` to `daemon changes`; the `bismuth_cli` tool answers.
+- `daemon undo` with `withheld` files says so in `note` and exits `1`. The run stays partly put back, so you can put the rest back in the daemon log.
+- The other end of a move, and the ink or companion note that moves with a file, stay with the file that is left.
+- `note` in `daemon changes` says when the hidden notes cannot be opened from a sandboxed shell, which then shows no old text. `daemon undo` is refused there. Run it through the `bismuth_cli` tool.
+- An agent cannot put back a run that changed a protected file: `.settings`, `settings.yaml`, `.daemon/processes`, `.daemon/crons`, `.mods` and every other dot-file or file in a dot-folder, except notes in `.daemon/memory` and `.daemon/pages`. Only you can.
+- A vault whose `.git`, or whose memory folder's `.git`, is missing, a symlink or a file pointing elsewhere, or that is not a vault Bismuth knows, gets no diffs and no put back for an agent. Bismuth knows the vaults listed in `vaults.json` in its daemon folder.
+- While the vault holds a hidden note, the records in `.daemon/logs/runs` and the notes of the app's own saves in `.daemon/state` are denied to agents, through a link too. A sandboxed shell then answers `no run <id>`; the `bismuth_cli` tool answers.
 - `checkpoint diff`, `checkpoint advance` and `checkpoint ref` refuse a name of the form `run-<run id>`, which holds a run's old contents.
-- An agent's `checkpoint diff`, `checkpoint advance` and `checkpoint ref` take a `--dir` that is a vault Bismuth knows, or that vault's `.daemon/memory` folder, whose `.git` is its own folder or not made yet; any other folder is refused. `checkpoint diff` leaves out a file that was hidden when it was last committed, a file in a restricted folder, and, in a vault that hides notes, every file that is not on disk.
+- An agent's `checkpoint diff`, `checkpoint advance` and `checkpoint ref` take a `--dir` that is a vault Bismuth knows, or that vault's `.daemon/memory` folder, whose `.git` is its own folder or not made yet; any other folder is refused. `checkpoint diff` leaves out a file that was hidden when it was last committed and a file in a restricted folder; a deleted or renamed file that was visible is listed.
 
 ### Accepted existence signals
 
@@ -429,8 +481,7 @@ The gate answers `Refused` for a hidden path and `ENOENT` for a missing one, bec
 `memory remember` and `memory forget` answer `refused` for a hidden memory note and `{ok:false}` for a missing one.
 Both reveal only a name the agent supplied itself.
 
-Known gaps: `settings get` prints the whole merged settings, including the `folderVisibility` map that names hidden folders.
-The HTTP routes `/tree`, `/templates`, `/graph/views`, `/daily-note` and `/settings` have no per-channel filter of their own; the CLI filters in process and refuses `api`, so an agent cannot reach them through it.
+Known gap: `settings get` and `GET /settings` print the whole merged settings, including the `folderVisibility` map that names hidden folders.
 
 ## The deny-list preflight (`settings deny-list`)
 
@@ -444,9 +495,37 @@ What it returns depends on who asks, so the command is never an enumeration orac
 
 The count and the list leave out the folder of run records, which is denied beside the notes.
 
-`settings` is in the always-safe tier, so the gate lets this command through even in a heavily restricted vault; the count-only branch is what protects an agent caller.
-`settings status-bar`, `settings set` and `settings unset` are the exceptions: an agent is refused on them in a restricted vault.
+`settings` always runs, so the gate lets this command through even in a heavily restricted vault; the count-only branch is what protects an agent caller.
 Every `settings` subcommand is in the [CLI reference](../cli/reference.md).
+
+## What may an agent change in the settings?
+
+An AI session may change every setting of a vault, hidden notes or not, with `bismuth settings set` and `unset`, `folder-visibility`, `folder-icon` or its file tools on `.settings`.
+Only these changes are refused:
+
+| Refused change | Why |
+|---|---|
+| One that loosens `folderVisibility` or `chatVisibility` | It would show the agent what you hid. |
+| Turning [`agents.fullAuto`](../settings/reference.md#agents) on | Only you turn the questions off. |
+| Turning [`daemon.inheritUserMcp`](../settings/reference.md#daemon) on, in a vault that hides something | Those MCP servers run outside the sandbox, so they can open a hidden note. |
+| Any change while `agents.lockSettings` is on | You locked the settings. |
+| Turning on a mod that asks to read notes, by writing `mods.<id>` with a file tool or `bismuth settings set` | Use `bismuth mod enable`, which refuses such a mod only in a vault that hides a note. |
+| A file-tool edit whose result cannot be worked out, such as one whose old text is not in the file as written | Nothing could tell what it would leave. Read the file and give the exact text, or use `bismuth settings set`. |
+| One that would leave the settings unreadable, or one made while they do not read | Nothing could tell what the vault hides. |
+
+`agents.lockSettings` is off by default. Turn it on to stop agents changing your settings:
+
+```yaml
+agents:
+  lockSettings: true
+```
+
+Only you can turn it off, in Bismuth or with `bismuth settings set agents.lockSettings false` in your own terminal. Bismuth notes on this computer that you turned it on, and holds to that note even when the file says otherwise.
+
+An agent's shell in a vault that hides nothing has no sandbox, so there the lock holds against `bismuth`, the file tools and the app's routes, not against a script that writes `.settings` itself. A script that writes `false` does not lift the lock for those three, once you turned it on in Bismuth.
+
+In a sandboxed shell, which cannot write `.settings`, `bismuth` has the running app write the change under the same checks (`POST /agent/settings`); with no app to ask, run the command through `bismuth_cli`.
+A `run:` command of the status bar still waits for your click on `[ allow ]`, whoever wrote it.
 
 ## When an agent wants to write outside the vault
 
@@ -476,7 +555,14 @@ bismuth link-writes allow ~/Documents/Trips  # a folder or file outside it
 bismuth link-writes forget ~/Documents/Archive
 ```
 
-This covers `bismuth` commands and the memory tools. An agent's other tools, such as its shell, are held by its own permission mode and [sandbox](#how-it-works). The `bismuth daemon process` commands ask [in the same way](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), and [`agents.fullAuto`](../settings/reference.md#agents) turns all of these questions off. A session that belongs to no vault works in the vault it names with `--vault`: a folder with a `.settings` file, or one that Bismuth lists or has open. The same holds for the vault that `BISMUTH_VAULT` names. Anywhere else there is nobody to ask, so the write is refused. An output name that is a link to a vault's `.settings` or `.daemon/processes` is refused in every case, and so is a process file that is itself a link, by whichever name the command gives it, and moving or deleting a folder where a vault keeps one of them through a link. A setting that names a process file, such as `jot.note`, gives an agent no way to write it. While Bismuth's list of your vaults cannot be read, an agent's command writes nothing, in the vault or outside it. To bring a damaged list back, open each of your vaults in Bismuth.
+This covers `bismuth` commands and the memory tools, and in a vault with hidden notes the file tools of a Claude Code session (`Write`, `Edit`, `NotebookEdit`). A shell is held by its own permission mode and [sandbox](#how-it-works).
+
+For a file tool:
+
+- In a chat, the card shows in every permission mode. An unanswered card leaves the write undone, and a later yes lets the agent's next try through. When the path leads somewhere else by the time you say yes, the write is refused.
+- In a daemon run nobody is asked. The refusal names the `bismuth link-writes allow` command that lets it through next time.
+- A new file in a temp folder, a place you always allow and `~/Downloads` need no question. A place whose programs run or obey outside every sandbox, such as a name starting with a dot, `~/Library` or `~/bin`, needs an always for that file or its folder; `agents.fullAuto` does not cover it.
+- No yes opens Bismuth's own folder, a hidden place, or another vault's settings and processes. The `bismuth daemon process` commands ask [in the same way](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), and [`agents.fullAuto`](../settings/reference.md#agents) turns all of these questions off. A session that belongs to no vault works in the vault it names with `--vault`: a folder with a `.settings` file, or one that Bismuth lists or has open. The same holds for the vault that `BISMUTH_VAULT` names. Anywhere else there is nobody to ask, so the write is refused. An output name that is a link to a vault's `.settings` or `.daemon/processes` is refused in every case, and so is a process file that is itself a link, by whichever name the command gives it, and moving or deleting a folder where a vault keeps one of them through a link. A setting that names a process file, such as `jot.note`, gives an agent no way to write it. While Bismuth's list of your vaults cannot be read, an agent's command writes nothing, in the vault or outside it. To bring a damaged list back, open each of your vaults in Bismuth.
 
 ### A new file in a temp folder
 
@@ -504,7 +590,7 @@ Each backend's `capabilities.visibilityGate` in the agent-backend catalog is an 
 
 | Value | Meaning |
 |---|---|
-| `native` | The CLI's own sandbox enforces it, given the deny list. Claude Code on both channels, Codex in the chat. |
+| `native` | The CLI's own sandbox enforces it, given the deny list. Claude Code and Codex on both channels. |
 | `wrapper-macos` | Bismuth wraps the spawned process in an OS read-deny sandbox (Seatbelt). Where that is unavailable, it refuses at run time. |
 | `none` | Nothing enforces it. A vault with any restricted note refuses this backend on this channel. |
 
@@ -564,7 +650,9 @@ The vault listings in `core/src/files.ts` step over such a folder for an agent.
    Names match the way the vault's disk matches them, so on a disk that ignores case `Scan.png` inherits from a hidden `scan.png.md`.
    `sketch.draw.png` inherits from a hidden `sketch.draw`.
    It is deliberately over-inclusive, since a non-markdown file cannot opt back out.
-4. When anything is restricted for the channel, `.trash/` is restricted too. Memory notes skip the folder cascade.
+4. When anything is restricted for the channel, a file in `.trash/` takes the strictest of its own level, what
+   the record of its item (`core/src/trashOrigins.ts`) holds and what the folder rules give that place now.
+   Without a record it is `hidden`. Memory notes skip the folder cascade.
 
 ### Closing the ambient surfaces
 
@@ -573,15 +661,15 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
 - Local HTTP API.
   A per-boot random owner token (`core/src/ownerToken.ts`), sent as `X-Bismuth-Token`, identifies the app and CLI, and core refuses every request that lacks it.
   A caller holding it can lower itself to a channel (`X-Bismuth-Channel: chat` or `daemon`), which gets the same per-path filter as Claude's own tools.
-  Content routes drop restricted rows and nodes.
+  Every `GET` route has a class in `AGENT_GET_ROUTES` (`core/src/server/agentRoutes.ts`): open, filtered or owner. An owner route refuses an agent with `403` in every vault, a route missing from the table is refused while the vault hides anything, and a filtered answer carries `x-bismuth-filtered`.
+  Free text with no note's path (daemon logs and pages, crons, the relay list) and the `GET /events` stream are filtered in `core/src/server/agentFeeds.ts`.
   A route that changes a file answers 403 when a path it checks is hidden from that channel (`refuse` in `core/src/server/mutatingHandler.ts`). A folder that holds a hidden file is refused like the file, and a pass over the whole vault (`POST /tasks/archive` with no `path`, `POST /replace`) leaves the hidden notes out.
   `PUT /file` refuses to write a restricted path, or anything in `.settings`, `.daemon/` or `.mods/`, on a lowered channel.
   The server listens on `127.0.0.1` only, so its callers are processes on this machine.
-  The transcript routes `GET /chat/sessions`, `GET /chat/session-messages` and `POST /chat/search` have no per-path filter and are owner-only.
 - The token files.
   `~/.bismuth/run/<vault>.json` holds the token of one running core at mode `0600`, which does not stop an agent running as the same user.
   `buildSandboxDenyPaths` adds the whole `run` folder, in both its spellings, to every channel's read-deny list, so the files of other open vaults are covered too.
-  It also adds the other stores under `~/.bismuth` that hold text of a vault: `cache/summaries`, `cache/pdf-text`, `cache/ink-text`, `cache/vault-vectors`, `cache/chat-vectors`, `cache/recall`, `cache/cluster-names`, `layout-cache`, `gcal`, `doctor-backups`, `moves`, `user-writes`, `outside-writes.json` and the daemon's `definition-notes` and `started-processes` (`machineDenyPaths`). The vector stores key their entries by a note's path or a memory's name, and cluster names are written from note titles.
+  It also adds the other stores under `~/.bismuth` that hold text of a vault: `cache/summaries`, `cache/pdf-text`, `cache/ink-text`, `cache/vault-vectors`, `cache/chat-vectors`, `cache/recall`, `cache/cluster-names`, `layout-cache`, `gcal`, `doctor-backups`, `moves`, `user-writes`, `copies`, `outside-writes.json` and the daemon's `definition-notes` and `started-processes` (`machineDenyPaths`). The vector stores key their entries by a note's path or a memory's name, and cluster names are written from note titles.
   The CLI takes a folder it cannot open for an empty one: file commands work as usual, and a command that needs the app reports that it could not reach one.
 - The `bismuth` CLI as a subprocess.
   The gate in `core/src/visibilityCliGate.ts` is hooked at the CLI's single dispatch point (`cli/src/index.ts`) and at the MCP server (`mcp/src/cli.ts`).
@@ -595,7 +683,7 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   A repository nested inside the vault is denied when it holds a hidden file or sits in a folder a rule hides, and any other keeps its git. The object stores a repository borrows from (`objects/info/alternates`) are followed from one to the next, as far as git follows them.
   A vault in a repository therefore has no working git for an agent, and a home folder that is itself a repository is held the same way.
   `.daemon/logs/runs` and `.daemon/state` are too, because run records name hidden files and the git ids of their old contents, and `.daemon/state` notes the paths the app saves while a run records: `buildDenyPaths` adds each as a `DenyEntry` with `kind: 'runs'` once a note is restricted.
-  `historyClosed`, `hiddenRunPaths` and `ownerOnlyRunPath` in `core/src/daemonRuns/hiddenFiles.ts` hold the rules of `daemon changes` and `daemon undo`.
+  `judgeRun`, `gitNotItsOwn` and `ownerOnlyRunPath` in `core/src/daemonRuns/hiddenFiles.ts` hold the rules of `daemon changes` and `daemon undo`.
   A folder that a rule hides and that holds no file when the chat starts, such as a disk not mounted yet, is denied by every spelling it can be reached at (the rule's own, the resolved root's, and where a link at it leads; of a long chain of links, where it ends), with its `.git`, so what appears there later stays closed to that chat. A vault whose only hidden item is such a folder lists no hidden note, and still starts its agents confined with those paths denied.
   History is not rewritten, because it is the owner's backup.
 - Case, Unicode and `..` spellings.
@@ -613,9 +701,9 @@ A per-backend lock is useless beside an open window. These surfaces leak on ever
   The note and the drawing beside a linked picture, PDF or epub (`x.png.md`, `x.png.draw`) are as hidden as the file it leads to (`applyToCompanions`), unless the note has a `visibility` of its own.
   A file link in a hidden folder does not hide the visible file of the vault it leads to.
   A file outside the vault is as hidden as the strictest path that leads to it: a visible link beside a hidden one does not open it, because an agent can make such a link. A hidden link in the trash still counts, until the trash is emptied. To show the file, give it its own `visibility: all`.
-  A place outside that [another vault hides](#what-another-vault-hides) is taken as if a rule of this vault hid the linked folder (`hiddenElsewhere` in `core/src/visibility.ts`, `otherVaultsCheck` in `core/src/strayLink.ts`), a linked `.daemon/memory` included. What a link deep in a hidden folder of the other vault leads to is remembered for a few seconds, unless a folder or link there changes while it is looked up: then it is looked up again, a fixed number of times, and not remembered while it still changes (`recalled` in `core/src/strayLink.ts`). The folders that the walk passes by, `.git`, a `.settings` below the top, `.daemon/logs/runs` and `.daemon/state`, are looked through for links that lead outside alone. A folder in them that you own and that cannot be opened makes the vault undetermined, as an ordinary folder does. A folder of another user that can be passed through and not listed is closed by itself, and so are `.daemon/logs/runs` and `.daemon/state` when they cannot be opened. A link there to a folder that holds the vault too, such as the root of the disk, is not looked through: all that other vaults hide is closed where it is, notes that hide themselves included, which takes a walk of each of those vaults. When a hidden folder holds the vault, all beside the vault in it is closed, and the links that the vault was opened by stay open. A name there that is not UTF-8 makes the vault undetermined.
+  A place outside that [another vault hides](#what-another-vault-hides) is taken as if a rule of this vault hid the linked folder (`hiddenElsewhere` in `core/src/visibility.ts`, `otherVaultsCheck` in `core/src/strayLink.ts`), a linked `.daemon/memory` included. What a link deep in a hidden folder of the other vault leads to is remembered for a few seconds, unless a folder or link there changes while it is looked up: then it is looked up again, a fixed number of times, and not remembered while it still changes (`recalled` in `core/src/strayLink.ts`). The folders that the walk passes by, `.git`, a `.settings` below the top, `.daemon/logs/runs` and `.daemon/state`, are looked through for links that lead outside alone. A folder in them that you own and that cannot be opened makes the vault undetermined, as an ordinary folder does. A folder of another user that can be passed through and not listed is closed by itself, and so are `.daemon/logs/runs` and `.daemon/state` when they cannot be opened. A link there to a folder that holds the vault too, such as the root of the disk, is not looked through: all that other vaults hide is closed where it is, notes that hide themselves included, which takes a walk of each of those vaults. When a hidden folder holds the vault, all beside the vault in it is closed, and the links that the vault was opened by stay open. A file there with a name that is not UTF-8 cannot be closed by itself, so no chat or daemon run with a shell starts until it is renamed.
   `outsideLinks` (`core/src/outsideLinks.ts`) takes in, during the walk, where each link outside leads and which links each linked folder outside holds. It takes in the folders of the vault whose names start with a dot as well, since the watcher drops those names: of `.git` only the links and folders, and of `.trash` and `.daemon` no ordinary new file, because the app puts files there all the time. `changedElsewhere` compares that with the disk before a remembered list is used again, by the change time of each folder, so a link made there later counts at the next request, and so does a new file there that is hidden: by itself, by a note of the same name beside it, or by the rule of a folder. A file there with a second name (a hard link) that is new, or that took the place of another file, counts too, since it may be hidden by that name. An edited file counts when its text gives it another level than it had. An ordinary new note does not count, and neither does an edit that leaves the level as it is, because each change starts an open chat again. A route that answers with a file's text checks that file itself. A list is made again, up to a fixed number of times, when a link or folder outside moves while the walk runs. When it still moves after that, the list counts as changed at the next request.
-  A path with no link to it is the business of `withOtherVaults`, which gives a session's list the lists of the other vaults without making entries of them, and folds many paths into the folders they are in: counts, the refusal of a backend and the sandbox go by what the vault itself hides. For a command it is `hiddenByOtherVault` in `core/src/visibilityCliGate.ts`. `shutPlacesOfOthers` has the paths that the shell of a vault that hides nothing is kept from.
+  A path with no link to it is the business of `withOtherVaults`, which gives a session's list the lists of the other vaults without making entries of them, with the ones that have a rule (`ruled`) and, for the sandbox of a shell, the folders around many of them (`folded`). `guardSearches` and `guardWrites` check each call against all of them. Counts, the refusal of a backend and the sandbox go by what the vault itself hides. For a command it is `hiddenByOtherVault` in `core/src/visibilityCliGate.ts`. `shutPlacesOfOthers` has the paths that the shell of a vault that hides nothing is kept from.
   `readDeniedPath` (`core/src/readDenied.ts`) also checks each read as the file system resolves it, on every platform, which covers a link made after the rules were read.
 - Hard links.
   The walk notes the device and inode number of each file with more than one name, and `applyFileNames` (`core/src/visibility.ts`) gives all names the strictest level. Names it did not find are looked for among all that the other vaults hide (`hiddenFilesIn`, asked for each list that is made). macOS tells the real place of such a file by the name that any process looked it up by last, so every real path that visibility goes by passes `ownPlace` (`core/src/ownName.ts`), which follows the name that was asked for. The app's server takes a file with a second name (`hasSecondName`) from a list made after the read. `secondNameOutside` (`core/src/visibilityCliGate.ts`) compares the number of a file outside every vault that a command is given with those of the hidden files.
@@ -677,19 +765,19 @@ For a restricted vault, `spawnChatQuery` in `core/src/chat/spawn.ts` and `buildQ
   - Nothing can be renamed out of or into such a folder: `mv` copies instead, and `bismuth move` and `bismuth delete` fail and name `bismuth_cli`, which runs outside the sandbox.
   - Two kinds of folder are left out, and a script can still move them there: one with a `[`, `]`, `*` or `?` in its name, which Claude Code takes no path for, and one that a `Read` or `denyRead` rule of your own Claude Code settings closes, which the list would open again.
   - Hidden notes spread over many hundreds of folders make the shell's command line too long to start.
-- `hooks.PreToolUse` (chat and daemon, `guardWrites` in `core/src/agentWriteGuard.ts`): the sandbox holds the shell alone, so this check holds `Write`, `Edit` and `NotebookEdit` to the same places (`core/src/agentWriteReach.ts`). It goes by where the write lands, so a link in the vault does not open the folder outside that it leads to, a `.daemon/memory` kept elsewhere included. The check comes before the write, so a script that swaps a folder for a link between the two can still get one through.
-  - It refuses the git history, the run records and, in a daemon session, `vaultWriteProtectedPaths`. In a chat it refuses what the chat's shell may not write either: `.settings`, `settings.yaml`, `.daemon/processes`, and the Claude Code project files that can start programs, such as `.claude/settings.json`, `.claude/hooks`, `.claude/skills` and `.mcp.json`. A chat can still write a mod.
+- `hooks.PreToolUse` (chat and daemon, `guardWrites` in `core/src/agentWriteGuard.ts`): the sandbox holds the shell alone, so this check holds `Write`, `Edit` and `NotebookEdit` to the same places (`core/src/agentWriteReach.ts`). It goes by where the write lands, so a link in the vault does not open the folder outside that it leads to, a `.daemon/memory` kept elsewhere included. A write of `.settings` goes by `settingsToolVerdict` (`core/src/settingsGuard.ts`), and a write outside goes by `writeVerdict`, which asks through `reach.ask` in a chat. The check comes before the write, so a script that swaps a folder for a link between the two can still get one through. A session with no such reach, in a vault that hides nothing, gets `guardSettings` alone.
+  - It refuses the git history, the run records and, in a daemon session, `vaultWriteProtectedPaths`. In a chat it refuses what the chat's shell may not write either: `.daemon/processes`, and the Claude Code project files that can start programs, such as `.claude/settings.json`, `.claude/hooks`, `.claude/skills` and `.mcp.json`. A chat can still write a mod.
   - In both it refuses those project files in every folder below the top too, a temp folder included, from where a script could move them in.
   - On Linux it refuses the `Skill` tool in a chat for any skill that the chat did not start with (`core/src/sessionSkills.ts`): Claude Code adds the skills of a subfolder while the chat runs, and runs their hooks outside the sandbox. That includes a skill of the vault with `paths`, which is added later too. Skills of Claude Code itself, of plugins and of your own config folder run. One you type yourself as a command still runs.
   - A chat may also write Claude Code's plans and its notes on the project (`plans` and `projects/<vault>/memory` in the Claude Code config folder, or the folder `autoMemoryDirectory` names), and nothing else there.
   - A chat in the mode that asks before each write asks about these writes too, even after an "always allow". In every other mode they are refused.
-- `hooks.PreToolUse` (chat and daemon, `worktreeRefusal`): no agent is started with `isolation: "worktree"`, in the call or in the agent's own file. `hooks.WorktreeCreate` refuses the worktrees no tool call shows, those that a workflow asks for. A `WorktreeCreate` hook in your own Claude Code settings, or in a plugin that is on, would make its worktree all the same, so with one there no workflow starts (`core/src/claudeWorktrees.ts`).
+- `hooks.WorktreeCreate` (`makeCopy`): in place of `git worktree add`, makes a copy without the hidden notes (`core/src/hiddenFreeCopy.ts`) in `bismuth-copies-<uid>/<channel>` in the temp folder, which the session's sandbox may write. A daemon session cannot read the chat's copies. With a `WorktreeCreate` hook of your own, or in a plugin that is on, both the hook and `worktreeRefusal` refuse (`core/src/claudeWorktrees.ts`). The record of each copy is a file under `~/.bismuth/copies/<channel>` (`copyRecordsDir`), and no file beside a copy says anything of it. Every removal first checks that the copies folder and the copy are folders of this user and no links, and follows no link; a copy is moved beside the channel folders, which the sandbox does not open, while something in it is removed. The record names that place first, so a removal that did not end is finished when a session next starts, and what an agent wrote meanwhile is in the copy as `made-meanwhile-<id>`.
+- A search check in the same `PreToolUse` hook refuses a `Grep` or `Glob` that names a hidden place, and below the version `claudeSearchesSkipHidden` (`core/src/claudeRules.ts`) vouches for, one of a folder that holds a hidden file.
 - `managedSettings` and a `PreToolUse` check of `Grep` and `Glob` (`guardSearches` in `core/src/agentWriteGuard.ts`) keep a session from what another vault on this computer hides, also when its own vault hides nothing.
 - A `PreToolUse` check of the tools that write files (`guardOthersSettings`, same file) reads what a write would leave in a settings file of another vault that keeps something from agents (`settingsOfOthers` in `core/src/visibility.ts`), by any path, link or second name, and refuses it when `folderVisibility` or `chatVisibility` would differ. It refuses any write to the folder of the scripts below.
 - `CLAUDE_CODE_SHELL` (`closedShell` in `core/src/closedShell.ts`), only when the vault hides nothing and another one does: Claude Code starts its shell through a script in `~/.bismuth/shell`, which runs it under `sandbox-exec` with `buildShellProfile` or under `bwrap`. MCP servers, hooks and Claude Code itself run outside it. The script sets `BISMUTH_OTHER_VAULTS_SHUT`, by which a `bismuth` command knows that it cannot look at hidden files (`inShutShell`), with the numbers of the hidden files that have a second name. It is given in the session's settings as well, because a variable in your own Claude Code settings wins over the environment. Each script is tried on every place it closes before a session gets it. On Linux every folder from the top of the vault down to a closed place is a mount of its own, so none can be renamed, and the ssh settings that belong to root are mounted as copies of the person (`sshIncludes`), because ssh takes no file of anyone else. `keptFromOthers` in `core/src/agentBackends/confinement.ts` starts the other agents whole under the same profile.
 - `sandbox.failIfUnavailable`: `true` whenever anything is restricted, so a sandbox that cannot start refuses the session instead of running it unprotected. An unrestricted vault omits the whole sandbox block.
 - `sandbox.allowUnsandboxedCommands: false`: the model cannot switch its sandbox off with the Bash tool's `dangerouslyDisableSandbox` parameter.
-- `disallowedTools` (`TOOLS_OFF_WHEN_HIDING`): `Grep`, `Glob` and `EnterWorktree`, set only when the vault restricts at least one note. An unrestricted vault disallows nothing. `bismuth_cli` is never disallowed.
 - `canUseTool` (chat): an in-process check that denies, with no prompt and no "always allow", any tool whose `file_path`, `notebook_path` or `path` is restricted.
 - Environment: `BISMUTH_AGENT_CHANNEL` and `BISMUTH_MCP_CHANNEL` set to `chat` or `daemon`.
 
@@ -698,7 +786,7 @@ A turn that `ask` or `find` runs for an agent is held by `holdTurn` in `core/src
 On macOS the sandbox's rules travel on the command line of each shell command, and a list that is too long keeps every command from starting. The lists are kept short there:
 
 - A folder that a rule hides, with nothing visible in it, is one rule (`wholeFolders`). `.daemon` and `.trash` are never closed this way, because an agent works in the first and deletes to the second.
-- When the whole trash is hidden, its files are a few patterns over the time of deletion that starts their names (`trashNames`). They end at the newest hidden one, so what an agent deletes later it can still restore.
+- The hidden files of the trash are a few patterns over the time of deletion that starts their names (`trashNames`). The patterns end before the oldest deletion that something is open of, and at the newest hidden file when nothing is open, so what an agent deletes later it can still restore. Hidden files deleted after that are named one by one, and a folder of the trash with nothing open in it is one rule.
 - Each path is a pattern from its first letter on (`early`), which keeps Claude Code from repeating rules for every folder above it. One path per folder is given as it is (`heldFolders`), and that one keeps a script from renaming the folders above a hidden file. A path that goes through a link in the vault is given only as far as that link, and one that leads more than 32 folders (`DEEPEST`) below the depth of the vault is closed as its folder at that depth, because macOS starts no command whose arguments are longer than 1 MB (`toFirstLink`, `cutDeep`). A folder with a `[`, `]`, `*` or `?` in its name also gets a pattern that matches the folder alone (`pinnedFolders`), so visible notes in it stay writable.
 
 Notes hidden one by one, by their own `visibility` key, still cost rules each. Claude Code from version 2.1.229 on names them all in a few rules. Versions 2.1.45 to 2.1.228 write several rules for each note and each folder above it, and a hundred such notes can be too many. For those `claudeRules` (`core/src/claudeRules.ts`) works out how long the rules get, and when they leave too little room it gives shorter lists:
@@ -769,7 +857,7 @@ When the backend's catalog value is `native` but the platform has no OS sandbox 
 `core/test/agentBackends/visibilityGate.test.ts` pins this.
 The refusal reaches the app as a `visibility-refused` `ChatFrame` error carrying the backend id and a count built by `visibilityRefusalMessage`; `app/src/chat/ChatSetupGate.tsx` renders it.
 
-For the daemon, `resolveDaemonBackend` in `daemon/src/daemon/session.ts` holds the matching rule: only backends in `DAEMON_BACKENDS_WITH_VISIBILITY_GATE` (derived from the catalog's `visibilityGate.daemon` column: those marked `native`) keep their place; any other backend with a restricted vault degrades to Claude Code.
+For the daemon, `resolveDaemonBackend` in `daemon/src/daemon/session.ts` holds the matching rule: only backends in `DAEMON_BACKENDS_WITH_VISIBILITY_GATE` (derived from the catalog's `visibilityGate.daemon` column: those marked `native`) keep their place; any other backend with a restricted vault degrades to Claude Code. A Codex run also builds and proves its profile at every send (`daemon/src/daemon/codexSession.ts`), and one that does not hold goes to Claude Code.
 
 ### Memory recall
 
@@ -781,4 +869,4 @@ Recall drops a note hidden a moment ago at once: the server clears its cached de
 
 `POST /rows` and `GET /vault-data` work their rows out under the list of hidden notes through `underDenyList` (`core/src/server/denyMemo.ts`), which reads the list again afterwards and starts over when it differs, so an answer never holds a note hidden while it was being made. An answer read from the disk rather than from a cached feed (`GET /tasks`, the flashcard routes, `POST /search`, rows scoped by `from`) is filtered by a list worked out after that read (`denyEntriesAfterRead`), which also covers a note hidden outside the app. A route that answers with one file's content (`GET /file`, `GET /meta`, `GET /base`, `GET /transcript`, an epub's chapters, a PDF's highlights) then checks that file as it is on the disk (`hiddenNow`): its own `visibility`, its folder's rule and its namesakes, without a walk of the vault (a path through a link, and one in `.trash` or `.daemon`, gets a new list instead), and answers 403 for one hidden a moment ago. The text it read counts too, so a hidden note deleted meanwhile stays unread. Routes that change, move or copy a file ask the same first, and those that go over the whole vault (`POST /replace`, `POST /tasks/archive`) start from a new list; a save through `PUT /file` is let through by the remembered list alone, and the text it answers on a conflict is checked like a read. The hybrid and meaning searches and `POST /ask` start from a list worked out for that request. A hidden note that is deleted or opened up stays on the list until the feeds have taken the change in.
 
-Source: `core/src/visibility.ts`, `core/src/outsideLinks.ts`, `core/src/ownName.ts`, `core/src/checkedWrite.ts`, `core/src/heldFolder.ts`, `core/src/samePlace.ts`, `cli/src/writeOut.ts`, `core/src/closedShell.ts`, `core/src/repoKinship.ts`, `core/src/newNoteFile.ts`, `daemon/src/lib/ownFolder.ts`, `core/src/daemonRuns/hiddenFiles.ts`, `core/src/hiddenInChats.ts`, `core/src/clearedChats.ts`, `core/src/readDenied.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/askRoute.ts`, `cli/src/agentTurn.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/agentWriteReach.ts`, `core/src/agentWriteGuard.ts`, `core/src/claudeRules.ts`, `core/src/linkedWrite.ts`, `core/src/outsideWrite.ts`, `core/src/outsideWriteStore.ts`, `core/src/outsideWritePage.ts`, `core/src/chatProviders/outsideAsk.ts`, `cli/src/outsideWrite.ts`, `core/src/strayLink.ts`, `core/src/{keptFolder,standIn,shownMemory}.ts`, `core/src/buttons/buttonSidecar.ts`, `core/src/daemonPages.ts`, `daemon/src/daemon/definitionGuard.ts`, `mcp/src/memory.ts`, `core/src/claudeSettings.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `core/src/movedFolderRules.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/http.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`
+Source: `core/src/visibility.ts`, `core/src/outsideLinks.ts`, `core/src/server/agentRoutes.ts`, `core/src/server/agentFeeds.ts`, `core/src/settingsGuard.ts`, `core/src/hiddenFreeCopy.ts`, `core/src/closedOwnFiles.ts`, `core/src/hiddenInTexts.ts`, `core/src/ownName.ts`, `core/src/checkedWrite.ts`, `core/src/heldFolder.ts`, `core/src/samePlace.ts`, `cli/src/writeOut.ts`, `core/src/closedShell.ts`, `core/src/repoKinship.ts`, `core/src/newNoteFile.ts`, `daemon/src/lib/ownFolder.ts`, `core/src/daemonRuns/hiddenFiles.ts`, `core/src/hiddenInChats.ts`, `core/src/clearedChats.ts`, `core/src/readDenied.ts`, `core/src/trashOrigins.ts`, `core/src/winSegment.ts`, `core/src/writeGate.ts`, `core/src/chatLogs.ts`, `memory/src/chatVisibility.ts`, `relay/lib/memory.ts`, `cli/src/commands/history.ts`, `core/src/ownerToken.ts`, `core/src/askRoute.ts`, `cli/src/agentTurn.ts`, `core/src/visibilityCliGate.ts`, `core/src/findVaultRoot.ts`, `core/src/visibilityFilter.ts`, `core/src/agentBackends/catalog.ts`, `core/src/agentBackends/confinement.ts`, `core/src/agentBackends/sandboxWrapper.ts`, `core/src/agentBackends/agentReach.ts`, `core/src/agentBackends/visibilityGate.ts`, `core/src/agentWriteReach.ts`, `core/src/agentWriteGuard.ts`, `core/src/claudeRules.ts`, `core/src/linkedWrite.ts`, `core/src/outsideWrite.ts`, `core/src/outsideWriteStore.ts`, `core/src/outsideWritePage.ts`, `core/src/chatProviders/outsideAsk.ts`, `cli/src/outsideWrite.ts`, `core/src/strayLink.ts`, `core/src/{keptFolder,standIn,shownMemory}.ts`, `core/src/buttons/buttonSidecar.ts`, `core/src/daemonPages.ts`, `daemon/src/daemon/definitionGuard.ts`, `mcp/src/memory.ts`, `core/src/claudeSettings.ts`, `core/src/chat.ts`, `core/src/chat/spawn.ts`, `core/src/chat/memoryCapture.ts`, `core/src/chatProviders/index.ts`, `core/src/routes/vault.ts`, `core/src/vaultEmbed.ts`, `core/src/vaultMap.ts`, `core/src/settings.ts`, `core/src/folderVisibility.ts`, `core/src/movedFolderRules.ts`, `memory/src/vaultSettings.ts`, `daemon/src/daemon/session.ts`, `memory/src/graph.ts`, `memory/src/search.ts`, `memory/src/query.ts`, `mcp/src/cli.ts`, `cli/src/index.ts`, `cli/src/http.ts`, `cli/src/semantic.ts`, `cli/src/commands/settings.ts`, `app/src/FileTree.tsx`, `app/src/VisibilityBadge.tsx`, `app/src/chat/ChatSetupGate.tsx`

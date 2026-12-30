@@ -1,4 +1,5 @@
-import { join } from 'node:path'
+import { lstatSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { readPlainSync } from '@bismuth/memory'
 import { execFile } from 'node:child_process'
@@ -12,6 +13,7 @@ import { dropOldCopies } from './oldCopies'
 import { parseJsonObj } from '../../../core/src/daemonState.ts'
 import { fullAutoOf } from '../../../core/src/fullAuto.ts'
 import { startRunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
+import { closedFiles } from '../../../core/src/closedOwnFiles.ts'
 import {
     BRAIN_REPORT_PLACEHOLDER,
     resolveBrainAgenda,
@@ -342,6 +344,30 @@ export function shouldFire(cron: CronExpression, now: Date): boolean {
     )
 }
 
+/** The linked cron files already said to be passed by. */
+const passedBy = new Set<string>()
+
+/** Those of `files`, names in the crons folder, that are a link to something hidden from the daemon: such
+ *  a file is no cron, and what it leads to no prompt. Each is said once, without naming what that is. */
+async function linkedCrons(ctx: VaultContext, files: string[]): Promise<Set<string>> {
+    const rel = (file: string) => relative(ctx.root, join(ctx.cronsDir, file)).replaceAll('\\', '/')
+    const links = files.filter(file => lstatSync(join(ctx.cronsDir, file), { throwIfNoEntry: false })?.isSymbolicLink())
+    if (links.length === 0) return new Set()
+    const closed = new Set(await closedFiles(ctx.root, links.map(rel), 'daemon'))
+    const out = new Set<string>()
+    for (const file of links) {
+        const key = `${ctx.root}\0${file}`
+        if (!closed.has(rel(file))) {
+            passedBy.delete(key)
+            continue
+        }
+        if (!passedBy.has(key)) console.warn(`[cron:${ctx.name}] ${rel(file)} is a link to a hidden file and is passed by`)
+        passedBy.add(key)
+        out.add(file)
+    }
+    return out
+}
+
 export async function loadCronJobs(ctx: VaultContext): Promise<CronJob[]> {
     // the scheduler can come to a vault before its brain has started
     restoreInterrupted(ctx.root)
@@ -354,8 +380,10 @@ export async function loadCronJobs(ctx: VaultContext): Promise<CronJob[]> {
     }
 
     const jobs: CronJob[] = []
-    for (const file of files) {
-        if (!file.endsWith('.md')) continue
+    const definitions = files.filter(file => file.endsWith('.md'))
+    const linked = await linkedCrons(ctx, definitions)
+    for (const file of definitions) {
+        if (linked.has(file)) continue
         try {
             const content = readPutBack(ctx.root, () => readPlainSync(join(ctx.cronsDir, file)))
             const { frontmatter, body } = parseFrontmatter(content)
@@ -1811,6 +1839,7 @@ async function loadCronJob(
     ctx: VaultContext,
 ): Promise<CronJob | null> {
     if (!validateCronName(name, ctx).ok) return null
+    if ((await linkedCrons(ctx, [`${name}.md`])).size > 0) return null
     try {
         const content = await readFile(
             join(ctx.cronsDir, `${name}.md`),

@@ -2,27 +2,35 @@
 // What an agent may learn from a run's record, and what it may have put back. A record is a file an
 // agent can write by hand, so nothing here trusts which path a record gives a blob.
 //
-//  - `hiddenRunPaths`: the files whose names it must not be told. The channel's deny list names the
-//    files that exist now, so on its own it misses a file the run DELETED: that file is gone from
-//    disk, and its folder rule and its own `visibility:` line are gone with it. Three more checks
-//    cover it: the folder rules of its ancestors, its recorded contents, and a hidden file of the
-//    same name beside it. A vault that hides notes leaves out every file gone from disk, which may
-//    be a hidden note under the name it had before. Over-inclusive on purpose.
-//  - `historyClosed`: whether old file contents are off-limits altogether, as `.git` is.
+//  - `judgeRun`: file by file, whose name it must not be told and whose text it must not be given.
+//    The channel's deny list names the files that exist now, so on its own it misses a file the run
+//    DELETED: that file is gone from disk, and its folder rule and its own `visibility:` line are
+//    gone with it. More checks cover it: the folder rules of its ancestors, its recorded contents
+//    (their `visibility:`, and whether they name, quote or copy a hidden file, which is how a hidden
+//    note is known under the name it had before), and a hidden file of the same name beside it. In a
+//    vault that hides notes, contents the run's pin does not hold count as hidden: an agent can write
+//    a record, not a ref.
+//  - `gitNotItsOwn`: whether the folder's git may answer from some other repo.
 //  - `knownArea`: the vault, or vault memory folder, a folder an agent names really is.
 //  - `ownerOnlyRunPath`: a file only the person may have put back.
 
+import { lstatSync, statSync } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readPlainBytesSync } from '@bismuth/memory'
 import { gitEnv } from '../backup'
-import { areaRoot, readFileBlob } from './store'
-import type { RunFile, RunRecord } from './types'
+import { mapWithConcurrency } from '../concurrency'
+import { hiddenSet } from '../hiddenInChats'
+import { HiddenUnreadableError, textsHoldingHidden, type TextItem } from '../hiddenInTexts'
+import { areaRoot, gitRaw, pinnedBlobs, poolSize, readBlob, readFileBlob } from './store'
+import type { RunArea, RunFile, RunRecord } from './types'
 import { vaultPathOf } from './writePaths'
 import { readFolderVisibilityResult } from '../folderVisibility'
 import { registeredVaultRoots } from '../daemon'
 import { nameFoldFor } from '../diskNames'
 import { realpathLoose } from '../realPath'
 import {
+    inTrash,
     isNoteEntry,
     isVisibleToChannel,
     MAX_FRONTMATTER_BYTES,
@@ -33,26 +41,14 @@ import {
 import { protectedPathHit } from '../visibilityCliGate'
 import { isDeniedPath, folderRestricted, type DenyEntry, type VisibilityChannel } from '../visibilityFilter'
 
-async function exists(abs: string): Promise<boolean> {
+/** Whether anything is at `abs`, a dangling link included. */
+function exists(abs: string): boolean {
     try {
-        await lstat(abs)
+        lstatSync(abs)
         return true
     } catch {
         return false
     }
-}
-
-async function recordedRestricted(vault: string, f: RunFile, channel: VisibilityChannel): Promise<boolean> {
-    const shas = f.edits.flatMap(e => [e.before, e.after]).filter((s): s is string => s !== null)
-    for (const sha of new Set(shas)) {
-        try {
-            const own = await visibilityOfBytes(f.path, await readFileBlob(vault, f.area, f.path, sha))
-            if (own !== undefined && !isVisibleToChannel(own, channel)) return true
-        } catch {
-            return true // unreadable: cannot tell, so hidden
-        }
-    }
-    return false
 }
 
 /** Whether the area at `root` keeps its contents in a `.git` folder of its own. A missing one, a
@@ -66,30 +62,24 @@ async function ownsItsGit(root: string): Promise<boolean | null> {
     }
 }
 
-/**
- * Why an agent gets no old file contents from this vault, or null when it may have them. The same
- * rule the sandbox keeps for `.git` (`sandboxDenyRead`): a vault that hides notes gives agents no
- * history, because it holds earlier copies of them under any name. A folder rule counts even when
- * nothing is left in the folder. `entries` is the channel's deny list; past chats do not count.
- *
- * Only a vault this machine knows is open. An agent can make a folder with a `.git` of its own that
- * borrows another vault's objects, and git has more ways to borrow than a list here would name.
- */
-export async function historyClosed(
-    vault: string,
-    entries: DenyEntry[],
-    channel: VisibilityChannel,
-): Promise<'hides-notes' | 'not-its-own-git' | null> {
-    if (entries.some(isNoteEntry)) return 'hides-notes'
+/** Whether the vault hides notes from the channel. A folder rule counts even when nothing is left in
+ *  the folder. `entries` is the channel's deny list; past chats do not count. */
+export async function hidesNotes(vault: string, entries: DenyEntry[], channel: VisibilityChannel): Promise<boolean> {
+    if (entries.some(isNoteEntry)) return true
     const rules = await readFolderVisibilityResult(vault)
-    if (!rules.ok || Object.values(rules.map).some(v => !isVisibleToChannel(v, channel)))
-        return 'hides-notes'
+    return !rules.ok || Object.values(rules.map).some(v => !isVisibleToChannel(v, channel))
+}
+
+/**
+ * Whether an agent gets no old file contents from this folder because its git may answer from some
+ * other repo. Only a vault this machine knows is open: an agent can make a folder with a `.git` of its
+ * own that borrows another vault's objects, and git has more ways to borrow than a list here would name.
+ */
+export async function gitNotItsOwn(vault: string): Promise<boolean> {
     const real = realpathLoose(vault)
-    if (!registeredVaultRoots().some(v => realpathLoose(v) === real)) return 'not-its-own-git'
+    if (!registeredVaultRoots().some(v => realpathLoose(v) === real)) return true
     // a memory folder with no repo of its own answers from the vault's
-    if ((await ownsItsGit(vault)) !== true || (await ownsItsGit(areaRoot(vault, 'memory'))) === false)
-        return 'not-its-own-git'
-    return null
+    return (await ownsItsGit(vault)) !== true || (await ownsItsGit(areaRoot(vault, 'memory'))) === false
 }
 
 /**
@@ -111,12 +101,160 @@ export async function knownArea(dir: string): Promise<{ vault: string; prefix: s
     return null
 }
 
+// -- the judgement of one file ----------------------------------------------------------------
+
+export type Judgement = {
+    /** Vault-relative paths whose names the agent is not told. */
+    hidden: Set<string>
+    /** Paths it may be told, whose recorded text it is not given. */
+    withheld: Set<string>
+    /** The hidden files cannot be opened here, so nothing could be checked against them. */
+    unchecked: boolean
+}
+
+type Judged = {
+    /** Vault-relative. */
+    path: string
+    memory: boolean
+    /** Still on disk: its name is no secret where the channel's list lets it be, only its text can be. */
+    onDisk: boolean
+    /** Its recorded contents, null for one that cannot be read or that nothing vouches for. `mayCopy`
+     *  says whether a hidden file has that many bytes. */
+    contents: (mayCopy: (size: number) => boolean) => Promise<(Uint8Array | null)[]>
+}
+
+/** The text of `b` as a hidden file's is read (hiddenInChats.ts), or null for bytes that are not text. */
+function textOf(b: Uint8Array): string | null {
+    if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b)
+    if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b)
+    return b.subarray(0, 8192).includes(0) ? null : Buffer.from(b).toString('utf8')
+}
+
+/** The hidden files by size. A file that is not text, or holds too few words to be known by them, is
+ *  still known where it stands to the byte. */
+function hiddenCopies(entries: DenyEntry[]) {
+    const bySize = new Map<number, string[]>()
+    for (const e of entries) {
+        if (e.kind !== undefined) continue
+        const st = statSync(e.abs, { throwIfNoEntry: false })
+        // every empty file is a copy of every other, and says nothing
+        if (st?.isFile() && st.size > 0) bySize.set(st.size, [...(bySize.get(st.size) ?? []), e.abs])
+    }
+    return {
+        mayCopy: (size: number) => bySize.has(size),
+        holds: (b: Uint8Array) => (bySize.get(b.length) ?? []).some(abs => readPlainBytesSync(abs).equals(b)),
+    }
+}
+
+/** What the channel is not to learn of `files`. `hides`: {@link hidesNotes}. */
+async function judge(
+    vault: string,
+    entries: DenyEntry[],
+    channel: VisibilityChannel,
+    hides: boolean,
+    files: Judged[],
+): Promise<Judgement> {
+    const out: Judgement = { hidden: new Set(), withheld: new Set(), unchecked: false }
+    const flag = (f: Judged) => void (f.onDisk ? out.withheld : out.hidden).add(f.path)
+    const restricted = await folderRestricted(vault, channel)
+    const open = files.filter(f => {
+        const parts = f.path.split('/')
+        // memory notes ignore the folder cascade by design
+        const ruled = !f.memory && parts.slice(1).some((_, i) => restricted(parts.slice(0, i + 1).join('/')))
+        // a trashed file has lost the folder that hid it
+        if (!isDeniedPath(entries, f.path) && !ruled && !(hides && inTrash(f.path))) return true
+        out.hidden.add(f.path)
+        return false
+    })
+    const set = hides ? await hiddenSet(vault, channel, entries) : null
+    const check = (items: TextItem[]): Set<string> => {
+        try {
+            return set ? textsHoldingHidden(set, items) : new Set()
+        } catch (e) {
+            if (!(e instanceof HiddenUnreadableError)) throw e
+            out.unchecked = true
+            return new Set()
+        }
+    }
+    check([]) // says at once where the hidden files cannot be opened, so none of them is read below
+    if (out.unchecked) {
+        open.forEach(flag)
+        return out
+    }
+    const copies = hiddenCopies(set ? entries : [])
+    const items: (TextItem & { of: Judged })[] = []
+    await mapWithConcurrency(open, poolSize(), async f => {
+        for (const bytes of await f.contents(copies.mayCopy)) {
+            const own = bytes && (await visibilityOfBytes(f.path, bytes).catch(() => null))
+            if (!bytes || own === null || (own !== undefined && !isVisibleToChannel(own, channel)) || copies.holds(bytes))
+                return flag(f)
+            const text = set && textOf(bytes)
+            if (text) items.push({ id: String(items.length), text, of: f })
+        }
+    })
+    const held = check(items)
+    for (const item of items) if (out.unchecked || held.has(item.id)) flag(item.of)
+    // A file takes the level of a hidden one of its name beside it (its ink, its companion note).
+    const hiddenNames = [...out.hidden, ...entries.filter(isNoteEntry).map(e => e.rel)]
+    const fold = nameFoldFor(vault)
+    for (const f of files)
+        if (!f.onDisk && hiddenNames.some(h => h !== f.path && sameStem(h, f.path, fold))) out.hidden.add(f.path)
+    return out
+}
+
+/** {@link judge} of every file the record names, by all the contents it gives it. `entries` is the
+ *  channel's deny list. Call it for an agent channel only: the owner sees everything. */
+export async function judgeRun(
+    vault: string,
+    entries: DenyEntry[],
+    channel: VisibilityChannel,
+    r: RunRecord,
+): Promise<Judgement> {
+    const hides = await hidesNotes(vault, entries, channel)
+    const pins = new Map<RunArea, Promise<Set<string>>>()
+    const vouched = async (area: RunArea, sha: string) => {
+        if (!hides) return true
+        if (!pins.has(area)) pins.set(area, pinnedBlobs(vault, area, r.id))
+        return (await pins.get(area)!).has(sha)
+    }
+    type Load = () => Promise<Uint8Array | null>
+    const byPath = new Map<string, { memory: boolean; loads: Map<string, Load> }>()
+    const take = (list: RunFile[], read: (f: RunFile, sha: string) => Promise<Uint8Array>) => {
+        for (const f of list) {
+            const path = vaultPathOf(f)
+            const at = byPath.get(path) ?? { memory: f.area === 'memory', loads: new Map<string, Load>() }
+            byPath.set(path, at)
+            for (const sha of f.edits.flatMap(e => [e.before, e.after]))
+                if (sha !== null)
+                    at.loads.set(sha, async () => ((await vouched(f.area, sha)) ? read(f, sha).catch(() => null) : null))
+        }
+    }
+    // a put back stored the bytes as they were on disk; a snapshot, their filtered form
+    take(r.undone?.files ?? [], (f, sha) => readBlob(vault, f.area, sha))
+    take([...r.files, ...r.others], (f, sha) => readFileBlob(vault, f.area, f.path, sha))
+    return judge(
+        vault,
+        entries,
+        channel,
+        hides,
+        [...byPath].map(([path, at]) => ({
+            path,
+            memory: at.memory,
+            onDisk: exists(join(vault, path)),
+            contents: async () => {
+                const out: (Uint8Array | null)[] = []
+                for (const load of at.loads.values()) out.push(await load())
+                return out
+            },
+        })),
+    )
+}
+
 /**
  * The rows of a checkpoint delta (`checkpointDelta` on `dir`, the folder `area` names) an agent on
  * `channel` may be told. `entries` is its deny list for `area.vault`. A file still on disk is judged
- * by that list. The list knows nothing of a file gone from disk, so such a row is left out when the
- * vault hides notes at all (it may be a hidden note under an earlier name), when a folder rule above
- * it restricts it, or when its last committed text does or cannot be read.
+ * by that list. The list knows nothing of a file gone from disk, so such a row is {@link judge}d by
+ * its last committed contents. `unchecked`: they could not be, and every such row is left out.
  */
 export async function agentDeltaFiles<F extends { status: string; path: string }>(
     dir: string,
@@ -124,29 +262,50 @@ export async function agentDeltaFiles<F extends { status: string; path: string }
     delta: { base: string | null; head: string | null; files: F[] },
     entries: DenyEntry[],
     channel: VisibilityChannel,
-): Promise<F[]> {
-    const hides = (await historyClosed(area.vault, entries, channel)) === 'hides-notes'
-    const restricted = await folderRestricted(area.vault, channel)
-    const kept: F[] = []
+): Promise<{ files: F[]; unchecked: boolean }> {
+    const hides = await hidesNotes(area.vault, entries, channel)
+    const open = new Set<F>()
+    const gone = new Map<F, Judged>()
     for (const f of delta.files) {
-        const full = area.prefix + f.path
-        if (isDeniedPath(entries, full)) continue
-        if (f.status !== 'D' && (await exists(join(dir, f.path)))) {
-            kept.push(f)
+        const path = area.prefix + f.path
+        if (isDeniedPath(entries, path)) continue
+        if (f.status !== 'D' && exists(join(dir, f.path))) {
+            open.add(f)
             continue
         }
-        if (hides) continue
-        const segs = full.split('/')
-        if (segs.slice(1).some((_, i) => restricted(segs.slice(0, i + 1).join('/')))) continue
         const rev = f.status === 'D' ? delta.base : delta.head
         if (rev === null) continue
-        const head = await blobHead(dir, `${rev}:${f.path}`)
-        if (head === null) continue
-        const own = await visibilityOfBytes(f.path, head).catch(() => null)
-        if (own === null || (own !== undefined && !isVisibleToChannel(own, channel))) continue
-        kept.push(f)
+        gone.set(f, {
+            path,
+            memory: area.prefix !== '',
+            onDisk: false,
+            contents: async mayCopy => [await committed(dir, `${rev}:${f.path}`, hides, mayCopy)],
+        })
     }
-    return kept
+    const judged = await judge(area.vault, entries, channel, hides, [...gone.values()])
+    return {
+        files: delta.files.filter(f => open.has(f) || (gone.has(f) && !judged.hidden.has(gone.get(f)!.path))),
+        unchecked: judged.unchecked,
+    }
+}
+
+/** What has to be read of a committed file to judge it: all of it where its text is checked, else its
+ *  head, so a deleted video costs no more than a note. Null when git cannot give it. */
+async function committed(
+    dir: string,
+    spec: string,
+    hides: boolean,
+    mayCopy: (size: number) => boolean,
+): Promise<Uint8Array | null> {
+    const head = await blobHead(dir, spec)
+    if (head === null || head.length < MAX_FRONTMATTER_BYTES || !hides) return head
+    if (textOf(head) === null) {
+        const size = await gitRaw(dir, ['cat-file', '-s', spec])
+        if (size.code !== 0) return null
+        if (!mayCopy(Number(new TextDecoder().decode(size.out).trim()))) return head
+    }
+    const whole = await gitRaw(dir, ['cat-file', 'blob', spec])
+    return whole.code === 0 ? whole.out : null
 }
 
 /** The first bytes of a committed file, as many as its frontmatter can take, or null when git cannot
@@ -203,56 +362,4 @@ export function ownerOnlyRunPath(vault: string, r: RunRecord): string | undefine
             .split('/')
             .some(s => s.startsWith('.'))
     })
-}
-
-/** The vault-relative paths among the record's `files`, `others` and put-back files that the agent
- *  channel must not see: denied by the channel's list, under a restricted folder, or (for a file no
- *  longer on disk) recorded with a restricting `visibility:`, beside a hidden file of its name, or in
- *  a vault that hides notes at all: a hidden note renamed since is only known by its new name.
- *  `entries` is the channel's deny list. Call it for an agent channel only: the owner sees everything. */
-export async function hiddenRunPaths(
-    vault: string,
-    entries: DenyEntry[],
-    channel: VisibilityChannel,
-    r: RunRecord,
-): Promise<Set<string>> {
-    const hidden = new Set<string>()
-    const restricted = await folderRestricted(vault, channel)
-    const all = [...r.files, ...r.others, ...(r.undone?.files ?? [])]
-    const gone: string[] = []
-    const hides = (await historyClosed(vault, entries, channel)) === 'hides-notes'
-    for (const f of all) {
-        const path = vaultPathOf(f)
-        if (hidden.has(path)) continue
-        if (isDeniedPath(entries, path)) {
-            hidden.add(path)
-            continue
-        }
-        const memory = f.area === 'memory'
-        // memory notes ignore the folder cascade by design
-        if (!memory) {
-            const parts = path.split('/').slice(0, -1)
-            let dir = ''
-            let folderHidden = false
-            for (const part of parts) {
-                dir = dir === '' ? part : `${dir}/${part}`
-                if (restricted(dir)) {
-                    folderHidden = true
-                    break
-                }
-            }
-            if (folderHidden) {
-                hidden.add(path)
-                continue
-            }
-        }
-        if (await exists(join(vault, path))) continue
-        if (hides || (await recordedRestricted(vault, f, channel))) hidden.add(path)
-        else gone.push(path)
-    }
-    // A file takes the level of a hidden one of its name beside it (its ink, its companion note).
-    const hiddenNames = [...hidden]
-    const fold = nameFoldFor(vault)
-    for (const path of gone) if (hiddenNames.some(h => sameStem(h, path, fold))) hidden.add(path)
-    return hidden
 }

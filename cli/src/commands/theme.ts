@@ -1,6 +1,7 @@
 // Custom colour theme command group for the `bismuth` CLI: `<vault>/.themes/<name>.yaml`.
 // Headless — calls core directly; the app's watcher repaints live on the write.
 import type { CommandMap } from '../types'
+import { writtenByApp } from '../settingsByApp'
 import {
     out,
     outFailing,
@@ -47,6 +48,8 @@ import {
     type TokenMap,
 } from '../../../core/src/theme/designTokens'
 import { readSettings, setFileTheme, setSettingInFile } from '../../../core/src/settings'
+import { readDeniedIn } from '../../../core/src/readDenied'
+import { agentDenyEntries } from '../../../core/src/visibilityFilter'
 
 const BOOLS = [...BOOLEAN_FLAGS, 'force']
 
@@ -56,6 +59,21 @@ const titleCase = (name: string) =>
         .filter(Boolean)
         .map(w => w[0].toUpperCase() + w.slice(1))
         .join(' ')
+
+/** Whether the file `rel` reads to this caller as not there: hidden from the agent running this, or a link
+ *  that leads it to a hidden note. Never for the owner. */
+const unseen = async (vault: string, rel: string): Promise<boolean> =>
+    readDeniedIn(vault, await agentDenyEntries(vault), rel)
+
+const readTheme = async (vault: string, name: string): Promise<ParsedTheme | null> =>
+    THEME_NAME_RE.test(name) && (await unseen(vault, themeFilePath(name))) ? null : readCustomTheme(vault, name)
+
+async function listThemes(vault: string): Promise<ParsedTheme[]> {
+    const themes: ParsedTheme[] = []
+    for (const p of await listCustomThemes(vault))
+        if (!(await unseen(vault, themeFilePath(p.name)))) themes.push(p)
+    return themes
+}
 
 const diagLine = (d: ThemeDiagnostic) =>
     `  ${d.severity}: ${d.message}`
@@ -84,7 +102,7 @@ async function resolveKnown(
             extends: name,
             overrides: {},
         }
-    const p = await readCustomTheme(vault, name)
+    const p = await readTheme(vault, name)
     if (!p)
         fail(
             `unknown theme '${name}' — run \`bismuth theme list\` to see themes, or \`bismuth theme create ${name}\``,
@@ -117,7 +135,7 @@ async function takeOff(vault: string, path: string): Promise<void> {
     const empty = Object.keys(data).length === 0
     if (data.theme === undefined && !empty) return
     const name = themeProperty(data)
-    const known = empty || (name !== null && (isBuiltinTheme(name) || (await listCustomThemes(vault)).some(t => t.name === name)))
+    const known = empty || (name !== null && (isBuiltinTheme(name) || (await listThemes(vault)).some(t => t.name === name)))
     if (!known) fail(`${path} has a theme property that names no theme, so it is left as it is`)
     await deleteProperty(vault, path, 'theme')
 }
@@ -166,7 +184,7 @@ export const commands: CommandMap = {
             const rawTheme = (settings?.data as any)?.appearance?.theme
             const configured: string | null =
                 typeof rawTheme === 'string' ? rawTheme : null
-            const custom = await listCustomThemes(vault)
+            const custom = await listThemes(vault)
             const valid = (n: string) =>
                 isBuiltinTheme(n) ||
                 custom.some(p => p.name === n && !!p.theme)
@@ -209,7 +227,7 @@ export const commands: CommandMap = {
                     args,
                 )
             const t = await resolveKnown(vault, name)
-            const p = await readCustomTheme(vault, name)
+            const p = await readTheme(vault, name)
             out(
                 {
                     name,
@@ -246,6 +264,7 @@ export const commands: CommandMap = {
                     `--extends must be a built-in theme: ${THEME_NAMES.join(', ')}`,
                 )
             const source = from ? await resolveKnown(vault, from) : null
+            if (await unseen(vault, themeFilePath(name))) fail(`cannot write ${themeFilePath(name)}: it is off-limits to AI sessions`)
             const existing = await readCustomTheme(vault, name)
             if (existing && !bool(args, 'force'))
                 fail(
@@ -274,7 +293,7 @@ export const commands: CommandMap = {
             const [name] = positionals(args, BOOLS)
             let parsed: ParsedTheme[]
             if (name) {
-                const p = await readCustomTheme(vault, name)
+                const p = await readTheme(vault, name)
                 if (!p)
                     fail(
                         isBuiltinTheme(name)
@@ -282,7 +301,7 @@ export const commands: CommandMap = {
                             : `unknown theme '${name}' — expected ${themeFilePath(name)}; run \`bismuth theme create ${name}\``,
                     )
                 parsed = [p]
-            } else parsed = await listCustomThemes(vault)
+            } else parsed = await listThemes(vault)
             const results = parsed.map(p => ({
                 name: p.name,
                 diagnostics: p.diagnostics,
@@ -315,12 +334,20 @@ export const commands: CommandMap = {
             if (!clear) await resolveKnown(vault, name)
             if (file !== undefined) {
                 const path = fileInVault(vault, file, clear)
-                if (!hasThemeProperty(path)) await setFileTheme(vault, path, clear ? null : name)
-                else if (clear) await takeOff(vault, path)
+                // as for a file that is not there, whose theme can still be cleared
+                if (await unseen(vault, path)) {
+                    if (!clear) fail(`no such file: ${file}`)
+                    return out({ ok: true, file: path, theme: null }, args)
+                }
+                const theme = clear ? null : name
+                if (!hasThemeProperty(path)) {
+                    if (!(await writtenByApp(vault, { fileTheme: { file: path, theme } }))) await setFileTheme(vault, path, theme)
+                } else if (clear) await takeOff(vault, path)
                 else await setProperty(vault, path, 'theme', name)
                 return out({ ok: true, file: path, theme: clear ? null : name }, args)
             }
-            await setSettingInFile(vault, ['appearance', 'theme'], name)
+            const path = ['appearance', 'theme']
+            if (!(await writtenByApp(vault, { path, value: name }))) await setSettingInFile(vault, path, name)
             out({ ok: true, theme: name }, args)
         },
     },

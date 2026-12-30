@@ -150,3 +150,19 @@ test('enable of an invalid mod reports its real enabled flag and exits 1', async
     expect(r.code).toBe(1)
     expect(r.json).toMatchObject({ id: 'broken', enabled: false, valid: false })
 })
+
+const HIDING = 'folderVisibility:\n  Secret: hidden\n'
+const goodOf = async () => (await runCli(vault, 'mod', 'list')).json.find((m: { id: string }) => m.id === 'good')
+const setSettings = (text: string) => writeFileSync(join(vault, '.settings'), text)
+
+test('list shows a mod that reads notes as off where notes are hidden and the person has not switched it on', async () => {
+    setSettings(HIDING)
+    expect((await goodOf()).state).toBe('off')
+    setSettings(`${HIDING}mods:\n  good: true\n`)
+    const told = await goodOf()
+    expect(told).toMatchObject({ state: 'off', enabled: false })
+    expect(told.reason).toContain('switch it on yourself')
+
+    expect((await runCli(vault, 'mod', 'enable', 'good')).json.state).toBe('on')
+    expect((await goodOf()).state).toBe('on')
+})

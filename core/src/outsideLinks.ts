@@ -71,8 +71,9 @@ export type OutsideLinks = {
     level: (at: string, level: string | undefined, name?: string) => void
     /** What was listed in the folder at the real place `dir` was gone when it was looked at. */
     gone: (dir: string) => void
-    /** The same for a folder with a name that is no text, of which any change counts. */
-    oddFolder: (at: Buffer) => Promise<void>
+    /** Takes in what is at `at`, the bytes of a path that is no text, of which any change counts: of the folder, and of
+     *  the file or link when the watcher says nothing of it. */
+    odd: (at: Buffer, isFolder?: boolean) => Promise<void>
     /** Whether all is as it was when it was taken in. When it is not, {@link OutsideLinks.hasChanged} from then on. */
     isSteady: () => Promise<boolean>
     /** Whether a link came, went or leads elsewhere since, a hidden note or folder came, or a file has another level or another
@@ -96,7 +97,7 @@ export function outsideLinks(
     /** What each file was when it was opened last. */
     const opened = new Map<string, Stats>()
     const levels = new Map<string, Level>()
-    const oddFolders: { at: Buffer; version: string }[] = []
+    const odds: { at: Buffer; version: string }[] = []
     let changed = false
 
     const isOutside = (place: string) => !isWithin(place, canonicalRoot)
@@ -220,7 +221,13 @@ export function outsideLinks(
         const key = JSON.stringify([at, at])
         if (!levels.has(key)) levels.set(key, { at, name: at, level: await levelOf(at, at), id: `${st.dev}:${st.ino}`, names: st.nlink, version: '' })
     }
-    const isMoved = async ({ at, version }: { at: string | Buffer; version: string }) => version === '' || (await versionOf(at)) !== version
+    /** The version of a link itself and of what it leads to. */
+    const oddVersion = async (at: Buffer): Promise<string> => {
+        const own = await lstat(at).then(timed, () => 'none')
+        const end = await versionOf(at).catch(() => 'none')
+        return own && end ? `${own} ${end}` : ''
+    }
+    const isMoved = async ({ at, version }: { at: Buffer; version: string }) => version === '' || (await oddVersion(at)) !== version
     const linkVersion = (at: string): Promise<string> => lstat(at).then(timed, () => '')
     const someLink = () =>
         some(links.values(), async link => {
@@ -313,15 +320,15 @@ export function outsideLinks(
         gone(dir) {
             if (isUntold(dir)) changed = true
         },
-        async oddFolder(at) {
-            oddFolders.push({ at, version: await versionOf(at).catch(() => '') })
+        async odd(at, isFolder = false) {
+            if (isFolder || isUntold(at.toString())) odds.push({ at, version: await oddVersion(at) })
         },
         async isSteady() {
             const left = { entries: MAX_NEW }
             await mapWithConcurrency(Array.from(files), AT_ONCE, async ([at, version]) => {
                 if ((await stat(at).then(fileVersion, () => undefined)) !== version) forget(at)
             })
-            changed ||= (await someLink()) || (await some(oddFolders, isMoved)) || (await some(Array.from(folders.keys()), real => isOther(real, left, undefined, isOutside(real))))
+            changed ||= (await someLink()) || (await some(odds, isMoved)) || (await some(Array.from(folders.keys()), real => isOther(real, left, undefined, isOutside(real))))
             // the levels tell of an edit from now on
             files.clear()
             opened.clear()
@@ -329,7 +336,7 @@ export function outsideLinks(
         },
         async hasChanged() {
             const left = { entries: MAX_NEW }
-            changed ||= (await someLink()) || (await some(oddFolders, isMoved)) || (await some(Array.from(folders.keys()), real => isOther(real, left))) || (await some(levels.values(), isRelevelled))
+            changed ||= (await someLink()) || (await some(odds, isMoved)) || (await some(Array.from(folders.keys()), real => isOther(real, left))) || (await some(levels.values(), isRelevelled))
             return changed
         },
     }

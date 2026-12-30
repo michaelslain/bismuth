@@ -5,10 +5,12 @@
 // headlessly without a server; this doesn't. API base resolution is `resolveCore`
 // (http.ts): --api <url> → BISMUTH_API → CLAUDE_RELAY_URL → the run registry → localhost:4321.
 import type { CommandMap } from '../types'
-import { flag, positionals, fail, out, refuseRounded } from '../args'
+import { flag, positionals, fail, out, refuseRounded, optionalVault } from '../args'
 import { callText, resolveCore } from '../http'
 import { parseExact } from '../../../core/src/bases/exactNumbers'
-import { cliIsAgentHand, protectedPathHit } from '../../../core/src/visibilityCliGate'
+import { cliGateChannel, protectedPathHit } from '../../../core/src/visibilityCliGate'
+import { readRunRecords } from '../../../core/src/runRegistry'
+import type { VisibilityChannel } from '../../../core/src/visibility'
 
 /** The route fetch will actually request, so the agent refusal below tests what the server sees:
  *  dot segments (`./`, `a/../`, `%2e/`), backslashes (the URL parser reads them as `/`), query and
@@ -28,6 +30,19 @@ export function apiRoute(path: string): string {
     return cur.replace(/^[/\\]+/, '').toLowerCase()
 }
 
+/** Why an answer a core does not say it filtered is not printed for an ai session, or undefined where it may be:
+ *  such a core (an older one) filters fewer routes, which shows nothing only in a vault that hides nothing. */
+async function unfilteredRefusal(core: string, args: string[], channel: VisibilityChannel): Promise<string | undefined> {
+    const port = Number(new URL(core).port)
+    const vault = readRunRecords().find(r => r.port === port)?.vault ?? optionalVault(args)
+    if (vault) {
+        // loaded on use: it takes the graph engine along
+        const { vaultHidesFrom } = await import('../../../core/src/visibilityFilter')
+        if (!(await vaultHidesFrom(vault, channel).catch(() => true))) return undefined
+    }
+    return 'refused: the running Bismuth does not filter this answer for AI sessions; ask the person to update or restart it'
+}
+
 export const commands: CommandMap = {
     api: {
         summary:
@@ -39,7 +54,8 @@ export const commands: CommandMap = {
                 fail(
                     "usage: bismuth api <GET|POST|PUT> <path> [--json '<body>']",
                 )
-            const isAgent = cliIsAgentHand()
+            const channel = cliGateChannel()
+            const isAgent = channel !== null
             const route = apiRoute(path)
             if (isAgent && route.startsWith('status-bar/trust'))
                 fail(
@@ -76,7 +92,9 @@ export const commands: CommandMap = {
                 // Core reads the body as JSON too, and would round it there.
                 refuseRounded(raw, 'json')
             }
-            const text = await callText(core, method.toUpperCase(), path, body)
+            // core leaves out of its answer what is hidden from this channel
+            const asAgent = channel ? { channel, unfiltered: () => unfilteredRefusal(core, args, channel) } : undefined
+            const text = await callText(core, method.toUpperCase(), path, body, undefined, asAgent)
             let answer: unknown = text
             try {
                 answer = parseExact(text)

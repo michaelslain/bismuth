@@ -1,6 +1,7 @@
 // core/src/claudeWorktrees.ts
 // What in a person's own Claude Code files makes a git worktree for an agent, which no tool call shows: the
-// `isolation` of an agent's file, and a `WorktreeCreate` hook. Read by the check in agentWriteReach.ts.
+// `isolation` of an agent's file, and a `WorktreeCreate` hook. A hook of the person's own copies every note, so
+// where there is one, a session that hides something starts no agent in a worktree (agentWriteReach.ts).
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { claudeConfigDir, loadedSettings, type SettingSource } from './claudeSettings'

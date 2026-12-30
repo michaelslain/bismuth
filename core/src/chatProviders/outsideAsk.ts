@@ -32,7 +32,7 @@ export function askInChat(
     asked: Asked,
     command: Command,
     name: string,
-    { waitMs = WAIT_MS, gone }: { waitMs?: number; gone?: AbortSignal } = {},
+    { waitMs = WAIT_MS, gone, input }: { waitMs?: number; gone?: AbortSignal; input?: Record<string, unknown> } = {},
 ): Promise<OutsideAnswer> {
     const key = JSON.stringify([landingsOf(asked), command])
     let id = [...pending].find(([, p]) => p.chatId === chatId && p.key === key)?.[0]
@@ -46,7 +46,8 @@ export function askInChat(
             type: 'permission',
             id,
             toolName: name,
-            input: { command: commandText(command) },
+            // a write of a file tool is no `bismuth` command, and shows what it is
+            input: input ?? { command: commandText(command) },
             ...(isProcessChange(asked) ? { process: processAsk(asked) } : { outside: outsideShown(asked.writes) }),
             ...(fullAutoOf(asked.vault) === 'unconfirmed' && { isUnconfirmed: true }),
         })

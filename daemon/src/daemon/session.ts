@@ -17,25 +17,28 @@ import {
     withOtherVaults,
     sessionAllowWrite,
     sandboxFailIfUnavailable,
+    otherVaultsOf,
     settingsOfOthers,
     type DenyEntry,
     hidesAnything,
-    TOOLS_OFF_WHEN_HIDING,
+    unnamedRefusal,
+    VisibilityUndeterminedError,
     vaultWriteProtectedPaths,
 } from '../../../core/src/visibility.ts'
 import { mcpBin, cliBin, docsDir } from '../../../core/src/installedTools.ts'
 import { recordDaemonSessionId } from './sessionIds.ts'
 import { archiveSessionTranscript } from '../lib/sessionArchive.ts'
 import { writeOwn } from '../lib/ownFolder.ts'
-import { sendCodexMessage } from './codexSession.ts'
+import { CodexUnconfinedError, sendCodexMessage } from './codexSession.ts'
 import { resolveTier } from './tier.ts'
 import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
 import { armSessionTimeout } from './awakeTimeout.ts'
 import { recorderHooks, type HooksForQuery } from './runHooks.ts'
 import { claudeHoldsFolders, closedByClaudeSettings } from '../../../core/src/claudeSettings.ts'
-import { guardOthersSettings, guardSearches, guardWrites } from '../../../core/src/agentWriteGuard.ts'
+import { guardOthersSettings, guardSearches, guardSettings, guardWrites } from '../../../core/src/agentWriteGuard.ts'
+import { copiesFolder, dropFromCopies, readyCopiesFolders } from '../../../core/src/hiddenFreeCopy.ts'
 import { holdHidden, writeReach } from '../../../core/src/agentWriteReach.ts'
-import { claudeRules, READ_ONLY_SHELL_NOTE } from '../../../core/src/claudeRules.ts'
+import { claudeRules, claudeSearchesSkipHidden, READ_ONLY_SHELL_NOTE } from '../../../core/src/claudeRules.ts'
 import { closedShell } from '../../../core/src/closedShell.ts'
 import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 
@@ -47,6 +50,9 @@ function claudeBin(): string | undefined {
     if (claudeBinPath === undefined) claudeBinPath = whichClaude()
     return claudeBinPath ?? undefined
 }
+
+/** The Claude a send starts; tests put a stand-in here, so that the choice of backend is tried without one. */
+export const sessionSeams = { query: claudeQuery, claudeBin }
 
 /** Messages emitted by the Claude Agent SDK query stream. */
 interface SdkMessage {
@@ -138,8 +144,9 @@ export function finalizeBotResponse(
  * The backends whose DAEMON-channel visibility gate is `"native"` in
  * `core/src/agentBackends/catalog.ts` (`BackendCapabilities.visibilityGate.daemon`): each has its
  * OWN policy/sandbox layer that enforces the gate on the daemon's `bypassPermissions` session
- * (Claude: `managedSettings.permissions.deny` + `sandbox.filesystem.denyRead` + `disallowedTools`,
- * set together by `buildQueryOptions` below, docs/vault/visibility.md). `"wrapper-macos"` never
+ * (Claude: `managedSettings.permissions.deny` + `sandbox.filesystem.denyRead` + hooks,
+ * set together by `buildQueryOptions` below, docs/vault/visibility.md; Codex: the permission profile
+ * codexSession.ts builds and proves before each run). `"wrapper-macos"` never
  * qualifies, even for a backend that has it for CHAT (opencode does): the OS wrapper needs a
  * dedicated per-session-or-per-turn process for ONE vault, and this runtime is one process
  * multiplexing every enabled vault's brain. The system-prompt appendix that names hidden notes (see
@@ -162,14 +169,12 @@ export const DAEMON_BACKENDS_WITH_VISIBILITY_GATE: ReadonlySet<string> = new Set
  * daemon backend is chosen — any future backend has to come through here.
  *
  * The refusal degrades to Claude rather than throwing: the daemon is an always-on service whose
- * crons must keep firing, and Claude is both the default and (today) the only backend in the
- * enforcing set. The caller logs `refusal` so the choice is never silent.
+ * crons must keep firing, and Claude is the default. The caller logs `refusal` so the choice is never
+ * silent.
  *
- * This guardrail deliberately landed BEFORE the first alternative backend existed, so the
- * constraint was in place before there was anything tempting to point at it. There is now one:
  * `settings.daemon.backend` may be `"codex"` (see ./codexSession.ts), which reaches this function as
- * a REQUEST, never a grant. `codex` runs only for a vault that hides nothing; add a single hidden
- * note and the very next cron silently runs on Claude with the refusal logged.
+ * a REQUEST, never a grant: in a vault that hides something it runs only while its permission profile
+ * is proved on this machine, and {@link sendCodexOrRefuse} sends every other run to Claude.
  */
 export function resolveDaemonBackend(
     requested: string | undefined,
@@ -183,8 +188,8 @@ export function resolveDaemonBackend(
             refusal:
                 `daemon.backend "${want}" cannot enforce this vault's visibility gate ` +
                 `(${hiddenNoteCount} hidden note${hiddenNoteCount === 1 ? '' : 's'}); ` +
-                `only the Claude Code backend can. Running on "claude" instead — ` +
-                `clear the vault's hidden/chat-only notes to use another backend.`,
+                `only ${Array.from(DAEMON_BACKENDS_WITH_VISIBILITY_GATE, id => `"${id}"`).join(' and ')} can. ` +
+                `Running on "claude" instead — clear the vault's hidden/chat-only notes to use another backend.`,
         }
     }
     return { backend: want }
@@ -371,8 +376,12 @@ export function buildQueryOptions(
     // guard as everything else here, so an unrestricted vault is unaffected.
     if (hidesAnything(denyEntries)) {
         const rules = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin, readOnly: vaultWriteProtectedPaths(ctx.root) })
+        // A chat's worktree copy holds its chat-only notes, which are hidden here.
+        const chatCopies = copiesFolder('chat')
+        readyCopiesFolders('chat')
+        dropFromCopies(ctx.root, denyEntries, 'daemon')
         options.managedSettings = {
-            permissions: { deny: rules.deny },
+            permissions: { deny: [...rules.deny, `Read(/${chatCopies}/**)`] },
         }
         if (rules.readOnlyShell && typeof options.systemPrompt === 'object' && 'append' in options.systemPrompt)
             options.systemPrompt = { ...options.systemPrompt, append: `${options.systemPrompt.append}\n\n${READ_ONLY_SHELL_NOTE}` }
@@ -381,24 +390,25 @@ export function buildQueryOptions(
             failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
             allowUnsandboxedCommands: false,
             filesystem: {
-                denyRead: rules.denyRead,
+                denyRead: [...rules.denyRead, chatCopies],
                 // The daemon starts what `.daemon/processes` names outside any sandbox, and other programs
                 // run what the rest of these files name.
                 denyWrite: rules.denyWrite,
-                allowWrite: sessionAllowWrite(denyEntries, ctx.root, process.platform, {
-                    held: process.platform === 'linux' && claudeHoldsFolders(tools.claudeBin),
-                    closed: closedByClaudeSettings(ctx.root, options.settingSources),
-                }),
+                allowWrite: [
+                    ...sessionAllowWrite(denyEntries, ctx.root, process.platform, {
+                        held: process.platform === 'linux' && claudeHoldsFolders(tools.claudeBin),
+                        closed: closedByClaudeSettings(ctx.root, options.settingSources),
+                    }),
+                    // where an agent in a worktree of this session works (hiddenFreeCopy.ts)
+                    ...readyCopiesFolders('daemon'),
+                ],
             },
         }
-        // When ANY file is restricted, hard-disable Grep/Glob: an unscoped whole-vault scan returns a
-        // hidden file's lines, and the daemon has no canUseTool second layer, so an outright disable is
-        // the only reliable gate. The bismuth_cli MCP tool stays: it runs through the same visibility
-        // gate as `bismuth` in the session's own Bash (core/src/visibilityCliGate.ts gateCliArgs).
-        // EnterWorktree goes too: git, run outside the sandbox, would check out the hidden notes again.
-        options.disallowedTools = [...TOOLS_OFF_WHEN_HIDING]
-        // The sandbox holds the shell alone. The file tools are held to the same places here.
+        // The sandbox holds the shell alone. The file tools are held to the same places here, a search that names a
+        // hidden place is refused, and an agent that asks for a worktree gets a copy without the hidden notes. Grep and
+        // Glob stay on: Claude Code leaves a file with a `Read` deny rule out of them.
         const reach = writeReach(ctx.root, denyEntries, { sources: options.settingSources })
+        reach.skipsHidden = claudeSearchesSkipHidden(tools.claudeBin)
         options.hooks = guardWrites(rules.readOnlyShell ? holdHidden(reach, denyEntries) : reach, options.hooks as HooksForQuery | undefined)
     } else {
         // Nothing of its own to hide: it gets the rules for what the other vaults of this machine hide, and a shell that
@@ -409,14 +419,30 @@ export function buildQueryOptions(
             options.settings = shell.settings
         }
         const { deny } = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin })
-        if (deny.length > 0) {
-            options.managedSettings = { permissions: { deny } }
-            options.hooks = guardSearches(denyEntries, options.hooks as HooksForQuery | undefined)
+        options.hooks = guardSettings(ctx.root, options.hooks as HooksForQuery | undefined)
+        if (deny.length > 0) options.managedSettings = { permissions: { deny } }
+        if (otherVaultsOf(denyEntries).length > 0) {
+            options.hooks = guardSearches(denyEntries, { vaultRoot: ctx.root, skipsHidden: claudeSearchesSkipHidden(tools.claudeBin) }, options.hooks as HooksForQuery | undefined)
         }
     }
     if (settingsOfOthers(denyEntries).length > 0) options.hooks = guardOthersSettings(denyEntries, options.hooks as HooksForQuery | undefined)
 
     return options
+}
+
+/** Run on Codex, or say why this run has to go to Claude: Codex could not be held to the hidden files. */
+export async function sendCodexOrRefuse(
+    message: string,
+    ctx: VaultContext,
+    denyEntries: DenyEntry[],
+    opts?: SendOptions,
+): Promise<BotResponse | { refusal: string }> {
+    try {
+        return await sendCodexMessage(message, ctx, denyEntries, opts)
+    } catch (e) {
+        if (!(e instanceof CodexUnconfinedError)) throw e
+        return { refusal: `daemon.backend "codex" cannot run here, so this run used "claude" instead. ${e.message}` }
+    }
 }
 
 /**
@@ -447,14 +473,16 @@ export async function sendMessage(
     // docs/vault/visibility.md. Verified (Step-0 spike) that managedSettings.permissions.deny
     // survives bypassPermissions and that sandbox.filesystem.denyRead blocks a Bash cat/grep on
     // macOS. Passed into buildQueryOptions (which folds it into managedSettings/sandbox/
-    // disallowedTools) + into the advisory system-prompt appendix.
+    // hooks) + into the advisory system-prompt appendix.
     const denyEntries = await withOtherVaults(await buildDenyPaths(ctx.root, 'daemon'), ctx.root, 'daemon')
+    const unnamed = unnamedRefusal(denyEntries, 'daemon')
+    if (unnamed) throw new VisibilityUndeterminedError(unnamed)
 
     // Backend choice passes through the visibility-gate guardrail (see resolveDaemonBackend).
     // `ctx.backend` is settings.daemon.backend as read by registry.ts's readDaemonSettings — a
-    // REQUEST, not a grant: any vault with a hidden note is refused a non-Claude backend and
-    // degraded to "claude" here regardless of what was asked for.
-    const { backend, refusal } = resolveDaemonBackend(
+    // REQUEST, not a grant: a vault with a hidden note is refused a backend that cannot keep it hidden
+    // and degraded to "claude" here regardless of what was asked for.
+    let { backend, refusal } = resolveDaemonBackend(
         ctx.backend,
         denyEntries.filter(e => e.kind !== 'runs').length,
     )
@@ -462,12 +490,20 @@ export async function sendMessage(
 
     // Tiers resolve for the backend that actually runs (after any downgrade), so a Codex request
     // downgraded to Claude gets Claude's mapping and never another backend's model name.
-    if (opts?.tier) {
-        opts = { ...opts, ...resolveTier(backend, opts.tier, { model: opts.model, effort: opts.effort }) }
-    }
+    const asked = opts
+    const tiered = (runner: string): SendOptions | undefined =>
+        asked?.tier
+            ? { ...asked, ...resolveTier(runner, asked.tier, { model: asked.model, effort: asked.effort }) }
+            : asked
+    opts = tiered(backend)
 
     if (backend === 'codex') {
-        return await sendCodexMessage(message, ctx, denyEntries, opts)
+        const ran = await sendCodexOrRefuse(message, ctx, denyEntries, opts)
+        if (!('refusal' in ran)) return ran
+        refusal = ran.refusal
+        console.error(`[session:${ctx.name}] ${refusal}`)
+        backend = 'claude'
+        opts = tiered(backend)
     }
     if (!Object.hasOwn(DAEMON_PERSONA_CHANNELS, backend)) {
         throw new Error(
@@ -504,7 +540,7 @@ export async function sendMessage(
         opts,
         existingSessionId,
         {
-            claudeBin: claudeBin(),
+            claudeBin: sessionSeams.claudeBin(),
             persona: await buildDaemonPersona(ctx, denyEntries),
             mcp,
             cli: cliBin(),
@@ -521,7 +557,7 @@ export async function sendMessage(
     if (ac) options.abortController = ac
 
     let latestSessionId = existingSessionId ?? 'unknown'
-    const q = claudeQuery({ prompt: message, options })
+    const q = sessionSeams.query({ prompt: message, options })
     let resultText = ''
 
     try {

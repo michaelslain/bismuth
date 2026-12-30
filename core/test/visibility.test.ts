@@ -1320,8 +1320,8 @@ describe('malformed visibility fails closed', () => {
     })
 })
 
-describe('.trash in a restricted vault', () => {
-    test('trash files are denied on both channels when anything else is restricted', async () => {
+describe('.trash with no record in a restricted vault', () => {
+    test('trash files with no record are denied on both channels when anything else is restricted', async () => {
         const vault = makeVault({
             'secret.md': '---\nvisibility: hidden\n---\n# S\n',
             '.trash/123-x/inner.md': '# Inner\n',
@@ -1341,7 +1341,7 @@ describe('.trash in a restricted vault', () => {
         expect(await buildDenyPaths(vault, 'daemon')).toEqual([])
     })
 
-    test('a chat-only rule hides the trash from daemon only', async () => {
+    test('a chat-only note closes what has no record from daemon only', async () => {
         const vault = makeVault({
             'draft.md': '---\nvisibility: chat-only\n---\n# D\n',
             '.trash/1-x.md': '# T\n',
@@ -1355,7 +1355,7 @@ describe('.trash in a restricted vault', () => {
 })
 
 describe('trash when a folder rule restricts but the folder is gone', () => {
-    test('the trash is denied on every channel the rule restricts', async () => {
+    test('a trash file with no record is denied on every channel the rule restricts', async () => {
         const vault = makeVault({
             'Private/a.md': '# A\n',
             '.trash/1-Private/a.md': '# A\n',
@@ -1368,7 +1368,7 @@ describe('trash when a folder rule restricts but the folder is gone', () => {
             )
     })
 
-    test('a chat-only folder rule restricts the trash for daemon only', async () => {
+    test('a chat-only folder rule closes what has no record for daemon only', async () => {
         const vault = makeVault({
             'Draft/a.md': '# A\n',
             '.trash/1-Draft/a.md': '# A\n',

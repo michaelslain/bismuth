@@ -27,7 +27,9 @@ import {
     OpencodeBadRequest,
     setProviderKey,
 } from '../chatProviders/opencode/opencodeProviders'
-import { parseChatScope } from '../chat'
+import { listChatSessionIdsInScope, parseChatScope, type ChatScope } from '../chat'
+import { listCodexChats } from '../chatProviders/codex/codexHistory'
+import { listOpencodeChats } from '../chatProviders/opencode/opencodeHistory'
 import {
     historyOwner,
     listAllChats,
@@ -67,6 +69,16 @@ function isV2Client(c: unknown): c is OpencodeV2Client {
 /** What a chat visibility change and a chat delete write: the settings file, and the auto notes they
  *  remove from memory. */
 const CHAT_VISIBILITY_WRITES = ['.settings', '.daemon/memory']
+
+/** The id of every chat in `scope`, past the newest ones the history list shows. */
+async function everyChatId(vault: string, scope: ChatScope): Promise<string[]> {
+    const theirs = scope === 'daemon' ? [] : [listCodexChats(vault, 2000), listOpencodeChats(vault, 2000)]
+    const lists = await Promise.all([
+        listChatSessionIdsInScope(vault, scope).catch(() => []),
+        ...theirs.map(list => list.then(rows => rows.map(r => r.sessionId), () => [])),
+    ])
+    return lists.flat()
+}
 
 export default function agentsRoutes(
     ctx: RouteContext,
@@ -167,6 +179,10 @@ export default function agentsRoutes(
             // resumes it.
             const scope = parseChatScope(url.searchParams.get('scope'))
             const quick = url.searchParams.get('quick') === '1'
+            // `every=1`: ids alone, of all of them. The CLI's `chat delete --all` for an agent names each
+            // chat it may delete, so it needs every one.
+            if (url.searchParams.get('every') === '1')
+                return ok({ sessions: (await everyChatId(cfg.vault, scope)).map(sessionId => ({ sessionId })) })
             const [sessions, rules] = await Promise.all([
                 listAllChats(cfg.vault, scope, undefined, quick),
                 chatRules(),
@@ -252,7 +268,7 @@ export default function agentsRoutes(
                     return error('invalid visibility', 400)
                 const level = body.default
                 await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
-                    setChatVisibility(cfg.vault, { default: true }, level),
+                    setChatVisibility(cfg.vault, { default: true }, level, { asAgent: false }),
                 )
             } else {
                 if (typeof body.sessionId !== 'string' || !body.sessionId)
@@ -262,7 +278,7 @@ export default function agentsRoutes(
                 const sessionId = body.sessionId
                 const level = body.level
                 await ownerWrite(cfg.vault, CHAT_VISIBILITY_WRITES, () =>
-                    setChatVisibility(cfg.vault, { sessionId }, level),
+                    setChatVisibility(cfg.vault, { sessionId }, level, { asAgent: false }),
                 )
             }
             return ok()
@@ -353,12 +369,14 @@ export default function agentsRoutes(
                                 cfg.vault,
                                 ['chat', 'opencodeServers'],
                                 next,
+                                { asAgent: false },
                             )
                         else
-                            await unsetSettingInFile(cfg.vault, [
-                                'chat',
-                                'opencodeServers',
-                            ])
+                            await unsetSettingInFile(
+                                cfg.vault,
+                                ['chat', 'opencodeServers'],
+                                { asAgent: false },
+                            )
                         // Detached: the refresh waits for any running opencode turn, and the
                         // answer below must not.
                         void refresh(cfg.vault).catch(() => {})

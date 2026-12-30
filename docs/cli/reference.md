@@ -103,18 +103,19 @@ A process is an agent when `BISMUTH_AGENT_CHANNEL` is set to a non-empty value (
 
 The MCP tool `bismuth_cli` runs the same CLI in the agent session's working directory, through the same gate as `bismuth` typed in the session's shell. A flagless command there finds the vault the session sits in.
 
-Channel `chat` hides notes marked `hidden`; channel `daemon` hides `hidden` and `chat-only`. The CLI sorts commands into four tiers when the vault restricts anything:
+Channel `chat` hides notes marked `hidden`; channel `daemon` hides `hidden` and `chat-only`. A hidden note limits that note and never the vault: every command below runs in a vault that restricts something, and the CLI sorts them by how:
 
 | Tier | Commands | Behaviour |
 |---|---|---|
-| Always allowed | `backends` (except `backends update`, `backends config` and `backends open`), `backup`, `daemon` (except `daemon changes` and `daemon undo`), `docs`, `doctor`, `errors`, `folder-icon`, `install`, `memory`, `page`, `uninstall`, `app`, `settings get`, `settings schema`, `settings find`, `settings deny-list`, `checkpoint advance`, `checkpoint ref` | Cannot print a note body. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
+| Always runs | `backends` (except `backends update`, `backends config` and `backends open`), `backup`, `daemon` (except `daemon changes` and `daemon undo`), `docs`, `doctor`, `errors`, `feedback`, `sample`, `link-writes`, `update`, `folder-icon`, `folder-visibility`, `settings`, `install`, `memory`, `page`, `uninstall`, `app`, `checkpoint advance`, `checkpoint ref` | Prints no hidden note's text; refuses or leaves out what is the person's alone. An agent's `checkpoint advance` and `checkpoint ref` still run only on a vault Bismuth knows or its memory folder. |
 | Path-scoped | `read`, `write`, `move`, `delete`, `restore`, `mkdir`, `prop` (except `prop check`), `render`, `ocr`, `highlights`, `pdf`, `book`, `transcribe`, `transcript`, `button`, `plot`, `import anki` | Refused when an argument names a restricted note or folder. |
-| Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check`, `jot`, `comment`, `clip`, `links`, `find`, `ask`, `history`, `summary show`, `daemon changes`, `daemon undo` | Run, with restricted notes dropped before any count, group or summary. |
-| Refused | `api`, `serve`, `export`, `chat`, `update`, `settings set`, `settings unset`, `settings status-bar`, `folder-visibility`, any unlisted command | Exit non-zero with a reason. |
+| Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check`, `jot`, `comment`, `clip`, `links`, `find`, `ask`, `history`, `chat`, `api`, `serve`, `export`, `summary`, `theme`, `mod`, `image`, `import obsidian`, `daemon changes`, `daemon undo` | Run, with what would show or change a restricted note left out. |
+| Refused | a command nobody has classified | Exit non-zero with a reason. |
 
-Three rules apply on top of the tiers:
+Three rules apply on top of the tiers. [Visibility](../vault/visibility.md#what-does-each-filtered-command-leave-out) says what each filtered command leaves out.
 
-- The vault's `.settings` file, `settings.yaml` and `.daemon/processes` are off-limits to every path-taking command for an agent, even in a vault that restricts nothing.
+
+- The vault's `.settings` file, `settings.yaml` and `.daemon/processes` are off-limits to every command that takes their path for an agent, even in a vault that restricts nothing.
 - When visibility cannot be determined, such as an unparseable `.settings`, a command exits non-zero with no output instead of printing unfiltered results.
 - A path argument naming a restricted note is refused with `Refused: "<path>" is marked off-limits…`.
 
@@ -139,7 +140,7 @@ Calls any server route and prints the reply. The method is upper-cased. JSON rep
 |---|---|---|
 | `api` | `<GET\|POST\|PUT> <path> [--json '<body>'] [--api <url>]` | Sends the request. `--json` is parsed first, so malformed JSON fails before any request is made. |
 
-An agent may only `GET`.
+An agent may only `GET`, and core answers it as its channel: restricted notes are left out, and owner routes answer `403`. An answer a core does not mark as filtered is not printed where the vault restricts something.
 An agent is also refused any path under `status-bar/trust` (approving a status-bar command is the owner's decision), `doctor` and `doctor/…` (repairs go through `bismuth doctor`), `agents/provider` and every route under it (a provider's settings are the owner's), and any path naming a protected file.
 The path is normalised the way the request URL is, so `./doctor/fix`, `%2e/doctor` and `a/../doctor` are caught.
 The routes themselves are in the [HTTP reference](../api/http-reference.md).
@@ -307,7 +308,7 @@ The row form activates when both `--file` and `--index` are present. The three f
 
 ## chat
 
-Reads, hides and deletes the owner's chat history (terminal and in-app sessions). The routes are owner-only, so these commands rely on the [owner token](#understand-owner-identity-on-server-commands) and need a running server. A request without the token gets `401`, and one lowered to the `chat` or `daemon` channel gets `403`.
+Reads, hides and deletes the owner's chat history (terminal and in-app sessions). The routes are owner-only, so these commands rely on the [owner token](#understand-owner-identity-on-server-commands) and need a running server. A request without the token gets `401`, and one lowered to the `chat` or `daemon` channel gets `403`; an agent's command is filtered by the CLI itself.
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
@@ -318,7 +319,7 @@ Reads, hides and deletes the owner's chat history (terminal and in-app sessions)
 | `chat delete` | `<id…>` or `--all [--scope user\|daemon\|all]` | Deletes chats into a trash for 10 minutes, then for good; removes their unprocessed transcript notes at once. `--all` deletes every chat in the scope, `user` when omitted. Prints `{deleted, sessionIds}`. | yes |
 | `chat restore` | `<id…>` | Puts deleted chats back from the trash within those 10 minutes. Prints `{restored}`. | yes |
 
-An agent is refused `chat` whenever the vault restricts anything.
+For an agent, `chat` sees every chat except those hidden from it by level and those that [name or quote a hidden note](../vault/visibility.md#which-past-chats-can-an-agent-search). `chat list` and `chat delete --all` report them in `leftOut` with a `note`. `chat visibility` only tightens a level, and is refused while `agents.lockSettings` is on.
 
 ## checkpoint
 
@@ -371,8 +372,8 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 | `daemon logs` | `--vault <dir> [--limit n] [--kind cron\|process\|daemon\|session\|doctor\|page\|button] [--name <name>] [--since <iso>]` | Prints the activity log, newest first. | no |
 | `daemon errored` | `--reason "<what went wrong>" [--session <id>] [--vault <dir>]` | Marks an agent session as errored for a later debugging review. The session id defaults to `CLAUDE_CODE_SESSION_ID`. | no |
 | `daemon errored list` | `[--since <iso>] [--vault <dir>]` | Prints the vault's errored-session marks, oldest first. | no |
-| `daemon changes` | `<run> --vault <dir>` | Prints the run's `RunView` as JSON: files with diffs, and `others`. An agent channel never gets a file the vault hides from it, and gets no diff text in a vault that hides notes ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)). | no |
-| `daemon undo` | `<run> --vault <dir> [--redo]` | Puts back the run's files, or with `--redo` brings its changes back. Prints `{changed, already, left}`; exits `1` when a file was left. An agent channel is refused in a vault that hides notes, and for a run that changed settings, a service or another protected file ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)). | no |
+| `daemon changes` | `<run> --vault <dir>` | Prints the run's `RunView` as JSON: files with diffs, and `others`. For an agent, a hidden file is counted in `leftOut`, and one whose text holds something hidden has `withheld: true` and no diff ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)). | no |
+| `daemon undo` | `<run> --vault <dir> [--redo]` | Puts back the run's files, or with `--redo` brings its changes back. Prints `{changed, already, left}`; exits `1` when a file was left. For an agent, files the vault hides stay as they are, are counted in `withheld` with a `note`, and exit `1`; a run that changed a protected file is refused ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)). | no |
 | `daemon cron templates` | none | Lists the ready-made crons: `id`, `name`, `when`, `does`, `uses`. | no |
 | `daemon cron create` | `<name...> --vault <dir>` or `--template <id> --vault <dir>` | Creates a cron from a template, disabled; with `--template` adds a ready-made cron, switched on. A name with `--template`, or an unknown id, fails listing the ids. | no |
 | `daemon cron delete` | `<name...> --vault <dir>` | Deletes a cron definition. | no |
@@ -428,7 +429,7 @@ Reads the log of every error the app hit: uncaught errors, errors it caught, and
 | `errors` | `[--since <iso>] [--limit <n>] [--all] [--vault <dir>] [--pretty]` | Prints this vault's entries oldest first, or every vault's with `--all` or outside a vault. | no |
 | `errors clear` | `[--pretty]` | Empties the log, every vault's entries, and prints `{cleared}`. | no |
 
-An agent gets no message text for an entry of a vault that hides anything from it, and in a shell whose sandbox closes the log both commands are refused ([visibility](../vault/visibility.md)).
+An agent gets no message text for an entry that names or quotes a hidden note, and in a shell whose sandbox closes the log both commands are refused ([visibility](../vault/visibility.md#what-does-an-agent-read-of-the-error-log)).
 
 ## export and render
 
@@ -467,7 +468,7 @@ p. 1
 
 `render pdf` is for a page a script or an agent built, such as a cheat sheet. The page prints at the size its own `@page` rule asks for, with its backgrounds. It loads the files beside it that it names by relative address (stylesheets, the files they import, images, fonts, scripts), and stylesheets, scripts or fonts from public `https` addresses, such as KaTeX from a CDN. It loads nothing else: no `file:` or plain `http` address, nothing on this machine or the local network, no file outside the page's folder, and no frames, workers, sockets or WebRTC. The app renders one page at a time. Its scripts run, and may read the page's own files but nothing on the web. `files` counts the files it brought along. In a chat's sandboxed shell, where Chrome cannot start, the running app renders the page from the files the shell read.
 
-`export` is refused for an agent in a restricted vault. `render`, `render pdf`, `highlights` and `highlights migrate` are path-scoped; for an agent, `render pdf` takes only a page inside the vault, and leaves out any file beside it that the vault hides from the agent or that leads outside every vault.
+For an agent, `export` treats a hidden note or base as a missing one and never writes over a hidden file. `render`, `render pdf`, `highlights` and `highlights migrate` are path-scoped; for an agent, `render pdf` takes only a page inside the vault, and leaves out any file beside it that the vault hides from the agent or that leads outside every vault.
 
 ## feedback
 
@@ -632,7 +633,7 @@ bismuth import obsidian ~/vaults/notes --dry-run --pretty
 bismuth import obsidian ~/vaults/notes --out ~/vaults/notes-in-bismuth
 ```
 
-An agent is refused `import obsidian` in a vault that restricts anything, because the visibility gate does not list it. In any vault it is refused for a `<folder>` that holds [files the agent may not read](../vault/visibility.md#an-agents-obsidian-import). It brings over no `.settings`, `settings.yaml` or `.daemon/processes` of the source, and lists each under `Needs a decision`. Without `--out` the copy goes beside `<folder>`, which is usually outside the vault, so an agent's import asks you first. Into another vault that Bismuth knows, outside the one it works in, an agent's import is refused unless `--vault` names that vault or the command runs in it, and that vault has its `.settings`.
+An agent never writes a copy over or into a hidden file or folder, and in any vault `import obsidian` is refused to it for a `<folder>` that holds [files the agent may not read](../vault/visibility.md#an-agents-obsidian-import). It brings over no `.settings`, `settings.yaml` or `.daemon/processes` of the source, and lists each under `Needs a decision`. Without `--out` the copy goes beside `<folder>`, which is usually outside the vault, so an agent's import asks you first. Into another vault that Bismuth knows, outside the one it works in, an agent's import is refused unless `--vault` names that vault or the command runs in it, and that vault has its `.settings`.
 
 ### import anki
 
@@ -863,7 +864,7 @@ For an agent, restricted notes are never rewritten or named in the report.
 | `serve` | `[--port N] [--vault <dir>] [--memory <dir>]` | Starts the core HTTP server (default port `4321`) and prints `core listening on http://localhost:<port>`. | starts one |
 | `backup` | `[--vault <dir>]` | Commits a local git snapshot of the vault. Prints `committed` or `nothing to commit`. | no |
 
-`serve` stays running. It starts another core HTTP server, which is why an agent is refused it in a restricted vault. The port is only settable with `--port`; the `PORT` variable does nothing. Snapshots never leave the machine. See [storage](../overview/storage.md).
+`serve` stays running. It starts another core HTTP server, which is why an agent is refused it in a restricted vault: a server it started would answer it as the owner. The port is only settable with `--port`; the `PORT` variable does nothing. Snapshots never leave the machine. See [storage](../overview/storage.md).
 
 ## settings
 
@@ -874,9 +875,10 @@ Reads and writes the vault's `.settings`, and sets per-folder icons and visibili
 | `settings get` | `[<key.path> \| --key <key.path>]` | Prints the merged settings with defaults filled in, or the value at one dotted path (`settings get transcription.engine`). | no |
 | `settings find` | `<words>` | Prints the settings that answer the words, best first, each with what it does, its value, its default and the values or range it takes. No match exits `1`. | no |
 | `settings set` | `<key.path> <value>` | Sets a value at a dotted path, keeping comments and key order. The value is parsed as JSON, else kept as a string. An agent cannot turn [`agents.fullAuto`](../settings/reference.md#agents) on. | no |
+| `settings unset` | `<key.path>` | Takes the value at a dotted path out of `.settings`, so that its default holds. | no |
 | `settings schema` | none | Prints the vault's property and validation schema. | no |
 | `settings deny-list` | `[--channel chat\|daemon]` | Prints the visibility deny plan for a channel; default `daemon`. | no |
-| `settings status-bar` | none | Prints the evaluated segments of `statusBar:`. Runs only shell commands the owner already approved and never approves one. | no |
+| `settings status-bar` | none | Prints the evaluated segments of `statusBar:`. Runs only shell commands the owner already approved and never approves one; for an agent in a vault that hides something, their output reads `withheld`. | no |
 | `folder-icon` | `<folder> <icon> [--clear]` | Sets or clears a folder's icon. | no |
 | `folder-visibility` | `<folder> <chat-only\|hidden> [--clear]` | Sets or clears a folder's AI visibility. | no |
 
@@ -886,7 +888,7 @@ When the plan cannot be determined it returns `{channel, determined: false, reas
 
 When `.settings` has a YAML error or is a list, `settings set`, `folder-icon` and `folder-visibility` exit non-zero, say what to fix, and leave the file as it is.
 
-Writes to `.settings` can change the visibility rules themselves, so an agent is refused `settings set`, `settings unset`, `folder-visibility` and `chat visibility` whenever the vault restricts anything for a chat or the daemon. Status-bar approval and trust are covered in [status bar](../settings/status-bar.md).
+An agent may run `settings set`, `settings unset`, `folder-visibility` and `folder-icon`, and is refused only [some changes](../vault/visibility.md#what-may-an-agent-change-in-the-settings), such as one that loosens what is hidden. Status-bar approval and trust are covered in [status bar](../settings/status-bar.md).
 
 ## task
 
@@ -924,7 +926,7 @@ Manages the personal mods in `<vault>/.mods/<id>/`. Writing one is covered in [w
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `mod list` | `[--vault <dir>]` | Lists every mod sorted by id as JSON: `id`, `dir`, `name`, `description`, `version`, `enabled`, `valid`, `state` (`on`, `off`, `crashed` or `invalid`), `problems`, `lastFault`, `permissions` and `adds`. | no |
+| `mod list` | `[--vault <dir>]` | Lists every mod sorted by id as JSON: `id`, `dir`, `name`, `description`, `version`, `enabled`, `valid`, `state` (`on`, `off`, `crashed` or `invalid`), `problems`, `lastFault`, `permissions` and `adds`. A mod that [may not run](../guides/mods.md#what-mods-run-in-a-vault-that-hides-notes) is `off` and has a `reason`. | no |
 | `mod check` | `<id> [--vault <dir>]` | Validates `mod.json` and the entry file and prints `{ id, valid, problems }`. Exits `1` when there are problems. | no |
 | `mod enable` | `<id> [--vault <dir>]` | Sets `mods.<id>: true` in `.settings`, clears the mod's recorded fault and prints its entry. An invalid mod prints its problems and exits `1`; so does a `.settings` that cannot be edited. | no |
 | `mod disable` | `<id> [--vault <dir>]` | Sets `mods.<id>: false` and prints the entry. | no |
@@ -975,7 +977,7 @@ When `update apply` cannot run its check, such as on an unreadable source reposi
 | `update switch` | `[--api <url>]` | Turns a build from source into a downloaded copy that updates from GitHub Releases, once the newest release holds this build's commit, then relaunches into it in the background. Owner only. | yes |
 | `update cancel` | `[--api <url>]` | Cancels a running update and prints the progress once it has stopped: phase `cancelled`, or `installing` or `ready` when it was too late. Owner only. | yes |
 
-Only a person starts, switches or cancels an update: an agent may ask for `update status`, except in a restricted vault, where all of `update` is refused. The flow is described in [self-update](../overview/self-update.md).
+Only a person starts, switches or cancels an update: an agent may ask for `update status`, in any vault. The flow is described in [self-update](../overview/self-update.md).
 
 ## How it works
 

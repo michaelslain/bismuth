@@ -81,10 +81,7 @@ describe('the list of vaults', () => {
         const commands = [['write', 'n.md', '--content', 'x'], ['settings', 'set', 'editor.fontSize', '15'], ['folder-icon', 's', 'star'], ['daemon', 'process', 'create', 'Mine'], ['memory', 'remember', '--name', 'foo', '--content', 'x'], ['import', 'anki', PKG, '--into', 'deck']]
         const kept = readFileSync(join(vault, '.settings'), 'utf8')
         const left = await Promise.all(commands.map(c => run('chat', ...c)))
-        // nothing tells whether the link of this vault leads to what another one hides, so it counts as hiding something,
-        // which refuses a change of the settings first
-        const why = (command: string[]) => (command[0] === 'settings' ? 'the vault restricts something' : 'list of vaults cannot be read')
-        left.forEach((r, i) => expect({ refused: r.code !== 0, why: r.said }, commands[i]!.join(' ')).toMatchObject({ refused: true, why: expect.stringContaining(why(commands[i]!)) }))
+        left.forEach((r, i) => expect({ refused: r.code !== 0, why: r.said }, commands[i]!.join(' ')).toMatchObject({ refused: true, why: expect.stringContaining('list of vaults cannot be read') }))
         expect(readFileSync(join(vault, '.settings'), 'utf8')).toBe(kept)
         for (const d of ['.daemon/processes', '.daemon/memory']) expect(readdirSync(join(vault, d)), d).toEqual([])
         for (const p of ['n.md', 'deck']) expect(existsSync(join(vault, p)), p).toBe(false)

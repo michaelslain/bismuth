@@ -337,9 +337,9 @@ describe('a note with a name that is no text, in a folder that a rule hides', ()
         writeFileSync(odd(join(vault, 'Private')), 'x')
         return vault
     }
-    onLinux('takes nothing away but what is hidden, beside a note that is shown', async () => {
+    onLinux('has it close the folder whole, also with a note in it that is shown', async () => {
         const list = await buildDenyPaths(setUp({ 'Private/b.md': SHOWN }), 'chat')
-        expect(['Private/a.md', 'Private/b.md', 'Open/o.md'].map(p => isDeniedPath(list, p))).toEqual([true, false, false])
+        expect(['Private/a.md', 'Private/b.md', 'Open/o.md'].map(p => isDeniedPath(list, p))).toEqual([true, true, false])
     })
 
     onLinux('has it close the folder whole where nothing is shown', async () => {
@@ -362,11 +362,12 @@ describe('a note with a name that is no text, in a folder that a rule hides', ()
         expect(['.daemon/old/any', join(out, 'daemon/old/any'), '.daemon/pages/p.md'].map(p => isDeniedPath(outside, p))).toEqual([true, true, false])
     })
 
-    onLinux('and counts for nothing when it shows itself, or is thrown away', async () => {
+    onLinux('and counts for nothing when it shows itself, while one thrown away closes the trash alone', async () => {
         const vault = setUp({ 'Private/b.md': SHOWN, '.trash/t.md': 'x' })
         writeFileSync(odd(join(vault, 'Private')), SHOWN)
         writeFileSync(odd(join(vault, '.trash')), 'x')
-        expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), 'Private/b.md')).toBe(false)
+        const list = await buildDenyPaths(vault, 'chat')
+        expect(['Private/b.md', '.trash/any', 'Open/o.md'].map(p => isDeniedPath(list, p))).toEqual([false, true, false])
     })
 })
 

@@ -1,3 +1,4 @@
+import { copiesFolder } from '../../core/src/hiddenFreeCopy'
 import { test, expect } from 'bun:test'
 import { realpathSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -203,11 +204,11 @@ test('buildQueryOptions: sandbox.failIfUnavailable is true when the vault restri
     ).toBe(true)
 })
 
-test('buildQueryOptions: a restricted vault disables Grep and Glob but keeps bismuth_cli, which the visibility gate covers', () => {
+test('buildQueryOptions: a restricted vault has the same tools as one that hides nothing', () => {
     const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, [
         { rel: 'secret.md', abs: '/vault/secret.md' },
     ])
-    expect(o.disallowedTools).toEqual(['Grep', 'Glob', 'EnterWorktree'])
+    expect(o.disallowedTools).toBeUndefined()
     const open = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, [])
     expect(open.disallowedTools).toBeUndefined()
 })
@@ -225,7 +226,7 @@ test('buildQueryOptions: a vault that hides nothing gets rules for what another 
         const { permissions } = o.managedSettings as { permissions: { deny: string[] } }
         expect(ruled(permissions.deny, 'Read', join(other, 's.md'))).toBe(true)
         expect([o.sandbox, o.disallowedTools]).toEqual([undefined, undefined])
-        expect(o.hooks?.PreToolUse?.[0]?.matcher).toBe('Grep|Glob')
+        expect(o.hooks?.PreToolUse?.map(m => m.matcher)).toEqual(['Grep|Glob|Read|Write|Edit|MultiEdit|NotebookEdit|NotebookRead', 'Write|Edit|MultiEdit', 'Write|Edit|MultiEdit|NotebookEdit'])
     } finally {
         if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
         else process.env.BISMUTH_DAEMON_DIR = prior
@@ -302,8 +303,9 @@ test('buildQueryOptions: a restricted vault can write to ~/Downloads and nothing
     const entries = [{ rel: 'secret [1].md', abs: '/vault/secret [1].md' }]
     const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, entries)
     const fs = o.sandbox?.filesystem
-    expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : [])])
-    expect(fs?.denyRead).toEqual(claudeSandboxDenyRead(entries, ctx.root))
+    expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : []), copiesFolder('daemon')])
+    // beside the vault's own, the worktree copies of chats, which hold their chat-only notes
+    expect(fs?.denyRead).toEqual([...claudeSandboxDenyRead(entries, ctx.root), copiesFolder('chat')])
     expect(holds(fs?.denyRead ?? [], '/vault/secret [1].md')).toBe(true)
 })
 
@@ -345,9 +347,9 @@ test('DEFAULT_DAEMON_IDENTITY does not present claude-bot / a built-in store as 
 })
 
 // --- the visibility-gate guardrail on backend choice ---------------------------------------------
-// The gate is enforced by three Claude-Code-specific mechanisms together (managedSettings deny,
-// sandbox denyRead, disallowedTools). No other CLI has them, so a vault with hidden notes may not
-// run its brain on another backend — the advisory system-prompt appendix is NOT the gate.
+// A backend runs a vault's brain over hidden notes only when the catalog says something of its own keeps
+// them hidden on the daemon channel: Claude Code's settings and sandbox, or Codex's permission profile
+// (backendCodex.test.ts). The advisory system-prompt appendix is NOT the gate.
 
 test('claude is always allowed, hidden notes or not', () => {
     expect(resolveDaemonBackend('claude', 0)).toEqual({ backend: 'claude' })
@@ -360,35 +362,25 @@ test('an unset backend defaults to claude', () => {
     expect(resolveDaemonBackend('   ', 3)).toEqual({ backend: 'claude' })
 })
 
-test('a non-claude backend is allowed only when the vault hides nothing', () => {
-    expect(resolveDaemonBackend('codex', 0)).toEqual({ backend: 'codex' })
+test('a backend with no mechanism of its own is allowed only when the vault hides nothing', () => {
+    expect(resolveDaemonBackend('opencode', 0)).toEqual({ backend: 'opencode' })
 })
 
-test('a non-claude backend is REFUSED when any note is hidden, degrading to claude with a reason', () => {
-    const r = resolveDaemonBackend('codex', 1)
+test('such a backend is REFUSED when any note is hidden, degrading to claude with a reason', () => {
+    const r = resolveDaemonBackend('opencode', 1)
     expect(r.backend).toBe('claude')
-    expect(r.refusal).toContain('codex')
+    expect(r.refusal).toContain('opencode')
     expect(r.refusal).toContain('visibility gate')
     // Degrades rather than throwing: the daemon is always-on and its crons must keep firing.
     expect(r.refusal).toContain('1 hidden note')
 })
 
 test('the refusal pluralises the hidden-note count', () => {
-    expect(resolveDaemonBackend('codex', 4).refusal).toContain('4 hidden notes')
+    expect(resolveDaemonBackend('opencode', 4).refusal).toContain('4 hidden notes')
 })
 
-test('codex is refused for a vault with hidden notes — the ONE path that must never regress', () => {
-    // The security property, asserted end-to-end at the chokepoint sendMessage actually calls: with a
-    // hidden note present, no request for codex can produce a codex run. sendMessage dispatches on
-    // THIS return value (`if (backend === "codex")`), so a "claude" result here is what makes the
-    // codex branch unreachable for a restricted vault.
-    for (const hidden of [1, 2, 50]) {
-        const r = resolveDaemonBackend('codex', hidden)
-        expect(r.backend).toBe('claude')
-        expect(r.refusal).toBeDefined()
-    }
-    // And it IS allowed once nothing is hidden — otherwise the setting would be dead weight.
-    expect(resolveDaemonBackend('codex', 0)).toEqual({ backend: 'codex' })
+test('codex keeps its place with hidden notes, since each run proves its permission profile first', () => {
+    for (const hidden of [0, 1, 50]) expect(resolveDaemonBackend('codex', hidden)).toEqual({ backend: 'codex' })
 })
 
 // The configured reasoning effort must reach the SDK under the field the SDK actually reads.
@@ -546,6 +538,18 @@ for (const backend of ['opencode', 'toString']) {
     })
 }
 
+// The persona-channel guard stands after the refusal, so a run that gets past it starts nothing either.
+test.skipIf(process.platform !== 'linux')('sendMessage refuses a vault with a hidden file at its top that no rule can name, and keeps its name', async () => {
+    const root = realpathSync(tempDir('session-odd-'))
+    writeFileSync(join(root, '.settings'), '')
+    writeFileSync(Buffer.concat([Buffer.from(join(root, 'caf')), Buffer.from([0xe9])]), '---\nvisibility: hidden\n---\nx')
+    const c = { root, name: 'Atlas', daemonDir: join(root, '.daemon'), sessionFile: join(root, '.daemon', 'session-id'), backend: 'opencode' } as unknown as VaultContext
+    const refusal = await sendMessage('hi', c).then(() => '', (e: Error) => e.message)
+    expect(refusal).toContain('Rename')
+    expect(refusal).toContain(root)
+    expect(refusal).not.toContain('caf')
+})
+
 test("buildQueryOptions keeps the host Claude session's markers out of the daemon session env", () => {
     // A daemon started from inside a Claude Code session inherits CLAUDE_CODE_CHILD_SESSION and the host's
     // session id; the daemon's `claude` is its own session, so they are dropped.
@@ -567,10 +571,11 @@ test("buildQueryOptions keeps the host Claude session's markers out of the daemo
     }
 })
 
-// The daemon's gate set comes from the catalog's daemon column; only Claude enforces it natively
-// today, so a catalog change that adds a backend here shows up in this test.
+// The daemon's gate set comes from the catalog's daemon column, so a catalog change that adds a backend
+// here shows up in this test.
 test('the daemon visibility-gate set is the catalog backends with a native daemon gate', () => {
-    expect([...DAEMON_BACKENDS_WITH_VISIBILITY_GATE]).toEqual(['claude'])
-    expect(resolveDaemonBackend('codex', 1).backend).toBe('claude')
-    expect(resolveDaemonBackend('codex', 0).backend).toBe('codex')
+    expect([...DAEMON_BACKENDS_WITH_VISIBILITY_GATE]).toEqual(['claude', 'codex'])
+    expect(resolveDaemonBackend('codex', 1).backend).toBe('codex')
+    expect(resolveDaemonBackend('goose', 1).backend).toBe('claude')
+    expect(resolveDaemonBackend('goose', 1).refusal).toContain('only "claude" and "codex" can')
 })

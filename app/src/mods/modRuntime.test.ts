@@ -448,6 +448,14 @@ describe('requests and hooks', () => {
         expect(s.workers[2].last('hook')).toBeUndefined()
     })
 
+    test('noteEvent tells no mod of a note in a dot folder', async () => {
+        const s = await boot()
+        for (const path of ['.daemon/memory/m.md', 'a/.b/c.md']) s.rt.noteEvent({ kind: 'note-save', path, text: 'body' })
+        expect(s.workers[0].last('hook')).toBeUndefined()
+        s.rt.noteEvent({ kind: 'note-save', path: 'a.md', text: 'body' })
+        expect(s.workers[0].last('hook')).toMatchObject({ path: 'a.md' })
+    })
+
     test('a hook that never finishes is watched like any call', async () => {
         const s = await boot()
         s.rt.noteEvent({ kind: 'note-save', path: 'a.md', text: '' })

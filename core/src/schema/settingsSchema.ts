@@ -599,6 +599,11 @@ export const SETTINGS_SCHEMA: Schema = {
             default: false,
             doc: 'Let agents do anything without asking you. Off (the default): an agent asks first when a `bismuth` command of its would write outside the vault, or add, turn on, turn off or delete a background process, on a card in its chat or a page in the inbox. On: nothing asks and nothing waits. Notes hidden from AI stay hidden. Only you can turn it on, here in Bismuth or with `bismuth settings set`, and it counts on the computer where you did: an agent that writes it into the file changes nothing.',
         },
+        lockSettings: {
+            type: 'boolean',
+            default: false,
+            doc: 'Stop agents from changing your settings. Off (the default): a chat or the daemon can change any setting when you ask, except one that would show it what you hid. On: only you can. No agent can turn it off.',
+        },
     }),
     // Daemon supervision. Bismuth reads/writes the daemon's shared state
     // files (device list + owner-device selection) under its home dir. The owner
@@ -639,7 +644,7 @@ export const SETTINGS_SCHEMA: Schema = {
         backend: {
             type: enumType(DAEMON_BACKEND_IDS),
             default: DEFAULT_BACKEND,
-            doc: 'Which agent CLI runs this vault\'s daemon brain (unattended, resumable, headless): "claude" (default) or "codex". This is a REQUEST, not a guarantee — resolveDaemonBackend (daemon/src/daemon/session.ts) refuses any non-Claude backend for a vault with even one hidden/chat-only note (only Claude Code can enforce the visibility gate) and degrades to "claude" instead, logging why. Clear the vault\'s hidden notes to actually run another backend.',
+            doc: 'Which agent CLI runs this vault\'s daemon brain (unattended, resumable, headless): "claude" (default) or "codex". This is a REQUEST, not a guarantee: in a vault with a hidden or chat-only note, "codex" runs only when its sandbox passes the check at the start of the run, and otherwise that run goes to Claude and says why.',
         },
         inheritUserMcp: {
             type: 'boolean',

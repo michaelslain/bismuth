@@ -5,7 +5,7 @@
 // Two mechanisms, by the catalog's `visibilityGate.chat`:
 //  - 'wrapper-macos': the process runs under Bismuth's Seatbelt profile (sandboxWrapper.ts).
 //  - codex ('native'): codex sandboxes itself and profiles do not nest, so its own permission profile
-//    carries the denied paths.
+//    carries the denied paths. The chat and the daemon are held the same way.
 // Anything that cannot be proved to hold is `refused`, and a refused agent is never spawned.
 import { createHash } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
@@ -19,6 +19,7 @@ import {
     helperSecretPaths,
     hiddenCounts,
     hidesAnything,
+    unnamedRefusal,
     isVisibleToChannel,
     otherVaultsOf,
     realOr,
@@ -45,8 +46,10 @@ export type Confinement =
     /** `elsewhere`: the vault hides nothing, and the profile keeps the agent from what other vaults hide alone. */
     | { kind: 'wrapped'; key: string; profilePath: string; elsewhere?: true }
     /** `profilePath` is the same hidden set as a Seatbelt profile, for the processes codex starts
-     *  outside its own sandbox (its MCP servers). Null where there is no wrapper. */
-    | { kind: 'codex'; key: string; args: string[]; profilePath: string | null }
+     *  outside its own sandbox (its MCP servers). Null where there is no wrapper. `held` names the hidden
+     *  set alone: a thread run under another one may hold what is hidden now. A refusal's words are for a
+     *  chat, or for a daemon run whose caller says what happens to it instead. */
+    | { kind: 'codex'; key: string; held?: string; args: string[]; profilePath: string | null }
     | { kind: 'refused'; message: string }
 
 /** Whose hidden files a turn in an empty folder is kept from: it runs for an agent of `channel` that may
@@ -93,22 +96,68 @@ function codexRules(path: string): string[] {
     return [glob, `${glob}/**`]
 }
 
+type CodexRule = 'none' | 'read'
+
+/** Bubblewrap makes a mount point for a rule on a name that is not there: a file, which nothing can then be
+ *  made below, so a second rule under it stops the whole sandbox (`Can't mkdir <vault>/.claude: Not a
+ *  directory`). One rule on that name stands for them all, and keeps anything from being made there. The
+ *  same holds below a name that is a file. */
+function mountable(rules: Map<string, CodexRule>): Map<string, CodexRule> {
+    const seen = new Map<string, string | undefined>()
+    /** The first name of `path`, from the top, that is not a folder. */
+    const blocker = (path: string): string | undefined => {
+        if (seen.has(path)) return seen.get(path)
+        let at = dirname(path) === path ? undefined : blocker(dirname(path))
+        if (!at)
+            try {
+                if (!statSync(path).isDirectory()) at = path
+            } catch {
+                at = path
+            }
+        seen.set(path, at)
+        return at
+    }
+    // A rule that keeps writes out of a missing folder lands on its first missing name by itself.
+    const single = new Set<string>()
+    for (const [path, rule] of rules) {
+        const at = blocker(path)
+        if (at && (at === path ? !existsSync(path) : rule === 'read' || existsSync(at))) single.add(at)
+    }
+    const out = new Map<string, CodexRule>()
+    for (const [path, rule] of rules) {
+        const at = blocker(path)
+        const to = at && single.has(at) ? at : path
+        if (out.get(to) !== 'none') out.set(to, rule)
+    }
+    return out
+}
+
 /** `readOnly` paths may be read and not written (the vault's write-protected paths). A path that is
- *  also denied, or inside a denied folder, stays denied: codex lets the longer path win. */
-export function codexConfinementArgs(denyPaths: string[], readOnly: string[] = []): string[] {
+ *  also denied, or inside a denied folder, stays denied: codex lets the longer path win. On Linux the
+ *  rules are those Bubblewrap can mount ({@link mountable}). */
+export function codexConfinementArgs(
+    denyPaths: string[],
+    readOnly: string[] = [],
+    platform: NodeJS.Platform = process.platform,
+): string[] {
     const denied = new Set(denyPaths)
     const isDenied = (p: string) => {
         for (let d = p; d !== dirname(d); d = dirname(d)) if (denied.has(d)) return true
         return false
     }
-    const files = [
-        ...Array.from(denied).sort().flatMap(codexRules).map(p => `${tomlString(p)}="none"`),
-        ...Array.from(new Set(readOnly))
-            .filter(p => !isDenied(p))
+    let rules = new Map<string, CodexRule>([
+        ...Array.from(denied, p => [p, 'none'] as const),
+        ...readOnly.filter(p => !isDenied(p)).map(p => [p, 'read'] as const),
+    ])
+    if (platform === 'linux') rules = mountable(rules)
+    const files = (['none', 'read'] as const).flatMap(rule =>
+        Array.from(rules)
+            .filter(([, r]) => r === rule)
+            .map(([p]) => p)
             .sort()
             .flatMap(codexRules)
-            .map(p => `${tomlString(p)}="read"`),
-    ]
+            .map(p => `${tomlString(p)}="${rule}"`),
+    )
     return [
         '--config',
         'default_permissions="bismuth"',
@@ -119,9 +168,15 @@ export function codexConfinementArgs(denyPaths: string[], readOnly: string[] = [
 
 /** The exit code, 'slow' when it is not back in `limit` ms, or null when it cannot be run. `input` is
  *  what the process reads on its stdin. */
-async function exitCode(argv: string[], cwd: string, limit: number, input = ''): Promise<number | 'slow' | null> {
+async function exitCode(argv: string[], cwd: string, limit: number, input = '', env?: AgentEnv): Promise<number | 'slow' | null> {
     try {
-        const p = Bun.spawn(argv, { cwd, stdin: Buffer.from(input), stdout: 'ignore', stderr: 'ignore' })
+        const p = Bun.spawn(argv, {
+            cwd,
+            stdin: Buffer.from(input),
+            stdout: 'ignore',
+            stderr: 'ignore',
+            ...(env ? { env: { ...process.env, ...env } } : {}),
+        })
         let slow = false
         const timer = setTimeout(() => {
             slow = true
@@ -201,6 +256,8 @@ async function check(
     /** Every hidden path, and every path that has a rule. */
     paths: string[],
     cwd: string,
+    /** The env of the run, when the mechanism is the agent's own binary, which reads its home from it. */
+    env?: AgentEnv,
 ): Promise<Check> {
     const before = proven.get(id)
     const present = paths.filter(p => !before?.has(p) && existsSync(p))
@@ -211,7 +268,8 @@ async function check(
     // A name with a line break cannot be a line and goes on the command line.
     const lines = present.filter(p => !p.includes('\n'))
     const argv = ['/bin/sh', '-c', PROBE, 'sh', CONTROL, ...present.filter(p => p.includes('\n'))]
-    const code = await exitCode(wrap(argv), cwd, checkLimit(present.length), `${lines.length}\n${lines.map(p => `${p}\n`).join('')}`)
+    const input = `${lines.length}\n${lines.map(p => `${p}\n`).join('')}`
+    const code = await exitCode(wrap(argv), cwd, checkLimit(present.length), input, env)
     if (code !== PROBE_OK) return code === 'slow' ? 'slow' : code === PROBE_OPENED ? 'opened' : 'failed'
     prove(id, present)
     return 'held'
@@ -287,10 +345,15 @@ export async function resolveConfinement(
     bin: string,
     /** The env the agent will run with. */
     env: AgentEnv = process.env,
+    /** Who runs the process: the catalog's mechanism for it, and unless a turn is held, the notes hidden from it. */
+    runs: VisibilityChannel = 'chat',
+    /** More places codex may not open, when the run is confined at all. */
+    alsoClosed: string[] = [],
 ): Promise<Confinement> {
     try {
         // A held turn is kept from its vaults' hidden files and works in its own folder.
-        const { vaults, channel } = turnHold(cwd) ?? { vaults: [cwd], channel: 'chat' as const }
+        const hold = turnHold(cwd)
+        const { vaults, channel } = hold ?? { vaults: [cwd], channel: runs }
         const plans: { vault: string; entries: DenyEntry[] }[] = []
         for (const vault of vaults) {
             const plan = await resolveDenyPlan(vault, channel)
@@ -298,17 +361,34 @@ export async function resolveConfinement(
                 return {
                     kind: 'refused',
                     message:
-                        "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
-                        `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`,
+                        runs === 'chat'
+                            ? "Bismuth couldn't read this vault's visibility settings, so this chat wasn't started rather " +
+                              `than risk running without them (${plan.reason}). Check the vault's \`.settings\` file, then try again.`
+                            : `Bismuth couldn't read this vault's visibility settings (${plan.reason}).`,
                 }
-            if (!hidesAnything(plan.entries)) continue
+            const unnamed = unnamedRefusal(plan.entries, runs)
+            if (unnamed) return { kind: 'refused', message: unnamed }
+            if (!hidesAnything(plan.entries)) {
+                if (runs !== 'daemon' || hold) continue
+                // Nothing of its own to hide, and an unattended run still keeps to what the other vaults here hide.
+                for (const other of otherVaultsOf(await withOtherVaults(plan.entries, vault, channel))) {
+                    const theirs = await resolveDenyPlan(other, channel)
+                    // the reason can name a file there, and this message is kept where the run's agent reads
+                    if (!theirs.determined)
+                        return { kind: 'refused', message: "Bismuth couldn't read what another vault on this computer hides." }
+                    const unnamedThere = unnamedRefusal(theirs.entries, runs)
+                    if (unnamedThere) return { kind: 'refused', message: unnamedThere }
+                    if (hidesAnything(theirs.entries)) plans.push({ vault: other, entries: theirs.entries })
+                }
+                continue
+            }
             // its sandbox closes what the other vaults here hide too. A held turn has the lists of its vaults
             plans.push({ vault, entries: vault === cwd ? await withOtherVaults(plan.entries, vault, channel) : plan.entries })
         }
         if (plans.length === 0) return turnHold(cwd) ? { kind: 'open' } : await keptFromOthers(backendId, cwd)
         const { notes, chats } = hiddenCounts(plans.flatMap(p => p.entries))
         const backend = BACKENDS[backendId]
-        const gate = backend.capabilities.visibilityGate.chat
+        const gate = backend.capabilities.visibilityGate[runs]
         // The rule files under `.daemon` are held by name, which needs the folder to exist.
         await mkdir(join(cwd, '.daemon'), { recursive: true })
         // One list, made from every hidden file. The rules are that list folded, and the check tries all of it.
@@ -319,7 +399,7 @@ export async function resolveConfinement(
         const tried = Array.from(new Set([...denyPaths, ...hidden, ...secrets]))
         const refuse = (why: string): Confinement => ({
             kind: 'refused',
-            message: `This vault hides files from AI sessions, and ${why}. Rather than run unprotected, this chat won't start.`,
+            message: `This vault hides files from AI sessions, and ${why}.${runs === 'chat' ? " Rather than run unprotected, this chat won't start." : ''}`,
         })
         if (gate === 'wrapper-macos') {
             const ok = checkSandboxWrapperAvailability({
@@ -343,14 +423,15 @@ export async function resolveConfinement(
                 )
             // Codex's own sandbox writes only inside the vault and opens no socket or port, so of the
             // rules about other programs it needs just the files it could read a password from.
-            const args = codexConfinementArgs([...denyPaths, ...secrets], vaultWriteProtectedPaths(cwd))
+            const args = codexConfinementArgs([...denyPaths, ...secrets, ...alsoClosed], vaultWriteProtectedPaths(cwd))
             if (!codexRulesFit(args))
                 return refuse(`it hides more files than Codex can be told about at once (${denyPaths.length} hidden files and folders). Hide whole folders instead of single files, or use another agent`)
-            const key = `codex:${createHash('sha256').update(args.join('\0')).digest('hex').slice(0, 16)}`
+            const short = (parts: string[]) => createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16)
+            const key = `codex:${short(args)}`
             const wrap = (a: string[]) => [
                 bin, 'sandbox', '--permission-profile', 'bismuth', ...args, '--cd', cwd, '--', ...a,
             ]
-            const result = await check(`${key}:${binaryStamp(bin)}`, wrap, tried, cwd)
+            const result = await check(`${key}:${binaryStamp(bin)}`, wrap, [...tried, ...alsoClosed], cwd, env)
             if (result === 'slow') return refuse(tooSlow(notes + chats))
             if (result === 'failed' && denyPaths.length > CODEX_MANY)
                 return refuse(`Codex's own sandbox doesn't start with this many rules (${denyPaths.length} hidden files and folders). Hide whole folders instead of single files, or use another agent`)
@@ -360,7 +441,7 @@ export async function resolveConfinement(
             const profilePath = checkSandboxWrapperAvailability().available
                 ? await materializeSandboxProfile(cwd, denyPaths, env, backendId)
                 : null
-            return { kind: 'codex', key, args, profilePath }
+            return { kind: 'codex', key, held: short([...hidden].sort()), args, profilePath }
         }
         return {
             kind: 'refused',
@@ -369,7 +450,7 @@ export async function resolveConfinement(
     } catch (e) {
         return {
             kind: 'refused',
-            message: `Bismuth couldn't check this vault's hidden files, so this chat wasn't started (${e instanceof Error ? e.message : String(e)}).`,
+            message: `Bismuth couldn't check this vault's hidden files${runs === 'chat' ? ", so this chat wasn't started" : ''} (${e instanceof Error ? e.message : String(e)}).`,
         }
     }
 }

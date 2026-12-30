@@ -37,7 +37,8 @@ export type RunRecord = {
      *  a redo that had to leave some files, only theirs.
      *  `applying` is true from the moment the plan is pinned until its last file is written, so a
      *  put back that was cut short is told from a finished one and run again to the end.
-     *  `partial`: a redo brought back all but these files, so the run can be put back again.
+     *  `partial`: a redo brought back all but these files, or an agent's put back left files the vault
+     *  hides from it, so the run can be put back again.
      *  `earlier`, beside `applying`: the files (area and path) that an earlier put back had done.
      *  `redoing`: the files that a redo which has not ended set out to bring back.
      *  `left`: what the last put back or redo left as it was, with why. */
@@ -46,6 +47,9 @@ export type RunRecord = {
         files: RunFile[]
         applying?: boolean
         partial?: boolean
+        /** Beside `partial`, when an agent's put back left files the vault hides: the files (area and path) that are
+         *  back. They stay as they are when the rest is put back. */
+        back?: string[]
         earlier?: string[]
         redoing?: string[]
         left?: { path: string; reason: LeftReason }[]
@@ -98,4 +102,7 @@ export type UndoResult = {
     /** Already as they were; nothing to do. */
     already: string[]
     left: { path: string; reason: LeftReason }[]
+    /** How many files an agent's call left as they are because the vault hides them or their text.
+     *  They are in none of the lists above. */
+    withheld?: number
 }

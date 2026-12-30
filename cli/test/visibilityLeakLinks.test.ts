@@ -49,7 +49,9 @@ describe('the inbox of a vault with a link in it', () => {
                 const r = await runCli(['page', 'list', '--vault', vault], { channel: 'daemon', via })
                 expect(r.stdout + r.stderr).not.toContain(SECRET)
                 expect(r.stdout + r.stderr).not.toContain(to)
-                expect(r.stderr).toContain('".daemon/pages" leads to files that are off-limits to AI sessions')
+                // a folder that is hidden whole is refused; one that holds a hidden note is read without it
+                if (to === 'Private') expect(r.stderr).toContain('".daemon/pages" leads to files that are off-limits to AI sessions')
+                else expect(r.code, r.stderr).toBe(0)
             })
 
     test('page list leaves out a page that is a link to a hidden note, and lists the others', async () => {
@@ -140,9 +142,11 @@ describe('the inbox of a vault with a link in it', () => {
         ['.daemon/crons/.triggers/c1', ['daemon', 'cron', 'run', 'c1']],
         ['.daemon/crons/.seed-enabled.json', ['daemon', 'cron', 'toggle', 'dream', '--off']],
         ['.daemon/logs/.errored-chats.jsonl', ['daemon', 'errored', '--reason', 'x', '--session', 's']],
+        ['.daemon/logs/.errored-chats.jsonl', ['daemon', 'errored', 'list']],
         ['.daemon/logs/activity-2026-01-01.jsonl', ['daemon', 'logs']],
     ]
-    for (const [at, args] of planted)
+    for (const [at, args] of planted) {
+        const names = args.includes('x') && args.includes('toggle')
         test(`${args.slice(0, 3).join(' ')} touches nothing where ${at} is a link to a closed file`, async () => {
             for (const to of ['.settings', 'Private/state.json', '.daemon/processes/mail.md']) {
                 const vault = vaultWith('', {
@@ -153,12 +157,14 @@ describe('the inbox of a vault with a link in it', () => {
                 const before = readFileSync(join(vault, to), 'utf8')
                 link(vault, at, to)
                 const r = await runCli([...args, '--vault', vault], { channel: 'chat', via: 'mcp' })
-                expect(r.code, to).not.toBe(0)
+                // a command that names the file is refused; one that reads the folder passes it by
+                if (names) expect(r.code, to).not.toBe(0)
                 expect(r.stdout + r.stderr, to).not.toContain(SECRET)
                 expect(r.stdout + r.stderr, to).not.toContain(to)
                 expect(readFileSync(join(vault, to), 'utf8'), to).toBe(before)
             }
         })
+    }
 
     test('daemon cron run makes nothing in a hidden folder its triggers are a link to', async () => {
         const vault = vaultWith('', { '.daemon/crons/c1.md': '---\nschedule: 0 9 * * *\n---\nx\n' })

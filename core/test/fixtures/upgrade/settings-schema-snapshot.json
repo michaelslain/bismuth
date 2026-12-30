@@ -15,6 +15,13 @@
     "max": null,
     "required": false
   },
+  "agents.lockSettings": {
+    "type": "boolean",
+    "default": false,
+    "min": null,
+    "max": null,
+    "required": false
+  },
   "app": {
     "type": {
       "kind": "object"

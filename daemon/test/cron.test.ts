@@ -10,6 +10,7 @@ import {
     writeFileSync,
     readdirSync,
     readFileSync,
+    symlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -1270,5 +1271,29 @@ test('a file change fires nothing on a device that is not the owner', async () =
         expect(await loadLastFired(vault)).toEqual({})
     } finally {
         Object.assign(cronSeams, real)
+    }
+})
+
+test('a cron that is a link to a hidden note is passed by, said once, and the others run', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bismuth-cron-linked-'))
+    const crons = join(root, '.daemon', 'crons')
+    mkdirSync(crons, { recursive: true })
+    writeFileSync(join(root, 'zebra.md'), '---\nvisibility: hidden\nschedule: 0 * * * *\n---\n\nsecret words\n')
+    writeFileSync(join(root, 'open.md'), '---\nschedule: 0 * * * *\n---\n\nopen words\n')
+    writeFileSync(join(crons, 'good.md'), '---\nschedule: 0 * * * *\n---\n\ndo it\n')
+    symlinkSync(join(root, 'zebra.md'), join(crons, 'bad.md'))
+    // a link to a note anyone may read stays a cron
+    symlinkSync(join(root, 'open.md'), join(crons, 'fine.md'))
+    const said: string[] = []
+    const warn = console.warn
+    console.warn = (...args: unknown[]) => void said.push(args.join(' '))
+    try {
+        const linked = { root, cronsDir: crons, name: 'v' } as unknown as VaultContext
+        for (let i = 0; i < 2; i++)
+            expect((await loadCronJobs(linked)).map(j => j.file).sort()).toEqual(['fine', 'good'])
+        expect(said).toEqual(['[cron:v] .daemon/crons/bad.md is a link to a hidden file and is passed by'])
+    } finally {
+        console.warn = warn
+        rmSync(root, { recursive: true, force: true })
     }
 })

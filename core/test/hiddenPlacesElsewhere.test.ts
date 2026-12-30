@@ -794,7 +794,7 @@ describe('any other link to what another vault hides', () => {
         symlinkSync(join(other, 'Private/s.md'), Buffer.concat([odd, Buffer.from('/l')]))
         rmSync(join(vault, '.git/x'))
         symlinkSync(Buffer.concat([odd, Buffer.from('/l')]), join(vault, '.git/x'))
-        await expect(buildDenyPaths(vault, 'chat')).rejects.toThrow('no text')
+        expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), '.git/x')).toBe(true)
         rmSync(join(vault, '.git/x'))
         // as git names the folder of a branch
         const branch = Buffer.concat([Buffer.from(join(vault, '.git/')), Buffer.from([0xff])])
@@ -803,10 +803,10 @@ describe('any other link to what another vault hides', () => {
         writeFileSync(join(vault, '.git/\uFFFD'), 'x')
         expect(await buildDenyPaths(vault, 'chat')).toEqual([])
         symlinkSync(join(other, 'Private'), Buffer.concat([branch, Buffer.from('/l')]))
-        await expect(buildDenyPaths(vault, 'chat')).rejects.toThrow('no text')
+        expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), join(other, 'Private/s.md'))).toBe(true)
         rmSync(branch, { recursive: true })
         symlinkSync(join(other, 'Private'), branch)
-        await expect(buildDenyPaths(vault, 'chat')).rejects.toThrow('no text')
+        expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), join(other, 'Private/s.md'))).toBe(true)
     })
 
     test('a link there to a folder that holds the vault too closes what is hidden in it, and nothing else', async () => {

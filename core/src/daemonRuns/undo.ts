@@ -46,6 +46,7 @@ import { holdNote } from '../noteWriteLock'
 import { DAEMON_PAGE_RE } from '../daemonPages'
 import { binaryForCompanion } from '../fileKinds'
 import { renameInVault, sidecarPairs, trashName } from '../files'
+import { noteTrashed } from '../trashOrigins'
 import { finishOwed } from '../linkFix/moveLinks'
 import { getFileAccess } from '../fileAccess'
 import { plansFollow, type MovedBack, type MovedFile } from '../planMove'
@@ -221,6 +222,8 @@ type Item = {
     /** The file whose text this one began with, by the record: the tasks in it are that file's tasks. */
     began?: Item
     step: Step
+    /** The caller's `skip` keeps this file as it is: it is counted, and named in no list. */
+    skipped?: boolean
     /** Sidecars of the person's that travelled with a move, both ends. */
     carried?: string[]
     /** Set once the step ran. */
@@ -640,6 +643,43 @@ async function planFiles(vault: string, files: RunFile[], blob: Blobs): Promise<
     return items
 }
 
+/** Keep as they are the files `skip` names, and whatever a put back decides together with one of
+ *  them: the other end of a move, and the ink or companion note that moves with its file. Returns how
+ *  many of them had something to put back. */
+function leaveOut(vault: string, items: Item[], skip: Skip): number {
+    const out = new Set(items.filter(it => skip(it.rel)))
+    if (out.size === 0) return 0
+    const at = new Map(items.map(it => [it.rel, it]))
+    const tiedTo = (it: Item): (Item | undefined)[] => [
+        it.mate,
+        it.was,
+        it.step.kind === 'move' ? it.step.to : it.step.kind === 'receives' ? it.step.from : undefined,
+    ]
+    let size = 0
+    while (size !== out.size) {
+        size = out.size
+        for (const it of items) {
+            const moves = it.step.kind === 'move' || it.step.kind === 'receives'
+            const owner = moves ? at.get(ownerOf(it.rel) ?? '') : undefined
+            if (owner && out.has(owner)) out.add(it)
+            for (const o of tiedTo(it)) {
+                if (!o) continue
+                if (out.has(it)) out.add(o)
+                else if (out.has(o)) out.add(it)
+            }
+        }
+    }
+    let n = 0
+    for (const it of out) {
+        it.skipped = true
+        if (it.step.kind !== 'already') n++
+    }
+    for (const it of out) if (it.step.kind !== 'already') it.step = { kind: 'left', reason: 'edited' }
+    // a synced base that now stays under its new name keeps its old one from coming back beside it
+    keepSyncedBases(vault, items)
+    return n
+}
+
 const isAction = (it: Item): boolean =>
     it.step.kind === 'write' || it.step.kind === 'trash' || it.step.kind === 'move' || it.step.kind === 'receives'
 
@@ -833,6 +873,7 @@ async function moveItem(job: Job, it: Item, to: Item): Promise<'ok' | LeftReason
             moved.push(p)
         }
         await moveEntrySynced(vault, it.disk, to.rel)
+        for (const p of moved) noteTrashed(vault, p.to, p.from)
     } catch (e) {
         for (const p of moved.reverse())
             if (!(await present(vault, p.from)))
@@ -1040,9 +1081,9 @@ async function dropLeftovers(vault: string, r: RunRecord): Promise<void> {
     })
 }
 
-function resultOf(items: Item[], failed: Map<Item, LeftReason>): UndoResult {
-    const res: UndoResult = { changed: [], already: [], left: [] }
-    for (const it of items) {
+function resultOf(items: Item[], failed: Map<Item, LeftReason>, withheld: number): UndoResult {
+    const res: UndoResult = { changed: [], already: [], left: [], ...(withheld > 0 && { withheld }) }
+    for (const it of items.filter(it => !it.skipped)) {
         const f = failed.get(it)
         if (f) res.left.push({ path: it.rel, reason: f })
         else if (it.step.kind === 'left') res.left.push({ path: it.rel, reason: it.step.reason })
@@ -1199,25 +1240,37 @@ async function loadRun(vault: string, id: string): Promise<RunRecord> {
     return r
 }
 
+/** Whether a put back leaves the file at a vault-relative path as it is. */
+export type Skip = (path: string) => boolean
+
+/** Makes each file of `done` need nothing, with the other end of its move. */
+function keepDone(items: Item[], done: Set<string>): void {
+    for (const it of items.filter(x => done.has(keyOf(x.file)))) {
+        const other = it.step.kind === 'move' ? it.step.to : it.step.kind === 'receives' ? it.step.from : it.mate
+        for (const x of [it, other]) if (x) x.step = { kind: 'already' }
+    }
+}
+
 export type UndoOptions = {
     /** The person asked for it (default): other runs that are recording do not count the writes as
      *  their own. False for an agent's call, which is a change of the run the agent is in. */
     asUser?: boolean
-    /** Throws to refuse. Called with the record the files are then written from, under the run's
-     *  lock and before anything is written: the record is a file, so one read earlier can differ. */
-    check?: (r: RunRecord) => void | Promise<void>
+    /** Throws to refuse, or returns which files to leave. Called with the record the files are then
+     *  written from, under the run's lock and before anything is written: the record is a file, so
+     *  one read earlier can differ. */
+    check?: (r: RunRecord) => Skip | void | Promise<Skip | void>
 }
 
 const jobOf = (vault: string, r: RunRecord): Job => ({ vault, run: r.id, since: Date.parse(r.startedAt) || 0 })
 
 /** Put back what a run changed. 404 for an unknown run; 409 when it is already put back, is still
  *  recording, or a put back of it is running. A put back cut short is finished by running it again,
- *  and a run whose redo had to leave some files can be put back again. */
+ *  and a run whose redo or whose `skip` left some files can be put back again. */
 export async function undoRun(vault: string, id: string, opts: UndoOptions = {}): Promise<UndoResult> {
     return withRunLock(vault, id, async () => {
         const daemonDir = join(vault, '.daemon')
         const r = await loadRun(vault, id)
-        await opts.check?.(r)
+        const skip = await opts.check?.(r)
         const partial = r.undone?.partial === true
         const resuming = r.undone?.applying === true || partial
         if (r.undone && !resuming) throw conflict('this run is already put back')
@@ -1226,6 +1279,11 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
 
         const blob = blobReader((f, sha) => readFileBlob(vault, f.area, f.path, sha))
         const items = await planFiles(vault, r.files, blob)
+        // One that is back stays as it is, whatever the person did with it since: only the files that were left are
+        // done now
+        const back = new Set(r.undone?.back)
+        keepDone(items, back)
+        const withheld = skip ? leaveOut(vault, items, skip) : 0
         const entries = new Map<Item, RunFile>()
         const unkept = new Set<Item>()
         await mapWithConcurrency(items.filter(isAction), poolSize(), async it => {
@@ -1261,7 +1319,7 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
         }
         /** The record once nothing is left to write: it names only what was done. */
         const settle = async (failed: Map<Item, LeftReason>): Promise<UndoResult> => {
-            const res = resultOf(items, failed)
+            const res = resultOf(items, failed, withheld)
             // put back again after a partial redo, and every file that redo brought back had to stay:
             // the run is as partly put back as it was
             const still =
@@ -1269,7 +1327,9 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
                 !items.some(it => it.done) &&
                 items.some(it => (failed.has(it) || it.step.kind === 'left') && !old.has(keyOf(it.file)))
             await save(planned(it => (it.done ? entries.get(it) : undefined)), {
-                ...(still && { partial: true }),
+                // what `skip` left is still to be put back
+                ...((still || withheld > 0) && { partial: true }),
+                ...(withheld > 0 && { back: Array.from(new Set([...back, ...items.filter(it => it.done || (it.step.kind === 'already' && old.has(keyOf(it.file)))).map(it => keyOf(it.file))])) }),
                 ...(res.left.length > 0 && { left: res.left }),
             })
             return res
@@ -1283,10 +1343,10 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
             return sha ? readBlob(vault, it.file.area, sha) : blob(it.file, it.file.edits.at(-1)?.after ?? null)
         }
         if (entries.size === 0 && resuming) await followPlans(vault, items, first)
-        if (entries.size === 0) return resuming ? settle(new Map()) : resultOf(items, new Map())
+        if (entries.size === 0) return resuming ? settle(new Map()) : resultOf(items, new Map(), withheld)
         // 1. the plan: pinned and recorded before the first file is written
         for (const it of entries.keys()) earlier.delete(keyOf(it.file))
-        await save(planned(it => entries.get(it)), { applying: true, ...(earlier.size > 0 && { earlier: [...earlier] }) })
+        await save(planned(it => entries.get(it)), { applying: true, ...(withheld > 0 && { partial: true }), ...(back.size > 0 && { back: [...back] }), ...(earlier.size > 0 && { earlier: [...earlier] }) })
         // 2. the files, 3. the record
         const failed = await applyAll(jobOf(vault, r), items, opts.asUser !== false)
         await followPlans(vault, items, first)
@@ -1300,27 +1360,32 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
 export async function redoRun(vault: string, id: string, opts: UndoOptions = {}): Promise<UndoResult> {
     return withRunLock(vault, id, async () => {
         const r = await loadRun(vault, id)
-        await opts.check?.(r)
+        const skip = await opts.check?.(r)
         if (!r.undone) throw conflict('nothing to redo: this run is not put back')
         await dropLeftovers(vault, r)
         const blob = blobReader((f, sha) => readBlob(vault, f.area, sha))
         const items = await planFiles(vault, r.undone.files, blob)
+        const withheld = skip ? leaveOut(vault, items, skip) : 0
         const daemonDir = join(vault, '.daemon')
         // what a try cut short had done, and what this one does: a file that was as it should be before them is not in it
         const before = new Set(r.undone.redoing)
         const redoing = new Set([...before, ...items.filter(isAction).map(it => keyOf(it.file))])
         if (redoing.size > before.size) {
             r.undone.redoing = [...redoing]
+            // what this brings back is no longer done, also when it is cut short
+            if (r.undone.back) r.undone.back = r.undone.back.filter(key => !redoing.has(key))
             await writeRun(daemonDir, r, real => mayPutBack(vault, real))
         }
         const failed = await applyAll(jobOf(vault, r), items, opts.asUser !== false)
         await followPlans(vault, items, async it => (before.has(keyOf(it.file)) ? blob(it.file, it.file.edits.at(-1)?.after ?? null) : null))
         const left = items.filter(it => failed.has(it) || it.step.kind === 'left').map(it => it.file)
-        const res = resultOf(items, failed)
+        const res = resultOf(items, failed, withheld)
         // some files are as the run left them again: the run can be put back once more
         const partial = r.undone.partial === true || left.length < items.length
+        const stay = new Set(left.map(keyOf))
+        const back = (r.undone.back ?? []).filter(key => stay.has(key))
         if (left.length === 0) delete r.undone
-        else r.undone = { at: r.undone.at, files: left, ...(partial && { partial }), left: res.left }
+        else r.undone = { at: r.undone.at, files: left, ...(partial && { partial }), ...(back.length > 0 && { back }), ...(res.left.length > 0 && { left: res.left }) }
         await writeRun(daemonDir, r, real => mayPutBack(vault, real))
         return res
     })

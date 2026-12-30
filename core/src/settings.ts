@@ -34,7 +34,9 @@ import { isSameFolder } from './diskNames'
 import { hasThemeProperty, movedThemePaths } from './fileThemes'
 import { readNote, writeNote } from './files'
 import { holdNote } from './noteWriteLock'
+import { worksForAgent } from './outsideWrite'
 import { isOwnCrons } from './ownCrons'
+import { settingsChangeRefusal, type Looked } from './settingsGuard'
 import { isDreamSwitchKept, migrateDreamSwitch } from './seededCronSwitch'
 import { loadRegistry, BUILTIN_PROPERTIES } from './schema/registry'
 import { loadSchemaSet, type PropertySchemaSet } from './schema/namedSchemas'
@@ -947,10 +949,29 @@ function settledText(doc: Document): string | null {
 /** The code of the error a writer throws when `.settings` is not something a key can be written into. */
 export const SETTINGS_BROKEN = 'SETTINGS_BROKEN'
 
-/** For work that goes on without its settings write: only a broken `.settings` is let through. */
+/** The code of the error a writer throws for a change that is not an agent's to make (settingsGuard.ts). */
+export const SETTINGS_REFUSED = 'SETTINGS_REFUSED'
+
+/** For work that goes on without its settings write: only a broken `.settings`, or a write that an agent may not make, is
+ *  let through. */
 export function ignoreBrokenSettings(e: unknown): void {
-    if (!(e instanceof AppError && e.code === SETTINGS_BROKEN)) throw e
+    if (!(e instanceof AppError && (e.code === SETTINGS_BROKEN || e.code === SETTINGS_REFUSED))) throw e
     console.error(`[settings] ${e.message}`)
+}
+
+/** Whom a writer writes for. `asAgent` says it where the process does not: the app writes what an agent's `bismuth` asks
+ *  of it, or what the person sets. */
+export type SettingsWriter = { asAgent?: boolean } & Looked
+
+/** A process that works for an agent: stamped with an agent channel (`cliIsAgentHand`, named here so that the daemon does
+ *  not take in the CLI gate), or one whose writes are checked. */
+const isAgentProcess = (): boolean =>
+    !!process.env.BISMUTH_AGENT_CHANNEL?.trim() || !!process.env.BISMUTH_MCP_CHANNEL || worksForAgent()
+
+/** Throws for a change of `.settings` from `before` to `after` that an agent may not make. */
+function checkChange(vault: string, before: string, after: string, { asAgent = isAgentProcess(), ...looked }: SettingsWriter): void {
+    const reason = asAgent ? settingsChangeRefusal(vault, before, after, looked) : undefined
+    if (reason !== undefined) throw new AppError(SETTINGS_REFUSED, reason, 403)
 }
 
 /** The text never quotes the file, which may name hidden folders. */
@@ -1026,12 +1047,16 @@ function setKeys(
 const pointedAt = (): AppError =>
     new AppError('EINVAL', `${SETTINGS_FILE} cannot be changed here: another key points at this one`, 400)
 
-/** Write a changed document; one that cannot be written throws, and the file stays as it was. */
-async function writeSettled(vault: string, doc: Document): Promise<void> {
+/** Write a changed document over `before`; one that cannot be written throws, and the file stays as it was. */
+async function writeSettled(vault: string, doc: Document, before: string, writer: SettingsWriter = {}): Promise<void> {
     const text = settledText(doc)
     if (text === null) throw pointedAt()
     // text nothing can read would leave what the vault hides untold
     if (parseDocument(text).errors.length) throw new AppError('EINVAL', `nothing was saved: ${SETTINGS_FILE} could not be read back with this change`, 409)
+    checkChange(vault, before, text, writer)
+    // the check can look through the whole vault: a save of the person's editor meanwhile stays
+    const now = await readNote(vault, SETTINGS_FILE).catch(() => before)
+    if (now !== before) throw new AppError('EBUSY', `nothing was saved: ${SETTINGS_FILE} was changed by another program at the same time. Try again`, 409)
     await writeNote(vault, SETTINGS_FILE, text)
 }
 
@@ -1092,19 +1117,21 @@ export async function setSettingInFile(
     vault: string,
     path: string[],
     value: unknown,
+    writer: SettingsWriter = {},
 ): Promise<void> {
     if (!path.length) return
     await holdSettings(vault, async () => {
         await initializeSettings(vault)
         await reconcilePass(vault, true) // ensure its keys are current
-        const doc = editableSettings(await readNote(vault, SETTINGS_FILE), path.slice(0, -1))
+        const before = await readNote(vault, SETTINGS_FILE)
+        const doc = editableSettings(before, path.slice(0, -1))
         // a scalar `mods:` cannot take a child key: replace it with an empty map
         if (path[0] === 'mods' && path.length > 1) {
             expandAlias(doc, 'mods')
             if (isScalar(doc.get('mods', true))) doc.set('mods', doc.createNode({}))
         }
         setKey(doc, path, value)
-        await writeSettled(vault, doc)
+        await writeSettled(vault, doc, before, writer)
     })
 }
 
@@ -1123,9 +1150,10 @@ export async function setSettingsInFile(
         try {
             await initializeSettings(vault)
             await reconcilePass(vault, true)
-            const doc = editableSettings(await readNote(vault, SETTINGS_FILE), [])
+            const before = await readNote(vault, SETTINGS_FILE)
+            const doc = editableSettings(before, [])
             setKeys(doc, settings, icons)
-            await writeSettled(vault, doc)
+            await writeSettled(vault, doc, before)
         } finally {
             done()
         }
@@ -1139,18 +1167,23 @@ export const withSettingsHeld = <T>(vault: string, work: () => T): Promise<T> =>
  * Remove the key at `path` from settings.yaml, and any parent map it empties (an emptied map is its
  * default, so the sparse file drops it). Comments stay: the one above the key moves on, and an emptied
  * section that has one keeps its header. A missing key or file is a no-op; a broken file throws {@link SETTINGS_BROKEN}.
+ * True when a key was removed.
  */
 export async function unsetSettingInFile(
     vault: string,
     path: string[],
-): Promise<void> {
-    if (!path.length) return
-    await holdSettings(vault, async () => {
-        if (!(await Bun.file(join(vault, SETTINGS_FILE)).exists()) || lostSettingsLink(vault)) return
-        const doc = editableSettings(await readNote(vault, SETTINGS_FILE), [])
-        if (!deleteKey(doc, path)) return
+    writer: SettingsWriter = {},
+): Promise<boolean> {
+    if (!path.length) return false
+    return holdSettings(vault, async () => {
+        migrateSettingsLocation(vault) // the file the settings are read from, as for a set
+        if (!(await Bun.file(join(vault, SETTINGS_FILE)).exists()) || lostSettingsLink(vault)) return false
+        const before = await readNote(vault, SETTINGS_FILE)
+        const doc = editableSettings(before, [])
+        if (!deleteKey(doc, path)) return false
         dropEmptiedSections(doc, path.slice(0, -1))
-        await writeSettled(vault, doc)
+        await writeSettled(vault, doc, before, writer)
+        return true
     })
 }
 
@@ -1193,8 +1226,9 @@ async function mutateSettingsStringMap(
     mapKey: string,
     entryKey: string,
     nextValue: string | undefined,
+    writer: SettingsWriter = {},
 ): Promise<void> {
-    return mutateSettingsStringMapMany(vault, mapKey, [[entryKey, nextValue]])
+    return mutateSettingsStringMapMany(vault, mapKey, [[entryKey, nextValue]], undefined, writer)
 }
 
 /** {@link mutateSettingsStringMap} for several entries in one read-modify-write. */
@@ -1206,10 +1240,12 @@ async function mutateSettingsStringMapMany(
         | ((keys: string[]) => readonly (readonly [string, string | undefined])[]),
     /** Entries that take another key, value and comment kept, given the map as it stands; before `changes`. */
     renames: (entries: Readonly<Record<string, unknown>>) => readonly (readonly [string, string])[] = () => [],
+    writer: SettingsWriter = {},
 ): Promise<void> {
     return holdSettings(vault, async () => {
         await initializeSettings(vault) // no-op if present; guarantees a file to edit
-        const doc = editableSettings(await readNote(vault, SETTINGS_FILE), [mapKey])
+        const raw = await readNote(vault, SETTINGS_FILE)
+        const doc = editableSettings(raw, [mapKey])
         const others = (d: Document) => ({ ...(d.toJS() as Record<string, unknown> | null), [mapKey]: undefined })
         const before = others(doc)
         doc.contents ??= new YAMLMap()
@@ -1243,7 +1279,7 @@ async function mutateSettingsStringMapMany(
         // a key elsewhere that points at a changed entry would change with it
         const text = settledText(doc)
         if (text === null || !Bun.deepEquals(others(parseDocument(text) as Document), before)) throw pointedAt()
-        await writeSettled(vault, doc)
+        await writeSettled(vault, doc, raw, writer)
     })
 }
 
@@ -1257,20 +1293,22 @@ export async function setFolderIcon(
     vault: string,
     path: string,
     icon: string | null | undefined,
+    writer: SettingsWriter = {},
 ): Promise<void> {
     await mutateSettingsStringMap(
         vault,
         'folderIcons',
         path,
         icon && icon.length > 0 ? icon : undefined,
+        writer,
     )
 }
 
 /** Give a file that holds no properties a theme of its own, or none (null), in settings.yaml's
  *  `fileThemes` map. The theme of any other file is its `theme` property (noteEdits.ts). */
-export async function setFileTheme(vault: string, path: string, theme: string | null): Promise<void> {
+export async function setFileTheme(vault: string, path: string, theme: string | null, writer: SettingsWriter = {}): Promise<void> {
     if (hasThemeProperty(path)) throw new AppError('EINVAL', `the theme of ${path} is its \`theme\` property`, 400)
-    await mutateSettingsStringMap(vault, 'fileThemes', path, theme || undefined)
+    await mutateSettingsStringMap(vault, 'fileThemes', path, theme || undefined, writer)
 }
 
 /** Have the `fileThemes` entries of the file or folder `from` follow it to `to`. False, with nothing
@@ -1278,8 +1316,13 @@ export async function setFileTheme(vault: string, path: string, theme: string | 
 export async function carryFileThemes(vault: string, from: string, to: string): Promise<boolean> {
     const themes = readFileThemesFrom((await readSettings(vault))?.data ?? {})
     if (!movedThemePaths(themes, from, to).length) return false
-    await mutateSettingsStringMapMany(vault, 'fileThemes', [], entries =>
-        movedThemePaths(readFileThemesFrom({ fileThemes: entries }), from, to),
+    // the move's bookkeeping, not a change of a setting: it goes on where the person locked them
+    await mutateSettingsStringMapMany(
+        vault,
+        'fileThemes',
+        [],
+        entries => movedThemePaths(readFileThemesFrom({ fileThemes: entries }), from, to),
+        { asAgent: false },
     )
     return true
 }
@@ -1294,15 +1337,22 @@ export async function setFolderVisibility(
     vault: string,
     path: string,
     visibility: 'chat-only' | 'hidden' | null | undefined,
+    writer: SettingsWriter = {},
 ): Promise<void> {
     // Normalize the key so a trailing-slash path (shell/CLI tab-completion) actually enforces.
     const key = normalizeFolderKey(path)
     // Under the disk's name fold, rules naming the same folder in another spelling (case, Unicode
     // form, a trailing slash) go in the same write, so the folder is left with one rule, or none.
-    await mutateSettingsStringMapMany(vault, 'folderVisibility', keys => [
-        ...keys.filter(k => k !== key && isSameFolder(vault, normalizeFolderKey(k), key)).map(k => [k, undefined] as const),
-        [key, visibility === 'chat-only' || visibility === 'hidden' ? visibility : undefined],
-    ])
+    await mutateSettingsStringMapMany(
+        vault,
+        'folderVisibility',
+        keys => [
+            ...keys.filter(k => k !== key && isSameFolder(vault, normalizeFolderKey(k), key)).map(k => [k, undefined] as const),
+            [key, visibility === 'chat-only' || visibility === 'hidden' ? visibility : undefined],
+        ],
+        undefined,
+        writer,
+    )
 }
 
 /**
@@ -1315,8 +1365,9 @@ export async function setChatVisibilityEntries(
         string,
         'all' | 'chat-only' | 'hidden' | undefined,
     ])[],
+    writer: SettingsWriter = {},
 ): Promise<void> {
-    await mutateSettingsStringMapMany(vault, 'chatVisibility', changes)
+    await mutateSettingsStringMapMany(vault, 'chatVisibility', changes, undefined, writer)
 }
 
 // The typed, file-merged-over-defaults config the backend reads at runtime (layout

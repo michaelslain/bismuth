@@ -1,7 +1,8 @@
 // app/src/mods/ModRow.tsx: one mod on the mods page, a row of ModsPage's list grid (it subgrids the
 // page's columns): a [ ] / [x] box, the name, a few words on what it does, and a hover `open` for
 // its mod.json. The whole row is the switch. A broken mod's box reads [!]; hovering or focusing the
-// row swaps its words for why it is not running, and its tooltip holds the full account.
+// row swaps its words for why it is not running, and its tooltip holds the full account. A mod that core tells as off
+// with a reason keeps its [ ] box and shows the reason the same way.
 import { Show, type Component } from 'solid-js'
 import type { ModListEntry } from '../../../core/src/mods/types'
 import Text from '../ui/Text'
@@ -45,7 +46,8 @@ const ModRow: Component<ModRowProps> = props => {
                 act()
             }}
         >
-            <BracketToggle checked={on()} state={trouble() ? 'blocked' : undefined} />
+            {/* one that core holds off reads as switched off: switching it on is what starts it */}
+            <BracketToggle checked={on()} state={trouble() && !props.mod.reason ? 'blocked' : undefined} />
             <Text as="span" size="ui" tone={on() ? 'default' : 'muted'} class={`${styles.cell} ${styles.name}`}>
                 {props.mod.name}
             </Text>

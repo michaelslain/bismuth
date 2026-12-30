@@ -37,6 +37,7 @@ Write a mod in this order. Run the commands from the shell inside the vault, or 
 1. Ask the person what to call the mod, then create `.mods/<id>/mod.json` and the entry file. The folder name is the mod id. The mods page shows each mod on one line, its name beside its description, so keep both short: a `name` of one to three words (`Word count`, `Capture`) and a `description` of a few lowercase words with no full stop (`words written today`).
 2. Check it: `bismuth mod check <id>`. Exit `0` prints `{"id":…,"valid":true,"problems":[]}`. Exit `1` prints every problem as `{ path, message }`, where `path` is a dotted path into `mod.json` such as `adds.commands[0].id`. Fix them all and check again. The check does not parse the JavaScript: a syntax error or a top-level `await` in the entry file passes it and switches the mod off when it loads.
 3. Switch it on: `bismuth mod enable <id>`. A mod with problems is refused with exit `1`. The command writes `mods.<id>: true` in `.settings`, and exits non-zero when it cannot edit that file.
+   An agent is refused a mod that asks for `notes:read` in a vault that [hides a note from it](../vault/visibility.md#what-a-hidden-note-still-switches-off); switch that one on yourself. Which of these mods [run](#what-mods-run-in-a-vault-that-hides-notes) goes by what you switched on.
 4. Watch the running app. It raises the toast `<name> is on // may read notes, write notes` listing the permissions, or `<name> is on // touches nothing outside itself`. No toast means the app is not running or the mod did not switch on: run `bismuth mod list` and read its `state`.
 5. Edit the entry file or `mod.json` and save. The app reloads a running mod when a file in its folder changes, with no toast and no restart.
 6. Turn it off with `bismuth mod disable <id>`.
@@ -174,6 +175,14 @@ A mod is switched off, with its commands, controls, pages and widgets removed, w
 
 An open page of a switched-off mod shows `<mod name> is off // switch it on in the mods page`.
 
+## What mods run in a vault that hides notes
+
+A mod that asks for `notes:read` reads every note, hidden ones too. In a vault that [hides anything from AI sessions](../vault/visibility.md), it runs only when you have agreed to every permission it asks for, by switching it on yourself: on the mods page, by saving `.settings` in the app with `mods.<id>: true` added, or with `bismuth mod enable <id>` in your own terminal.
+
+Otherwise the app holds it off, whatever `.settings` says, and so does `bismuth mod list`: `state: "off"`, `enabled: false` and a `reason`, which the mods page shows on the mod's row: `asks to read notes, which this vault hides some of: switch it on yourself`. Switch it on there to run it. This covers a mod switched on before its `mod.json` asked for `notes:read`, such as one an agent added the permission to.
+
+The mods that are on the first time Bismuth looks at a vault count as agreed to. Mods that do not read notes, and every mod in a vault that hides nothing, run as `.settings` says. What you agreed to is kept in [`~/.bismuth/mods-agreed/`](../overview/storage.md), which agents can neither read nor write.
+
 ## Copy a mod to another vault
 
 Copy the folder `.mods/<id>/` into the other vault's `.mods/`, then run `bismuth mod check <id>` and `bismuth mod enable <id>` there. The switch lives in each vault's `.settings`, and the fault record (`.mods/.faults.json`) stays with the vault, so a copied mod starts off with no fault.
@@ -188,7 +197,7 @@ Copy the folder `.mods/<id>/` into the other vault's `.mods/`, then run `bismuth
 - React to edits made outside the app's note editor.
 - Be installed from a store or a URL: copying the folder is the install.
 - Defend against a hostile author: the sandbox contains crashes and hangs and enforces the declared permissions for a mod written in good faith, and is not a security boundary.
-- Read only what an agent may read: a mod reads every note, like the person running the app.
+- Read only what an agent may read: a mod with `notes:read` reads every note, like the person running the app.
 
 ## Reference
 
@@ -273,8 +282,8 @@ A declared permission still has limits, and the app enforces a time limit on eve
 
 ## How it works
 
-`core/src/mods/modStore.ts` reads `.mods/<id>/`, validates `mod.json` with `core/src/mods/manifest.ts`, keeps the switch in `.settings` under `mods:` and the last fault in `.mods/.faults.json`, and serves both on the owner-only `/mods` routes. The `mod` commands of the CLI call the store directly, so they run with no app.
+`core/src/mods/modStore.ts` reads `.mods/<id>/`, validates `mod.json` with `core/src/mods/manifest.ts`, keeps the switch in `.settings` under `mods:` and the last fault in `.mods/.faults.json`, and serves both on the owner-only `/mods` routes. `core/src/mods/modConsent.ts` records what you agreed to, and `core/src/mods/modGate.ts` tells a mod that asks for more as off. The `mod` commands of the CLI call the store directly, so they run with no app.
 
 The app runs each `on` mod's entry file in its own Web Worker (`app/src/mods/modRuntime.ts`, `workerBootstrap.ts`). The worker has no DOM and no network; `bismuth` is its only way out, and `app/src/mods/hostApi.ts` checks every call against the manifest's permissions. A watchdog in the runtime terminates a worker that throws or stops answering and reports the fault to core, which switches the mod off. A page or widget renders in a `sandbox="allow-scripts"` frame with no `allow-same-origin`, whose only script is the app's own `frameBoot.ts`. That script stamps every message with a key unique to the frame (`frameDoc.ts`); `ModFrame.tsx` drops a message without it and reloads the frame if it ever leaves its own document. `core/src/mods/modFetch.ts` makes a mod's requests: it resolves each host and refuses this machine's addresses, and sets `x-bismuth-mod-fetch` on every request, which `core/src/server.ts` answers with 403.
 
-Source: `core/src/mods/types.ts`, `core/src/mods/manifest.ts`, `core/src/mods/modStore.ts`, `core/src/routes/mods.ts`, `cli/src/commands/mod.ts`, `app/src/mods/modRuntime.ts`, `app/src/mods/workerBootstrap.ts`, `app/src/mods/hostApi.ts`, `app/src/mods/frameBoot.ts`, `app/src/mods/frameDoc.ts`, `app/src/mods/ModFrame.tsx`, `core/src/mods/modFetch.ts`
+Source: `core/src/mods/types.ts`, `core/src/mods/manifest.ts`, `core/src/mods/modStore.ts`, `core/src/mods/modConsent.ts`, `core/src/mods/modGate.ts`, `core/src/routes/mods.ts`, `cli/src/commands/mod.ts`, `app/src/mods/modRuntime.ts`, `app/src/mods/workerBootstrap.ts`, `app/src/mods/hostApi.ts`, `app/src/mods/frameBoot.ts`, `app/src/mods/frameDoc.ts`, `app/src/mods/ModFrame.tsx`, `core/src/mods/modFetch.ts`

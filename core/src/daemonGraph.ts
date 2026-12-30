@@ -117,6 +117,8 @@ function listMarkdownNames(dir: string): string[] {
 export function daemonSnapshot(
     home: string = daemonMachineDir(),
     name: string = 'daemon',
+    /** Vault-relative files the caller passes by (closedOwnFiles.ts `linkedAway`). */
+    away: readonly string[] = [],
 ): DaemonSnapshot {
     const daemon = {
         label: name,
@@ -126,10 +128,13 @@ export function daemonSnapshot(
     const identity = { name, blurb: identityBlurb(home) }
     try {
         const cronsDir = join(home, 'crons')
-        const lastFired = readJsonObj(join(cronsDir, '.last-fired.json'))
-        const runningMap = readJsonObj(join(cronsDir, '.running.json'))
+        const isAway = (file: string) => away.includes(`.daemon/crons/${file}`)
+        const readState = (file: string) => (isAway(file) ? {} : readJsonObj(join(cronsDir, file)))
+        const lastFired = readState('.last-fired.json')
+        const runningMap = readState('.running.json')
 
-        const crons: DaemonCron[] = listMarkdownNames(cronsDir).map(name => {
+        const names = listMarkdownNames(cronsDir).filter(n => !isAway(`${n}.md`))
+        const crons: DaemonCron[] = names.map(name => {
             const data = readFrontmatter(join(cronsDir, `${name}.md`))
             const fm = (typeof data.name === 'string' && data.name) || name
             const lf = lastFired[fm]
@@ -267,6 +272,7 @@ export function buildDaemonGraph(snap: DaemonSnapshot): GraphData {
 export function daemonGraph(
     home: string = daemonMachineDir(),
     name: string = 'daemon',
+    away: readonly string[] = [],
 ): GraphData {
-    return buildDaemonGraph(daemonSnapshot(home, name))
+    return buildDaemonGraph(daemonSnapshot(home, name, away))
 }

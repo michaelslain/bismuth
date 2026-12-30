@@ -443,6 +443,66 @@ const TEXT_EXT = new Set(
     '.md .jsonl .json .txt .csv .tsv .sheet .yaml .yml .toml .html .css .js .ts .tsx .py .sh .tex .bib .sql'.split(' '),
 )
 
+/** What a hidden set is looked for by, among the vault's `visible` files. Plain texts are judged by the same
+ *  (hiddenInTexts.ts). */
+export function hiddenLook(set: HiddenSet, visible: { name: string }[]) {
+    return { ...quotesIn(set.entries.filter(isNoteEntry)), ...namesIn(set, visible.map(f => f.name)) }
+}
+
+export type HiddenLook = ReturnType<typeof hiddenLook>
+
+/** Whether `s` names something hidden. The keys of the quotes it holds go to `quote`: whether those are
+ *  hidden words is for {@link explainBy} to say. `request` and `recall`: see the records of those names.
+ *  `own`: a field the program filled in itself. */
+export function namesHidden(
+    look: HiddenLook,
+    s: string,
+    quote: (key: number) => void,
+    { request = false, recall = false, own = false } = {},
+): boolean {
+    const { runs, lines, paths, names, stems, stemAt, inFolder } = look
+    let named = false
+    const name = () => void (named = true)
+    const plain = request ? s : unescapeUrl(recall ? s.replace(VAULT_MAP, '') : s)
+    const stemmed = new Set<number>()
+    const byName: [Runs, (k: number) => void][] = request
+        ? []
+        : [[paths, name], [stems, k => void stemmed.add(k)], ...(recall ? [] : [[names, name] as [Runs, () => void]])]
+    const byQuote: [Runs, (k: number) => void][] =
+        request || own ? [[runs, quote]] : [[runs, quote], [lines, quote]]
+    if (plain === s) Runs.find(s, [...byQuote, ...byName])
+    else {
+        Runs.find(s, byQuote)
+        Runs.find(plain, byName)
+    }
+    if (request) return named
+    const written = foldText(plain)
+    if (inFolder(written) || [...stemmed].some(k => stemAt(k, written))) named = true
+    return named
+}
+
+/** Calls `held` with the key of every quote that the visible file `rel` holds too: those words are not hidden
+ *  from anyone. A file that cannot be read explains nothing. */
+export function explainBy(look: HiddenLook, vault: string, rel: string, held: (key: number) => void): void {
+    if (!TEXT_EXT.has(extname(rel).toLowerCase())) return
+    try {
+        Runs.find(readPlainSync(join(vault, rel)), [[look.runs, held], [look.lines, held]])
+    } catch {
+        // Unreadable: its words stay unexplained, and the text stays withheld.
+    }
+}
+
+/** Throws {@link HiddenUnreadableError} where this process cannot read all that `set` hides. */
+export function checkHiddenReadable(set: HiddenSet, env: Record<string, string | undefined> = process.env): void {
+    // Claude Code marks a shell it sandboxed. On Linux a denied file is empty there, not refused, so even
+    // the list of hidden notes comes out short.
+    if (env.SANDBOX_RUNTIME && (set.entries.some(isNoteEntry) || process.platform === 'linux'))
+        throw new HiddenUnreadableError()
+    const there = (folder: string) => statSync(join(set.vault, folder), { throwIfNoEntry: false })?.isDirectory()
+    if (unseenForms(set.entries).length && !set.folders.every(there))
+        throw new HiddenUnreadableError('missing')
+}
+
 /** How long the check runs before it lets the rest of the process go on: the app's server runs it too, and a
  *  vault's logs are hundreds of MB. */
 const SLICE_MS = 10
@@ -468,20 +528,12 @@ export async function chatsHoldingHidden(
 ): Promise<Set<string>> {
     const { vault, entries } = set
     const held = new Set<string>()
-    const notes = entries.filter(isNoteEntry)
-    // Claude Code marks a shell it sandboxed. On Linux a denied file is empty there, not refused, so even
-    // the list of hidden notes comes out short.
-    if ((opts.env ?? process.env).SANDBOX_RUNTIME && (notes.length || process.platform === 'linux'))
-        throw new HiddenUnreadableError()
-    const there = (folder: string) => statSync(join(vault, folder), { throwIfNoEntry: false })?.isDirectory()
-    if (unseenForms(entries).length && !set.folders.every(there))
-        throw new HiddenUnreadableError('missing')
+    checkHiddenReadable(set, opts.env ?? process.env)
 
-    const { runs, lines } = quotesIn(notes)
     const visible = (await walkDir(vault, d => d.isFile(), rel => baseOf(rel) !== '.git')).filter(
         f => !isDeniedPath(entries, f.rel),
     )
-    const { paths, names, stems, stemAt, inFolder } = namesIn(set, visible.map(f => f.name))
+    const look = hiddenLook(set, visible)
     const home = opts.home === undefined ? undefined : realpathLoose(opts.home)
 
     const pace = pacer()
@@ -490,7 +542,6 @@ export async function chatsHoldingHidden(
         const keys = new Set<number>()
         const quote = (k: number) => void keys.add(k)
         let named = false
-        const name = () => void (named = true)
         let cwd: unknown
         try {
             for (const o of recordsOf(log)) {
@@ -502,21 +553,7 @@ export async function chatsHoldingHidden(
                 const request = isRequestRecord(o)
                 const recall = isRecallRecord(o)
                 eachString(o, (s, own) => {
-                    const plain = request ? s : unescapeUrl(recall ? s.replace(VAULT_MAP, '') : s)
-                    const stemmed = new Set<number>()
-                    const byName: [Runs, (k: number) => void][] = request
-                        ? []
-                        : [[paths, name], [stems, k => void stemmed.add(k)], ...(recall ? [] : [[names, name] as [Runs, () => void]])]
-                    const byQuote: [Runs, (k: number) => void][] =
-                        request || own ? [[runs, quote]] : [[runs, quote], [lines, quote]]
-                    if (plain === s) Runs.find(s, [...byQuote, ...byName])
-                    else {
-                        Runs.find(s, byQuote)
-                        Runs.find(plain, byName)
-                    }
-                    if (request) return
-                    const written = foldText(plain)
-                    if (inFolder(written) || [...stemmed].some(k => stemAt(k, written))) named = true
+                    if (namesHidden(look, s, quote, { request, recall, own })) named = true
                 })
                 if (named) break
             }
@@ -533,12 +570,7 @@ export async function chatsHoldingHidden(
     for (const f of visible) {
         if (!open.size) break
         if (pace.due()) await pace.rest()
-        if (!TEXT_EXT.has(extname(f.name).toLowerCase())) continue
-        try {
-            Runs.find(readPlainSync(join(vault, f.rel)), [[runs, explain], [lines, explain]])
-        } catch {
-            // Unreadable: its words stay unexplained, and the chat stays withheld.
-        }
+        explainBy(look, vault, f.rel, explain)
     }
     for (const [id, keys] of quoted) if ([...keys].some(k => open.has(k))) held.add(id)
     return held

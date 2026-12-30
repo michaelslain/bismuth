@@ -1,4 +1,6 @@
 import { test, expect, describe, afterEach, mock } from 'bun:test'
+import { copiesFolder } from '../src/hiddenFreeCopy'
+import { answerOutside } from '../src/chatProviders/outsideAsk'
 import { realpathSync } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -637,7 +639,7 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
         const fs = o?.filesystem as
             | { denyRead?: string[]; allowWrite?: string[] }
             | undefined
-        expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : [])])
+        expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : []), copiesFolder('chat')])
         expect(fs?.denyRead).toEqual(claudeSandboxDenyRead(entries, '/vault'))
         expect(holds(fs?.denyRead ?? [], '/vault/secret [1].md')).toBe(true)
     })
@@ -698,19 +700,28 @@ describe("spawnChatQuery wiring (does the real call site actually use buildChatS
             const sandbox = captured?.sandbox as
                 { allowUnsandboxedCommands?: boolean } | undefined
             expect(sandbox?.allowUnsandboxedCommands).toBe(false)
-            expect(captured?.disallowedTools).toEqual(['Grep', 'Glob', 'EnterWorktree'])
+            // no tool goes for one hidden note
+            expect(captured?.disallowedTools).toBeUndefined()
             const before = (captured?.hooks as { PreToolUse: { hooks: ((i: object) => Promise<object>)[] }[] }).PreToolUse[0]!.hooks[0]!
             const agent = (tool_input: object) => before({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input })
-            expect(await agent({ prompt: 'x', isolation: 'worktree' })).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+            expect(await agent({ prompt: 'x', isolation: 'worktree' })).toEqual({})
             expect(await agent({ prompt: 'x' })).toEqual({})
             // its file tools are held where its shell is, and one that asks before a write asks about each of these
             const write = (file_path: string, permission_mode: string) =>
                 before({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path }, cwd: vault, permission_mode })
-            for (const p of ['/opt/no-such/a', '.settings', '.daemon/processes/p.md'])
+            for (const p of ['.daemon/processes/p.md'])
                 for (const [mode, permissionDecision] of [['bypassPermissions', 'deny'], ['acceptEdits', 'deny'], ['default', 'ask']] as const)
                     expect(await write(p, mode), `${p} ${mode}`).toMatchObject({ hookSpecificOutput: { permissionDecision } })
             expect(await write('new.md', 'bypassPermissions')).toEqual({})
             const session = sessions.get(chatId)!
+            // a write outside goes to the person on a card of its own, in every mode
+            const outside = write('/opt/no-such/a', 'bypassPermissions')
+            const cardNow = () => [...(session.prompts?.keys() ?? [])].find(id => String(id).startsWith('outside-'))
+            for (let i = 0; i < 400 && !cardNow(); i++) await Bun.sleep(5)
+            const card = cardNow()
+            expect(card).toBeDefined()
+            answerOutside(chatId, session, String(card), 'deny')
+            expect(await outside).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
             session.alwaysAllow.add('Write')
             const ask = captured?.canUseTool as (tool: string, input: object, opts: object) => Promise<{ behavior: string }>
             expect((await ask('Write', { file_path: join(vault, 'new.md') }, {})).behavior).toBe('allow')
@@ -728,10 +739,13 @@ describe("spawnChatQuery wiring (does the real call site actually use buildChatS
             process.env.BISMUTH_DAEMON_DIR = tempDir('bismuth-chat-daemon-')
             try {
                 await writeFile(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([open, vault]))
-                await openSession(second, open, () => {})
+                const memoryDir = join(open, '.daemon/memory')
+                await openSession(second, open, () => {}, memoryDir)
+                // recall goes beside the check of what a message points at, not in its place
+                expect((captured?.hooks as { UserPromptSubmit: unknown[] }).UserPromptSubmit).toHaveLength(2)
                 const { deny } = (captured?.managedSettings as typeof managed).permissions
                 expect(ruled(deny, 'Read', join(realpathSync(vault), 'secret.md'))).toBe(true)
-                expect([captured?.sandbox, captured?.disallowedTools]).toEqual([undefined, []])
+                expect([captured?.sandbox, captured?.disallowedTools]).toEqual([undefined, undefined])
                 const use = captured?.canUseTool as (tool: string, input: object, opts: object) => Promise<{ behavior: string }>
                 expect((await use('Read', { file_path: join(vault, 'secret.md') }, {})).behavior).toBe('deny')
             } finally {

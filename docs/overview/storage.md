@@ -133,7 +133,9 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `tmp/` | Pasted files staged for chat | Yes; entries older than 24 hours are pruned at boot |
 | `outside-writes.json` | Where you let agents [write outside a vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), per vault, whether you turned on [`agents.fullAuto`](../settings/reference.md#agents) there, and the questions that wait (mode `0600`) | Yes; agents ask again |
 | `moves/` | What recent moves and renames changed in the notes that link to them, one file per vault (mode `0600`), so that [moving back](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed) restores those links | Yes; a move back then follows links like any move |
+| `mods-agreed/` | The permissions of each [mod](../guides/mods.md#what-mods-run-in-a-vault-that-hides-notes) you agreed to by switching it on, one file per vault (mode `0600`) | Avoid; the mods that are on at the next look then count as agreed to |
 | `user-writes/` | Which runs are being [recorded](../daemon/run-changes.md#recording) and what you saved meanwhile, one folder per vault (mode `0700`), deleted when the last run ends | Yes while no run is going |
+| `copies/` | Which vault each [copy made for an agent's worktree](../vault/visibility.md) is of, one file per copy (mode `0600`), so that a note hidden later is taken out of it | Avoid; a copy without its record is not kept up with what you hide later |
 | `trusted-commands.json` | Approved `run:` status-bar commands per vault | Yes; each command asks for approval again |
 | `models/`, `cache/recall/` | The embedding, relevance and speech models and the memory vectors for recall | Yes; they download or recompute |
 | `cache/pdf-text/` | The text read from each vault PDF, one file per PDF in a folder per vault, so semantic search does not read every PDF again at boot | Yes; PDFs are read again |

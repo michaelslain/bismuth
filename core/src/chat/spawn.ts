@@ -15,13 +15,15 @@ import { withoutCloudEnv } from '../agentBackends/localModel'
 import { isTurnFolder } from '../agentBackends/localModelProbe'
 import { claudeHoldsFolders, closedByClaudeSettings, type SettingSource } from '../claudeSettings'
 import { chatWriteReach, holdHidden } from '../agentWriteReach'
-import { claudeRules, READ_ONLY_SHELL_NOTE, type ClaudeRules } from '../claudeRules'
 import { closedShell } from '../closedShell'
+import { claudeRules, claudeSearchesSkipHidden, READ_ONLY_SHELL_NOTE, type ClaudeRules } from '../claudeRules'
 import { skillsAtStart, skillsFromElsewhere } from '../sessionSkills'
-import { guardOthersSettings, guardSearches, guardWrites, refusalFor, type SessionHooks } from '../agentWriteGuard'
+import { guardOthersSettings, guardSearches, guardSettings, guardWrites, refusalFor, settingsVerdict, type SessionHooks } from '../agentWriteGuard'
+import { dropFromCopies, readyCopiesFolders } from '../hiddenFreeCopy'
+import { askInChat } from '../chatProviders/outsideAsk'
 import {
     sessionAllowWrite,
-    TOOLS_OFF_WHEN_HIDING,
+    otherVaultsOf,
     sandboxFailIfUnavailable,
     isDeniedPath,
     type DenyEntry,
@@ -92,10 +94,14 @@ export function buildChatSandboxOption(
         filesystem: {
             denyRead: rules.denyRead,
             denyWrite: rules.denyWrite,
-            allowWrite: sessionAllowWrite(denyEntries, cwd, process.platform, {
-                held: process.platform === 'linux' && claudeHoldsFolders(claudeBin),
-                closed: closedByClaudeSettings(cwd, settingSources),
-            }),
+            allowWrite: [
+                ...sessionAllowWrite(denyEntries, cwd, process.platform, {
+                    held: process.platform === 'linux' && claudeHoldsFolders(claudeBin),
+                    closed: closedByClaudeSettings(cwd, settingSources),
+                }),
+                // where an agent in a worktree of this chat works (hiddenFreeCopy.ts)
+                ...readyCopiesFolders('chat'),
+            ],
         },
         // The app's own port, so `bismuth app …` works from the shell (agentAppAccess.ts).
         ...(appAccess ? { network: { allowedDomains: appAccess.allowedDomains } } : {}),
@@ -132,6 +138,15 @@ export function spawnChatQuery(
     const rules = claudeRules(denyEntries, session.cwd, { claudeBin: session.bin })
     const shellReach = hidesAnything(denyEntries) ? chatWriteReach(session.cwd, denyEntries) : undefined
     const reach = shellReach && rules.readOnlyShell ? holdHidden(shellReach, denyEntries) : shellReach
+    const vault = findVaultRoot(session.cwd) ?? session.cwd
+    if (reach) {
+        reach.skipsHidden = claudeSearchesSkipHidden(session.bin)
+        // a write outside goes to the person on the card of the `bismuth` command, whatever the permission mode
+        reach.ask = (asked, command) =>
+            askInChat({ chatId: session.id, session }, asked, command, command.args[0]!, { input: { command: command.args.join(' ') } })
+        // a note hidden since a worktree copy was made is taken out of it
+        dropFromCopies(session.cwd, denyEntries, 'chat')
+    }
 
     // canUseTool fires ONLY for tools not already allowed by the user's settings (pre-allowed tools
     // run silently — correct Claude Code behavior). It reads session.deniedEntries LIVE so a respawn
@@ -144,7 +159,7 @@ export function spawnChatQuery(
         // Path-aware visibility auto-deny (same-process layer, belt-and-suspenders with managedSettings):
         // denies OUTRIGHT — no prompt, no "always allow" override — when the tool targets a restricted
         // file. Read/Edit/Write carry it as `file_path`; NotebookEdit as `notebook_path`; Grep/Glob as
-        // `path` (but those are additionally hard-disabled below when any deny exists). Both relative
+        // `path` (what a search of a folder returns leaves such a file out by itself). Both relative
         // and absolute forms are in deniedPathSet (the model isn't consistent — see denyPathSet).
         for (const key of ['file_path', 'notebook_path', 'path'] as const) {
             const p = toolInput[key]
@@ -162,6 +177,8 @@ export function spawnChatQuery(
                 })
             }
         }
+        const settings = settingsVerdict(toolName, toolInput, session.cwd, vault)
+        if (settings.kind === 'refuse') return Promise.resolve({ behavior: 'deny', message: settings.reason })
         // AskUserQuestion (Claude's interactive multiple-choice tool) reaches us HERE, through canUseTool
         // — not as a normal permission (no allow/deny), but as a question the user must ANSWER. Surface
         // it as a `question` frame (interactive option buttons) and PARK the canUseTool promise until the
@@ -208,20 +225,13 @@ export function spawnChatQuery(
         })
     }
 
-    // When ANY file is restricted, hard-disable Grep and Glob: their per-file managedSettings deny
-    // only matches a call whose OWN `path` argument is the denied file, but an UNSCOPED
-    // Grep(pattern, path: undefined) scans the whole vault (including a hidden file) and returns its
-    // matching lines — the per-file deny can't stop that, so the only reliable gate for a broad scan
-    // is to forbid the tools outright (an honesty boundary: no vault-wide scan can reach a hidden
-    // file). Cost: a restricted vault's chat loses grep/glob. The `bismuth_cli` MCP tool stays: it
-    // runs through the same visibility gate as `bismuth` in the session's own shell
-    // (core/src/visibilityCliGate.ts gateCliArgs, every --vault/--dir/env/cwd root checked), so
-    // blocking it closed nothing and left a chat with no way into Bismuth.
-    // EnterWorktree goes too: git, run outside the sandbox, would check out the hidden notes again.
-    const disallowedTools = hidesAnything(denyEntries) ? [...TOOLS_OFF_WHEN_HIDING] : []
-    // The sandbox holds the shell alone. The file tools are held to the same places here, and no agent is
-    // started in a worktree. In the one mode that asks before a write, the person decides about each.
-    const guard: SessionHooks = guardOthersSettings(denyEntries, reach ? guardWrites(reach, {}, mode => mode === 'default') : rules.deny.length > 0 ? guardSearches(denyEntries) : {})
+    // The sandbox holds the shell alone. The file tools are held to the same places here, a search that names a hidden
+    // place is refused, and an agent that asks for a worktree gets a copy without the hidden notes. In the one mode that
+    // asks before a write, the person decides about each. Grep and Glob stay on: Claude Code leaves a file with a `Read`
+    // deny rule out of them. A vault that hides nothing still has its settings checked.
+    const guard: SessionHooks = guardOthersSettings(denyEntries, reach
+        ? guardWrites(reach, {}, mode => mode === 'default')
+        : guardSettings(vault, otherVaultsOf(denyEntries).length > 0 ? guardSearches(denyEntries, { vaultRoot: session.cwd, skipsHidden: claudeSearchesSkipHidden(session.bin) }) : {}))
     // Only a sandboxed shell needs it: an open one reads the run registry like any other CLI call.
     const held = turnHold(session.cwd) !== undefined
     const appAccess = hidesAnything(denyEntries) && !held
@@ -436,6 +446,7 @@ export function spawnChatQuery(
                           hooks: {
                               ...guard,
                               UserPromptSubmit: [
+                                  ...(guard.UserPromptSubmit ?? []),
                                   {
                                       hooks: [
                                           // The brain is a hook of its own: Claude Code caps each hook's
@@ -584,10 +595,7 @@ export function spawnChatQuery(
                               ],
                           },
                       }
-                    : guard.PreToolUse
-                      ? { hooks: guard }
-                      : {}),
-                disallowedTools,
+                    : { hooks: guard }),
                 // Last: it wins over the lean profile's own tools and servers.
                 ...(held ? HELD_TURN_OPTIONS : {}),
             },

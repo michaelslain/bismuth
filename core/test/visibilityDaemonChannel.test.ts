@@ -481,7 +481,7 @@ describe('malformed visibility fails closed', () => {
     })
 })
 
-describe('.trash in a restricted vault', () => {
+describe('.trash with no record in a restricted vault', () => {
     test('trash files are denied when a file outside the trash is restricted', async () => {
         const vault = makeVault({
             'secret.md': '---\nvisibility: hidden\n---\n# S\n',

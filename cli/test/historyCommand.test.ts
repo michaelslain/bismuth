@@ -159,8 +159,8 @@ test('the gate leaves history to its own filter in a vault that hides notes', ()
     expect(decideCliGate(['history', '--all'], [chat, note], opts).allowed).toBe(true)
     // The words are looked for, not opened.
     expect(decideCliGate(['history', 'secret'], [note], opts).allowed).toBe(true)
-    // Every other unfilterable command is refused as for a hidden note.
-    expect(decideCliGate(['chat', 'list'], [chat], opts).allowed).toBe(false)
+    // A command that nobody classified is refused for a hidden chat as for a hidden note.
+    expect(decideCliGate(['newfangled'], [chat], opts).allowed).toBe(false)
     expect(decideCliGate(['history', 'show', 'x.jsonl'], [chat], opts).allowed).toBe(true)
 })
 

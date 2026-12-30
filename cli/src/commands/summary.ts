@@ -1,5 +1,7 @@
 // `bismuth summary build|show` (the note layer of the summary layers, core/src/noteSummaries.ts) and
 // `bismuth ask` (an answer across digests and notes that walks those layers, core/src/askVault.ts).
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { CommandMap } from '../types'
 import { BOOLEAN_FLAGS, bool, fail, flag, out, positionals, positive, requireVault } from '../args'
 import { agentTurnHold, turnThroughApp } from '../agentTurn'
@@ -47,11 +49,22 @@ export const commands: CommandMap = {
             const jobs = positive(args, 'jobs')
             const limit = positive(args, 'limit')
             const json = bool(args, 'json')
-            const paths = await summaryPaths(vault)
+            let paths = await summaryPaths(vault)
             const model = flag(args, 'model')
+            const hold = agentTurnHold('summary', args)
+            let keeps: ((path: string) => boolean) | undefined
+            if (agentChannel()) {
+                const deny = await agentDenyEntries(vault)
+                paths = paths.filter(p => !readDeniedIn(vault, deny, p))
+                // the stored summaries of hidden notes are not this run's to drop: the store is the owner's too
+                const hidden = [...deny, ...(await buildDenyPaths(vault, 'chat')), ...(await buildDenyPaths(vault, 'daemon'))]
+                keeps = p => isDeniedPath(hidden, p) && existsSync(join(vault, p))
+            }
             const r = await buildSummaries({
                 vault,
                 paths,
+                keeps,
+                hold,
                 readText: p => readNote(vault, p),
                 chatProvider: await chatProviderOf(vault),
                 ...(model ? { model } : {}),

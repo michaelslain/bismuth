@@ -55,7 +55,9 @@ bismuth daemon undo <run> --vault ~/vault
 bismuth daemon undo <run> --vault ~/vault --redo
 ```
 
-`daemon undo` prints `{changed, already, left}` and exits `1` when it left a file. An agent has [narrower rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed): in a vault that hides notes it gets file names without their text and cannot put a run back, and in any vault only you can put back a run that changed settings, a cron or a service.
+`daemon undo` prints `{changed, already, left}` and exits `1` when it left a file.
+For an agent, a file that the vault hides, or whose recorded text holds something hidden, stays as it is: it is counted in `withheld` with a `note`, the exit is `1`, and you can put it back in the daemon log. The files the agent did put back then stay as you left them. `daemon changes` counts hidden files in `leftOut` ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)).
+In any vault, only you can put back a run that changed settings, a cron or a service.
 
 ## What is not recorded
 

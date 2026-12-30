@@ -142,7 +142,7 @@ A backend does not need all six; each is judged independently. A CLI with no mac
 | 5 | MCP injection | A way to register Bismuth's MCP server, per session if possible, else a config file |
 | 6 | Memory injection | A system-prompt flag, a context-file convention, a pre-prompt hook, or MCP tools |
 
-Claude Code and Codex cover all six. Claude Code is the only one that can run the daemon in a vault with hidden notes (see [Surface 4](#surface-4-the-daemons-hard-constraint)).
+Claude Code and Codex cover all six, and both run the daemon in a vault with hidden notes (see [Surface 4](#surface-4-the-daemons-hard-constraint)).
 
 ## Why Codex is driven without its SDK
 
@@ -296,12 +296,12 @@ OpenClaw shows why that is worth doing on its own: a weak chat backend whose MCP
 
 The daemon runs unattended against the vault, which makes it the one surface with a security constraint rather than a capability question.
 
-A vault's [visibility gate](../vault/visibility.md) is enforced by three Claude Code mechanisms working together: `managedSettings.permissions.deny`, `sandbox.filesystem.denyRead` and `disallowedTools`.
-In a vault that restricts any note, `disallowedTools` holds `Grep` and `Glob` and nothing else, in the daemon and in the chat. The `bismuth_cli` MCP tool stays available, because it runs through the same CLI visibility gate as `bismuth` in the session's own shell.
+A vault's [visibility gate](../vault/visibility.md) is enforced in Claude Code by `managedSettings.permissions.deny`, `sandbox.filesystem.denyRead` and a `PreToolUse` check, and in Codex by its permission profile.
+`Grep`, `Glob` and the `bismuth_cli` MCP tool stay on; `bismuth_cli` runs through the same CLI visibility gate as `bismuth` in the session's own shell.
 The system-prompt appendix that names hidden notes is advisory, defence in depth and never the gate.
 
-No other backend is held to the hidden files on the daemon channel, so for a vault with any hidden note only the Claude backend may run the brain. `resolveDaemonBackend` (`daemon/src/daemon/session.ts`) is the pure chokepoint that enforces this, and every backend selection passes through it.
-It degrades to Claude with a logged reason rather than throwing, because the daemon is always on and its crons must keep firing.
+Only Claude Code and Codex are held to the hidden files on the daemon channel, so for a vault with any hidden note no other backend runs the brain. `resolveDaemonBackend` (`daemon/src/daemon/session.ts`) is the pure chokepoint that enforces this, and every backend selection passes through it.
+It degrades to Claude with a logged reason rather than throwing, because the daemon is always on and its crons must keep firing. A Codex run whose profile does not hold at its start degrades the same way (`daemon/src/daemon/codexSession.ts`).
 
 The persona is a per-backend channel too.
 Every daemon backend gets the same persona text (`You are <name>.`, the vault's `identity.md` body, the `AGENT_CLI_NOTE` paragraph that names the `bismuth` CLI as the way into Bismuth, and the advisory deny-list appendix when notes are hidden) through its own channel, declared in `DAEMON_PERSONA_CHANNELS` (`daemon/src/daemon/persona.ts`).
@@ -319,7 +319,7 @@ type VisibilityEnforcement = 'native' | 'wrapper-macos' | 'none'
 interface VisibilityGateSupport { chat: VisibilityEnforcement; daemon: VisibilityEnforcement }
 ```
 
-`native` means the CLI's own sandbox enforces it, given the deny list: Claude Code on both channels, Codex in the chat.
+`native` means the CLI's own sandbox enforces it, given the deny list: Claude Code and Codex, on both channels.
 `wrapper-macos` means Bismuth wraps the spawned process in an OS-level read-deny sandbox (`agentBackends/sandboxWrapper.ts`), gated on platform and on a `selfSandboxes` precondition: a backend that already applies its own OS sandbox cannot be wrapped in a second one, because Seatbelt profiles do not nest.
 `none` means a restricted vault must refuse that backend on that channel rather than run it unprotected.
 

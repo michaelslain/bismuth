@@ -122,8 +122,8 @@ function dayStart(day: string): number {
 
 const leftOutNote = (n: number) =>
     (n === 1
-        ? '1 chat in this date range is not shown: it names or quotes a note hidden from AI sessions (the trash counts as hidden), or was held in another folder'
-        : `${n} chats in this date range are not shown: each names or quotes a note hidden from AI sessions (the trash counts as hidden), or was held in another folder`) +
+        ? '1 chat in this date range is not shown: it names or quotes a note hidden from AI sessions (a deleted note can count as one), or was held in another folder'
+        : `${n} chats in this date range are not shown: each names or quotes a note hidden from AI sessions (a deleted note can count as one), or was held in another folder`) +
     ', whatever the words searched; tell the user if the answer may be there'
 
 function shape(s: SessionRecord, turns: Turn[], total: number) {

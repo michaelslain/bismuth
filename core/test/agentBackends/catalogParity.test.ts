@@ -175,9 +175,8 @@ describe('visibility gate per backend', () => {
         }
         expect(Object.keys(chat).sort()).toEqual([...BACKEND_IDS].sort())
         for (const id of BACKEND_IDS) expect(BACKENDS[id].capabilities.visibilityGate.chat).toBe(chat[id])
-        expect(BACKENDS.claude.capabilities.visibilityGate.daemon).toBe('native')
-        for (const id of BACKEND_IDS.filter(i => i !== 'claude'))
-            expect(BACKENDS[id].capabilities.visibilityGate.daemon).toBe('none')
+        for (const id of BACKEND_IDS)
+            expect(BACKENDS[id].capabilities.visibilityGate.daemon).toBe(id === 'claude' || id === 'codex' ? 'native' : 'none')
     })
 
     test('a wrapped backend does not sandbox itself, since profiles do not nest', () => {

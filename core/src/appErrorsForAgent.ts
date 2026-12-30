@@ -1,11 +1,15 @@
 // core/src/appErrorsForAgent.ts
 // What an agent reads of the error log (appErrors.ts). An error can quote the line it failed on or name the
-// file, and the log is machine-wide, so an entry of a vault that hides anything loses every free text.
+// file, so an entry whose text names or quotes something its vault hides loses every free text. The log is
+// machine-wide, so each entry is judged against its own vault (hiddenInTexts.ts); one that cannot be judged
+// loses them too.
 import { statSync } from 'node:fs'
 import { appErrorsPath, type AppErrorEntry } from './appErrors'
-import { buildDenyPaths, closedToThisShell, hidesAnything, type VisibilityChannel } from './visibility'
+import { hiddenSet } from './hiddenInChats'
+import { textsHoldingHidden } from './hiddenInTexts'
+import { closedToThisShell, type VisibilityChannel } from './visibility'
 
-export const WITHHELD = 'withheld: this vault hides notes from ai, and an error can quote one'
+export const WITHHELD = 'withheld: this error names or quotes a note hidden from ai, or cannot be checked against the hidden notes'
 
 /** A stack line that only says where code was: `    at f (http://…:1:2)` in Chrome and Bun, `f@http://…:1:2`
  *  in WebKit. */
@@ -46,12 +50,28 @@ function withheld(e: AppErrorEntry): AppErrorEntry {
     }
 }
 
-/** `entries` as `channel` may read them. A vault that cannot be read, or an entry that names none, counts
- *  as one that hides notes. */
+/** Every free text of an entry. Its vault is left out: a folder above it can share its name with a hidden one. */
+const textOf = ({ message, stack, where, source }: AppErrorEntry): string =>
+    [message, stack, where, source].filter(Boolean).join('\n')
+
+/** `entries` as `channel` may read them. An entry of a vault that cannot be read, or one that names none, is
+ *  withheld. */
 export async function errorsForAgent(entries: AppErrorEntry[], channel: VisibilityChannel): Promise<AppErrorEntry[]> {
-    const open = new Map<string, boolean>()
-    for (const vault of new Set(entries.map(e => e.vault)))
-        if (vault)
-            open.set(vault, await buildDenyPaths(vault, channel).then(d => !hidesAnything(d), () => false))
-    return entries.map(e => (e.vault && open.get(e.vault) ? e : withheld(e)))
+    const open = new Set<AppErrorEntry>()
+    for (const vault of new Set(entries.map(e => e.vault))) {
+        if (!vault) continue
+        const own = entries.filter(e => e.vault === vault)
+        try {
+            // a vault that is not there says nothing of what it hides
+            if (!statSync(vault).isDirectory()) continue
+            const held = textsHoldingHidden(
+                await hiddenSet(vault, channel),
+                own.map((e, i) => ({ id: String(i), text: textOf(e) })),
+            )
+            own.forEach((e, i) => void (held.has(String(i)) || open.add(e)))
+        } catch {
+            // every entry of this vault stays withheld
+        }
+    }
+    return entries.map(e => (open.has(e) ? e : withheld(e)))
 }

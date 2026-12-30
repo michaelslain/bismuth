@@ -97,11 +97,11 @@ describe('resolveVisibilityGate', () => {
         }
     })
 
-    test('a backend held per file serves a restricted vault in chat, and never as the daemon', async () => {
+    test('a backend held per file serves a restricted vault in chat, and as the daemon only where it can run one', async () => {
         const root = vaultWithHidden()
         for (const id of ['opencode', 'codex', 'cline', 'gemini', 'goose', 'hermes']) {
             expect((await resolveVisibilityGate(id, 'chat', root)).allowed).toBe(true)
-            expect((await resolveVisibilityGate(id, 'daemon', root)).allowed).toBe(false)
+            expect((await resolveVisibilityGate(id, 'daemon', root)).allowed).toBe(id === 'codex' && process.platform !== 'win32')
         }
     })
 

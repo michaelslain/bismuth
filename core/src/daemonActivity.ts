@@ -54,6 +54,8 @@ export interface ActivityQuery {
     name?: string
     /** Only events at or after this ISO instant. An unparseable value is ignored. */
     since?: string
+    /** Vault-relative files the caller passes by (closedOwnFiles.ts `linkedAway`). */
+    away?: readonly string[]
 }
 
 const ACTIVITY_DEFAULT_LIMIT = 100
@@ -84,7 +86,7 @@ export function readActivity(
     let files: string[]
     try {
         files = readdirSync(logsDir)
-            .filter(n => FILE_RE.test(n))
+            .filter(n => FILE_RE.test(n) && !q.away?.includes(`.daemon/logs/${n}`))
             .sort()
             .reverse()
     } catch {

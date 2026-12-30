@@ -66,7 +66,7 @@ export const gate = { resolve: resolveVisibilityGate }
  * backend run ungated.
  *
  * The channel is always "chat" here — the daemon's equivalent gate is resolveDaemonBackend
- * (daemon/src/daemon/session.ts), which refuses on the stricter daemon tier.
+ * (daemon/src/daemon/session.ts), which judges by the stricter daemon tier and sends a run it refuses to Claude.
  */
 function withVisibilityGate(
     backendId: BackendId,

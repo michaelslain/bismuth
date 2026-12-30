@@ -123,30 +123,12 @@ describe('decideCliGate', () => {
             true,
         )
     })
-    test('refuses the unfilterable content commands wholesale when ANYTHING is restricted', () => {
-        // `api`/`export` return a hidden file's matching LINES without ever naming it, so no path check
-        // can catch them, and nothing filters their output. Same reason Claude disables Grep/Glob outright.
-        for (const cmd of ['api', 'export']) {
-            const d = decideCliGate([cmd, 'THE-SECRET'], RESTRICTED)
-            expect(d.allowed).toBe(false)
-            expect(d.reason).toContain(cmd)
-            // The message names the commands this tier covers.
-            expect(d.reason).toContain('`settings status-bar`')
-        }
-    })
     test('refuses `bismuth api` — a passthrough to ANY server route, including the ambient GET /file oracle', () => {
         expect(
             decideCliGate(
                 ['api', 'GET', '/file?path=Private/secret.md'],
                 RESTRICTED,
             ).allowed,
-        ).toBe(false)
-    })
-    test('refuses `bismuth serve` when restricted — it spins up another unauthenticated content oracle', () => {
-        // A restricted vault must not let an agent shell out to its OWN fresh core server and curl the
-        // unfiltered GET /file / POST /search / POST /rows routes from the same Bash tool.
-        expect(
-            decideCliGate(['serve', '--port', '9999'], RESTRICTED).allowed,
         ).toBe(false)
     })
     test('allows `bismuth serve` when nothing is restricted', () => {
@@ -160,7 +142,7 @@ describe('decideCliGate', () => {
     test('`prop check` is filtered — it lists notes and drops restricted ones itself; other `prop` subcommands stay path-scoped', () => {
         // what it stands for is judged when the CLI has put it in its place
         expect(commandTier(['link-writes', 'run', 'id'])).toBe('always-safe')
-        expect(commandTier(['link-writes', 'list'])).toBe('refuse-when-restricted')
+        expect(commandTier(['link-writes', 'list'])).toBe('always-safe')
         expect(commandTier(['prop', 'check'])).toBe('filtered')
         expect(commandTier(['prop', 'schema', 'a.md'])).toBe('path-scoped')
         expect(commandTier(['prop', 'set', 'a.md', 'k', 'v'])).toBe('path-scoped')
@@ -189,14 +171,15 @@ describe('decideCliGate', () => {
             ).allowed,
         ).toBe(false)
     })
-    test('`import anki` is path-scoped (it refuses hidden targets itself); `import obsidian` keeps the refuse tier', () => {
+    test('`import anki` is path-scoped (it refuses hidden targets itself); `import obsidian` filters what it copies', () => {
         expect(commandTier(['import', 'anki', 'deck.apkg'])).toBe('path-scoped')
         expect(decideCliGate(['import', 'anki', 'deck.apkg'], RESTRICTED).allowed).toBe(true)
         expect(
             decideCliGate(['import', 'anki', 'Private/secret.md'], RESTRICTED).allowed,
         ).toBe(false)
-        expect(commandTier(['import', 'obsidian', 'folder'])).toBe('refuse-when-restricted')
-        expect(decideCliGate(['import', 'obsidian', 'folder'], RESTRICTED).allowed).toBe(false)
+        expect(commandTier(['import', 'obsidian', 'folder'])).toBe('filtered')
+        expect(decideCliGate(['import', 'obsidian', 'folder'], RESTRICTED).allowed).toBe(true)
+        expect(decideCliGate(['import', 'obsidian', 'folder', '--out', 'Private/secret.md'], RESTRICTED).allowed).toBe(false)
     })
     test('allows `checkpoint advance`/`checkpoint ref` even when restricted — no content leaves either', () => {
         // Unlike `checkpoint diff`, these touch only a ref pointer. The daemon's own crons
@@ -250,18 +233,15 @@ describe('decideCliGate', () => {
     test('the filtered tier allows when nothing is restricted', () => {
         expect(decideCliGate(['search', 'x'], []).allowed).toBe(true)
     })
-    test('the groups that cannot be filtered per file stay refused', () => {
-        for (const cmd of ['api', 'serve', 'export', 'chat', 'update']) {
-            expect(commandTier([cmd, 'x'])).toBe('refuse-when-restricted')
-            expect(decideCliGate([cmd, 'x'], RESTRICTED).allowed).toBe(false)
+    test('a command that leaves hidden notes out by itself runs, and refuses one it is given by path', () => {
+        for (const cmd of ['api', 'serve', 'export', 'chat', 'theme', 'mod', 'image', 'summary']) {
+            expect(commandTier([cmd, 'x'])).toBe('filtered')
+            expect(decideCliGate([cmd, 'x'], RESTRICTED).allowed).toBe(true)
+            expect(decideCliGate([cmd, 'x', 'Private/secret.md'], RESTRICTED).allowed).toBe(false)
         }
-        expect(
-            decideCliGate(['settings', 'status-bar'], RESTRICTED).allowed,
-        ).toBe(false)
     })
-    test('`settings status-bar` refuses when restricted; other settings commands stay safe', () => {
-        expect(commandTier(['settings', 'status-bar'])).toBe('refuse-when-restricted')
-        expect(commandTier(['settings', 'get'])).toBe('always-safe')
+    test('every `settings` command runs: a change is judged where it is written', () => {
+        for (const sub of ['status-bar', 'get', 'set', 'unset']) expect(commandTier(['settings', sub])).toBe('always-safe')
     })
     test('an UNKNOWN command refuses — a future CLI command must not fail open', () => {
         // The whole point of inverting the denylist: this build cannot know what the CLI grows next.
@@ -269,23 +249,6 @@ describe('decideCliGate', () => {
             decideCliGate(['some-new-command', 'x'], RESTRICTED).allowed,
         ).toBe(false)
         expect(commandTier(['some-new-command'])).toBe('refuse-when-restricted')
-    })
-    test('`chat` (cli/src/commands/chat.ts) falls through to refuse-when-restricted by default — no entry needed in ALWAYS_SAFE_COMMANDS/PATH_SCOPED_COMMANDS', () => {
-        // `chat list/read/search` wrap the owner-gated GET /chat/sessions, GET /chat/session-messages,
-        // POST /chat/search routes (cli/src/http.ts now attaches the owner token, making these
-        // reachable from a shell for the first time). It is deliberately absent from both allowlists
-        // above, so it lands in the same refuse-by-default tail as `search`/`api`/`export` — this
-        // pins that classification so a future refactor can't silently move it into a safe tier.
-        expect(commandTier(['chat', 'list'])).toBe('refuse-when-restricted')
-        expect(commandTier(['chat', 'read'])).toBe('refuse-when-restricted')
-        expect(commandTier(['chat', 'search'])).toBe('refuse-when-restricted')
-        expect(decideCliGate(['chat', 'list'], RESTRICTED).allowed).toBe(false)
-        expect(decideCliGate(['chat', 'search', 'x'], RESTRICTED).allowed).toBe(
-            false,
-        )
-        // Nothing restricted in the vault → the gate has nothing to refuse, same as every other
-        // Tier-C command (see "allows those same commands when nothing is restricted" above).
-        expect(decideCliGate(['chat', 'list'], []).allowed).toBe(true)
     })
     test('an UNKNOWN checkpoint subcommand refuses too — only advance/ref are overridden', () => {
         expect(
@@ -951,15 +914,16 @@ describe('gate bypasses: tokens, protected paths, reclassification', () => {
         ).toBe(false)
     })
 
-    test('reclassification: settings set/unset + folder-visibility refuse only when restricted', () => {
+    test('settings set/unset + folder-visibility pass the gate, whatever is restricted', () => {
         for (const argv of [
             ['settings', 'set', 'folderVisibility', '{}'],
             ['settings', 'unset', 'folderVisibility'],
             ['folder-visibility', 'Vault Hidden', '--clear'],
             ['folder-visibility', 'A', 'hidden'],
         ]) {
-            expect(commandTier(argv), argv.join(' ')).toBe('refuse-when-restricted')
-            expect(decideCliGate(argv, RESTRICTED).allowed, argv.join(' ')).toBe(false)
+            // the writer refuses the ones that loosen a rule (settingsGuard.test.ts)
+            expect(commandTier(argv), argv.join(' ')).toBe('always-safe')
+            expect(decideCliGate(argv, RESTRICTED).allowed, argv.join(' ')).toBe(true)
             expect(decideCliGate(argv, NONE).allowed, argv.join(' ')).toBe(true)
         }
         expect(decideCliGate(['settings', 'get'], RESTRICTED).allowed).toBe(true)
@@ -1070,8 +1034,6 @@ describe('gate bypasses against real vaults', () => {
             ['move', 'Vault Hidden', 'Pub', '--vault', root],
             ['delete', 'Vault Hidden', '--vault', root],
             ['write', '.settings', 'x', '--vault', root],
-            ['folder-visibility', 'Vault Hidden', '--clear', '--vault', root],
-            ['settings', 'set', 'folderVisibility', '{}', '--vault', root],
         ]) {
             expect((await gateCliInvocation(argv, agent)).allowed, argv.join(' ')).toBe(false)
             expect(
@@ -1171,12 +1133,12 @@ describe('second-pass bypasses (pure decideCliGate)', () => {
 
     test('I1: a folder rule that restricts the channel counts even with no restricted file', () => {
         expect(
-            decideCliGate(['folder-visibility', 'Journal', '--clear'], [], {
+            decideCliGate(['newfangled'], [], {
                 folderRulesRestrict: true,
             }).allowed,
         ).toBe(false)
         expect(
-            decideCliGate(['folder-visibility', 'Journal', '--clear'], [], {
+            decideCliGate(['newfangled'], [], {
                 folderRulesRestrict: false,
             }).allowed,
         ).toBe(true)
@@ -1256,9 +1218,8 @@ describe('the always-safe tier needs no walk', () => {
 
 describe('the commands that ask ai', () => {
     test('tiers', () => {
-        for (const args of [['summary', 'show', 'a.md'], ['ask', 'q'], ['find', 'a.md', 'q']])
+        for (const args of [['summary', 'show', 'a.md'], ['ask', 'q'], ['find', 'a.md', 'q'], ['summary', 'build']])
             expect(commandTier(args)).toBe('filtered')
-        for (const args of [['summary', 'build'], ['summary']]) expect(commandTier(args)).toBe('refuse-when-restricted')
     })
 })
 
@@ -1271,21 +1232,16 @@ describe('a chat in a vault that hides nothing from it, but something from the d
     test.each([
         [{ '.settings': 'folderVisibility:\n  Journal: chat-only\n' }],
         [{ '.settings': 'graph: {}\n', 'n.md': '---\nvisibility: chat-only\n---\nx\n' }],
-    ])('may not change the rules: %j', async files => {
+    ])('runs every command: the writer keeps the rules (%j)', async files => {
         const root = vault(files)
         for (const args of [
             ['folder-visibility', 'Journal', '--clear'],
             ['settings', 'set', 'folderVisibility', '{}'],
-            ['settings', 'unset', 'folderVisibility'],
+            ['settings', 'set', 'jot.note', 'Inbox.md'],
             ['chat', 'visibility', '--default', 'all'],
-            ['chat', 'visibility', 'some-id', 'all'],
-        ]) {
-            const r = await gateCliInvocation([...args, '--vault', root], { BISMUTH_AGENT_CHANNEL: 'chat' })
-            expect(r.allowed).toBe(false)
-            expect(r.reason).toContain('Ask the user')
-        }
-        // everything else still runs on what the chat itself may see
-        expect((await gateCliInvocation(['serve', '--vault', root], { BISMUTH_AGENT_CHANNEL: 'chat' })).allowed).toBe(true)
+            ['serve'],
+        ])
+            expect((await gateCliInvocation([...args, '--vault', root], { BISMUTH_AGENT_CHANNEL: 'chat' })).allowed).toBe(true)
     })
     test('may set them in a vault that restricts nothing', async () => {
         const root = vault({ '.settings': 'graph: {}\n' })
@@ -1308,13 +1264,4 @@ test('a shut hidden folder is refused by a path into it, not by its name as a wo
     const dev = [{ rel: 'dev', abs: '/home/dev/v2/dev', kind: 'folder' as const }]
     for (const args of [['read', 'open.md', '--vault', '/home/dev/v2'], ['task', 'add', 'see https://example.dev/page']])
         expect(decideWithOpts(args, dev, { vaultRoot: '/home/dev/v2' }).allowed).toBe(true)
-})
-
-test('a hidden chat with a subagent folder counts as one chat in the refusal', () => {
-    const chat = [
-        { rel: '/c/s1.jsonl', abs: '/c/s1.jsonl', kind: 'chat' as const },
-        { rel: '/c/s1', abs: '/c/s1', kind: 'chat' as const },
-    ]
-    const d = decideWithOpts(['serve'], chat, { vaultRoot: '/vaults/v' })
-    expect(d.reason).toContain('1 chat file(s)')
 })

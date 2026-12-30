@@ -2,11 +2,12 @@ import {
     readFile,
     mkdir,
     lstat,
+    readdir,
     readlink,
     symlink,
     unlink,
 } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -14,6 +15,8 @@ import { MACHINE_DIR, type VaultContext } from '../lib/config.ts'
 import { whichBinary } from '../../../core/src/claudeWhich.ts'
 import { augmentPath } from '../lib/childEnv.ts'
 import { writeAgentsMdBlock } from '../../../core/src/agentBackends/agentsMd.ts'
+import { resolveConfinement } from '../../../core/src/agentBackends/confinement.ts'
+import { codexConfinedExtras } from '../../../core/src/chatProviders/codex/mcpConfinement.ts'
 import { parseFrontmatter } from '../lib/frontmatter.ts'
 import { writeOwn } from '../lib/ownFolder.ts'
 import { buildDaemonPersona, DEFAULT_DAEMON_IDENTITY } from './persona.ts'
@@ -24,11 +27,10 @@ import { codexItemTracker, type CodexItemTracker } from './runHooks.ts'
 
 /**
  * The Codex daemon backend: runs a vault's brain on OpenAI's Codex CLI, spawned DIRECTLY
- * (`codex exec`) as a subprocess — no `@openai/codex-sdk` dependency. Selected ONLY through
- * session.ts's resolveDaemonBackend, which refuses this backend outright for any vault with a
- * hidden note — see that function's docs for why (Codex has no equivalent of Claude's
- * managedSettings/sandbox/disallowedTools visibility-gate triple). This module never has to
- * re-check that itself; it trusts the caller already did.
+ * (`codex exec`) as a subprocess — no `@openai/codex-sdk` dependency. Selected through
+ * session.ts's resolveDaemonBackend. In a vault that hides something, each send first builds and
+ * proves the permission profile the chat uses (core/src/agentBackends/confinement.ts), and one that
+ * does not hold starts nothing ({@link CodexUnconfinedError}).
  *
  * Why a direct subprocess and not `@openai/codex-sdk` (an earlier revision used it): the SDK
  * itself spawns a FRESH `codex exec` per call (verified by reading its compiled source before it
@@ -55,9 +57,9 @@ import { codexItemTracker, type CodexItemTracker } from './runHooks.ts'
  *    its system prompt, so a Codex brain has an identity by default. The AGENTS.md managed block
  *    (refreshIdentityAgentsMd below, gated on settings.codex.writeAgentsMd) is an optional extra on
  *    top of that, not the persona's only channel.
- *  - Headless: `--sandbox workspace-write` + approval_policy "never" — `codex exec` has no TTY to
- *    prompt on regardless, but this is explicit for determinism, matching the chat driver's
- *    identical posture.
+ *  - Headless: `--sandbox workspace-write` (or, with something hidden, the permission profile in its
+ *    place) + approval_policy "never" — `codex exec` has no TTY to prompt on regardless, but this is
+ *    explicit for determinism, matching the chat driver's identical posture.
  *  - `--json` vs `--experimental-json`: see core/src/chatProviders/codex/driver.ts's file header
  *    for the full rationale (both are real, evidenced flag spellings for the same NDJSON
  *    protocol — the CLI's own `--help` documents `--json`, the now-removed SDK's compiled source
@@ -213,6 +215,37 @@ export const codexSeams = {
     userHome: userCodexHome,
 }
 
+/** Codex cannot be held to the vault's hidden files on this run, so nothing was started. The message says why. */
+export class CodexUnconfinedError extends Error {}
+
+/** What a Codex home keeps of earlier threads. */
+const CODEX_RECORDS = /^(sessions|archived_sessions|shell_snapshots|log|history\.jsonl|session_index\.jsonl|.*\.sqlite(-wal)?)$/
+
+/** Every record of earlier Codex threads on this machine, of every vault's daemon and of the person: a thread
+ *  from before a note was hidden holds its text. Only what exists is named. */
+async function codexRecords(ctx: VaultContext): Promise<string[]> {
+    const daemons = join(codexSeams.machineDir, 'codex')
+    const names = (dir: string) => readdir(dir).catch(() => [] as string[])
+    const homes = [codexSeams.userHome(), ...(await names(daemons)).map(n => join(daemons, n))]
+    const found = await Promise.all(
+        homes.map(async home => (await names(home)).filter(n => CODEX_RECORDS.test(n)).map(n => join(home, n))),
+    )
+    // where an older build kept the daemon's Codex home
+    return [...found.flat(), ...[join(ctx.daemonDir, 'codex')].filter(p => existsSync(p))]
+}
+
+/** The thread that ran last and the hidden set it ran under. It is kept in Codex's home, which no run may
+ *  write, so a run cannot choose what the next one resumes. */
+const threadRecordFile = (codexHome: string) => join(codexHome, 'bismuth-thread')
+
+function readThreadRecord(codexHome: string): string | undefined {
+    try {
+        return readFileSync(threadRecordFile(codexHome), 'utf-8')
+    } catch {
+        return undefined
+    }
+}
+
 type ModelReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 const EFFORT_VALUES: readonly ModelReasoningEffort[] = [
     'minimal',
@@ -243,6 +276,12 @@ interface CodexExecArgsInput {
     threadId?: string
     /** The daemon persona, passed as `developer_instructions` on every call (new and resume). */
     developerInstructions?: string
+    /** Codex's permission profile denying the vault's hidden files (confinement.ts), in place of
+     *  `--sandbox workspace-write`: the two set the same thing, so only one is ever passed. */
+    confinementArgs?: string[]
+    /** With the profile: the `--config` args that wrap or disable every MCP server and the `notify`
+     *  program (mcpConfinement.ts). */
+    mcpConfinedArgs?: string[]
 }
 
 const tomlBasicString = (s: string) =>
@@ -257,9 +296,11 @@ const tomlBasicString = (s: string) =>
 export function buildCodexExecArgs(a: CodexExecArgsInput): string[] {
     const args: string[] = ['exec', a.jsonFlag]
     if (a.model) args.push('--model', a.model)
-    args.push('--sandbox', 'workspace-write')
+    if (a.confinementArgs) args.push(...a.confinementArgs)
+    else args.push('--sandbox', 'workspace-write')
     args.push('--cd', a.cwd)
     args.push('--skip-git-repo-check')
+    if (a.mcpConfinedArgs) args.push(...a.mcpConfinedArgs)
     if (a.effort) args.push('--config', `model_reasoning_effort="${a.effort}"`)
     args.push('--config', 'approval_policy="never"')
     if (a.developerInstructions)
@@ -370,12 +411,12 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 /** Send a message to a vault's Codex-backed brain. Mirrors session.ts's sendMessage signature/
  *  return shape exactly, so daemon/src/daemon/session.ts's dispatch can treat both backends
- *  uniformly. Assumes the caller (session.ts) has ALREADY passed this vault through
- *  resolveDaemonBackend — this function does not re-check the visibility gate itself. */
+ *  uniformly. What is hidden is worked out here, at every send, and a run that cannot be held to it
+ *  throws {@link CodexUnconfinedError} before `codex exec` starts. */
 export async function sendCodexMessage(
     message: string,
     ctx: VaultContext,
-    denyEntries: DenyEntry[],
+    _denyEntries: DenyEntry[],
     opts?: SendOptions,
 ): Promise<BotResponse> {
     const bin = codexSeams.bin()
@@ -386,13 +427,6 @@ export async function sendCodexMessage(
         )
     }
 
-    await refreshIdentityAgentsMd(ctx)
-    const developerInstructions = await buildDaemonPersona(ctx, denyEntries)
-
-    const existingThreadId = opts?.newSession
-        ? undefined
-        : await getCodexThreadId(ctx)
-
     const codexHome = codexHomeDir(ctx.root, codexSeams.machineDir)
     await linkCodexLogin(codexHome, codexSeams.userHome()).catch(err =>
         console.warn(
@@ -400,6 +434,36 @@ export async function sendCodexMessage(
         ),
     )
     const env = buildCodexEnv(ctx, codexHome)
+
+    const confinement = await resolveConfinement('codex', ctx.root, bin, env, 'daemon', await codexRecords(ctx))
+    if (confinement.kind !== 'open' && confinement.kind !== 'codex')
+        throw new CodexUnconfinedError(confinement.kind === 'refused' ? confinement.message : 'Codex has no sandbox profile to run under.')
+    let mcpConfinedArgs: string[] | undefined
+    if (confinement.kind === 'codex') {
+        // What codex starts outside its sandbox runs behind the same hidden set, or not at all.
+        const extras = await codexConfinedExtras({ bin, cwd: ctx.root, env, profilePath: confinement.profilePath, ours: [] })
+        if (!extras.ok) throw new CodexUnconfinedError(extras.message)
+        mcpConfinedArgs = extras.args
+    }
+
+    await refreshIdentityAgentsMd(ctx)
+    // The persona's list of hidden notes is advice and names them. Codex is held by its profile, and is
+    // not sent the names.
+    const developerInstructions = await buildDaemonPersona(ctx, [])
+
+    // A thread holds whatever it could read when it ran, so a confined run resumes only one that ran under
+    // the same hidden set.
+    const held = confinement.kind === 'codex' ? (confinement.held ?? confinement.key) : 'open'
+    const saved = opts?.newSession ? undefined : await getCodexThreadId(ctx)
+    const existingThreadId = saved && (held === 'open' || readThreadRecord(codexHome) === `${saved} ${held}`) ? saved : undefined
+    const recordThread = (id: string) => {
+        try {
+            writeFileSync(threadRecordFile(codexHome), `${id} ${held}`, { mode: 0o600 })
+        } catch (err) {
+            console.error(`[codexSession:${ctx.name}] Failed to record the Codex thread:`, err)
+        }
+    }
+    if (existingThreadId) recordThread(existingThreadId)
 
     // Awake time, not wall time: a run the machine slept through is not killed on wake.
     const { ac, stop: stopTimeout } = armSessionTimeout(
@@ -413,20 +477,23 @@ export async function sendCodexMessage(
     const onThreadId = (id: string) => {
         if (id !== latestThreadId) {
             latestThreadId = id
+            recordThread(id)
             void saveCodexThreadId(ctx, id)
         }
     }
 
     try {
         const jsonFlag = jsonFlagByRoot.get(ctx.root) ?? '--json'
-        const args = buildCodexExecArgs({
-            jsonFlag,
+        const input = {
             cwd: ctx.root,
             model: opts?.model,
             effort: asEffort(opts?.effort),
             threadId: existingThreadId,
             developerInstructions,
-        })
+            confinementArgs: confinement.kind === 'codex' ? confinement.args : undefined,
+            mcpConfinedArgs,
+        }
+        const args = buildCodexExecArgs({ ...input, jsonFlag })
         let result = await runCodexExec(
             bin,
             args,
@@ -448,14 +515,7 @@ export async function sendCodexMessage(
             !ac?.signal?.aborted
         ) {
             const retryFlag = fallbackJsonFlag(jsonFlag)
-            const retryArgs = buildCodexExecArgs({
-                jsonFlag: retryFlag,
-                cwd: ctx.root,
-                model: opts?.model,
-                effort: asEffort(opts?.effort),
-                threadId: existingThreadId,
-                developerInstructions,
-            })
+            const retryArgs = buildCodexExecArgs({ ...input, jsonFlag: retryFlag })
             const retryResult = await runCodexExec(
                 bin,
                 retryArgs,

@@ -40,6 +40,7 @@ import { leadsTo } from './visibility'
 import { fileKey, forgetNote, noteMoved, noteWritten } from './noteIdentity'
 import { checkHoldKept } from './noteWriteLock'
 import { toPosix } from './posixPath'
+import { noteTrashed } from './trashOrigins'
 import {
     isTreeListedName,
     isCompanionable,
@@ -1073,6 +1074,7 @@ function carrySidecars(
     beforeRename?: BeforeRename,
 ): void {
     const pairs = wasDir ? [] : sidecarPairs(from, to)
+    const carried: typeof pairs = []
     // A page LEAVING `.daemon/pages/` (trash or move-out) can't be triggered anymore — drop any
     // pending trigger for its slug so the daemon never fires an action for a page that's gone.
     if (!wasDir && PAGE_MD_RE.test(from) && !PAGE_MD_RE.test(to)) {
@@ -1105,15 +1107,19 @@ function carrySidecars(
                     const trashPath = stampedTrashPath(t.split('/').pop()!)
                     makePlace(root, trashPath, places)
                     renameInVault(root, t, trashPath, places, beforeRename)
+                    noteTrashed(root, trashPath, t)
                 } else removeState(root, t, places, beforeRename)
             }
             makePlace(root, t, places)
             renameInVault(root, f, t, places, beforeRename)
+            carried.push({ from: f, to: t, kind })
         } catch (e) {
             // best-effort: the note/file operation itself already succeeded
             console.error(`[files] could not carry ${f} along`, e)
         }
     }
+    // once all have gone, so that none of them counts as a file beside another
+    for (const p of carried) noteTrashed(root, p.to, p.from)
     // What a save remembers about each name goes along, whether or not a sidecar is there: a new file made
     // at an old name is never taken for the one that left it.
     for (const p of [{ from, to }, ...pairs]) noteMoved(resolve(root, p.from), resolve(root, p.to))
@@ -1158,6 +1164,7 @@ function trashOrphans(root: string, from: string, to: string, places: Places, be
         const trashPath = stampedTrashPath(basename(t))
         makePlace(root, trashPath, places)
         renameInVault(root, t, trashPath, places, beforeRename)
+        noteTrashed(root, trashPath, t)
     }
 }
 
@@ -1193,6 +1200,7 @@ export function deleteEntry(
     // Sidecars ride into the trash under the SAME stamped name, so a later restore
     // (moveEntry(trashPath, to)) carries them back to the restored path automatically.
     carrySidecars(root, path, trashPath, wasDir, places, beforeRename)
+    noteTrashed(root, trashPath, path)
     return { trashPath }
 }
 
@@ -1314,4 +1322,5 @@ export function moveEntry(root: string, from: string, to: string, beforeRename?:
     // Image-markup sidecars follow their file (and restores carry them back — see
     // carrySidecars). Co-located .draw sidecars inside a moved directory moved with it already.
     carrySidecars(root, from, to, wasDir, places, beforeRename)
+    noteTrashed(root, to, from)
 }

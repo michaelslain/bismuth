@@ -8,10 +8,15 @@
 // (faces, leading, heading scale) is the vault's own, theme and settings both (see
 // buildPaletteOverride below), so a note's typography matches the app; colour
 // still falls back to DEFAULT_PALETTE, since there is no DOM here to resolve the live theme from.
-import { isAbsolute } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import type { CommandMap } from '../types'
 import { flag, bool, positionals, requireVault, fail, out } from '../args'
 import { isRealISODate, todayISO } from '../../../core/src/dates'
+import { readDeniedIn } from '../../../core/src/readDenied'
+import { leadsTo } from '../../../core/src/visibility'
+import { agentVaults, cliGateChannel, closedPlaceCheck } from '../../../core/src/visibilityCliGate'
+import { agentDenyEntries } from '../../../core/src/visibilityFilter'
+import { themeFilePath } from '../../../core/src/theme/customTheme'
 import { readNote, resolveInVault } from '../../../core/src/files'
 import { resolveSource } from '../../../core/src/bases/source'
 import { aiDenyEntries } from '../../../core/src/linkFix/rows'
@@ -50,13 +55,34 @@ import type {
 async function buildPaletteOverride(
     vault: string,
     theme: 'dark' | 'light',
+    unseen: (path: string) => boolean,
 ): Promise<ThemePalette> {
     const settings = settingsOf((await readSettings(vault))?.data ?? {})
-    const custom = isBuiltinTheme(settings.appearance.theme)
+    const custom = isBuiltinTheme(settings.appearance.theme) || unseen(themeFilePath(settings.appearance.theme))
         ? null
         : await readCustomTheme(vault, settings.appearance.theme)
     setCustomThemesFeed(buildThemesFeed(custom ? [custom] : []))
     return paletteOfSettings(settings, DEFAULT_PALETTE[theme])
+}
+
+/** What reading a file that is not there throws: what an agent gets for one that is hidden from it. */
+const missing = (path: string): Error =>
+    Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: 'ENOENT', errno: -2, syscall: 'open', path })
+
+/** Whether the path on disk `path` is, or leads to, a place closed to the agent running this in one of its
+ *  vaults. Nothing is for the owner. */
+async function closedToAgent(args: string[]): Promise<(path: string) => boolean> {
+    const channel = cliGateChannel()
+    if (!channel) return () => false
+    const checks = await Promise.all(agentVaults(['export', ...args]).map(v => closedPlaceCheck(v, channel)))
+    // a new file outside every vault is the outside-write check's to ask about
+    return path => checks.some(isClosed => isClosed(leadsTo(resolve(path)), false))
+}
+
+/** The name an export writes may be taken from the source, in any folder: it must not land on a hidden note. */
+function refuseClosedOutput(closed: (path: string) => boolean, paths: string[]): void {
+    const hit = paths.find(closed)
+    if (hit !== undefined) fail(`cannot write ${hit}: it is off-limits to AI sessions. Pass another --out`)
 }
 
 const RENDER_MODES: readonly RenderMode[] = ['data', 'visual']
@@ -112,25 +138,37 @@ async function run(args: string[]): Promise<void> {
     // Read first: a refused flag stops every file kind before anything is read or written.
     const options = optionsFrom(args)
 
+    const closed = await closedToAgent(args)
+
     // Drawings: headless core renderer (both png + pdf work without a browser).
     if (file.endsWith('.draw')) {
         if (fmt !== 'png' && fmt !== 'pdf')
             fail('a .draw file exports to png or pdf')
         // A drawing needs no vault, but a named `--vault` is what its path is relative to.
         const named = flag(args, 'vault')
-        await renderDrawFile(named && !isAbsolute(file) ? resolveInVault(named, file) : file, args, fmt === 'pdf')
+        const source = named && !isAbsolute(file) ? resolveInVault(named, file) : file
+        if (closed(source)) throw missing(resolve(source))
+        refuseClosedOutput(closed, [flag(args, 'out') ?? `${source}.${fmt}`])
+        await renderDrawFile(source, args, fmt === 'pdf')
         return
     }
 
     // Notes / bases / sheets: reuse the app exporter with headless deps.
     const vault = requireVault(args)
+    // what is hidden from an agent reads as a file that is not there, a link that leads to it included
+    const deny = await agentDenyEntries(vault)
+    const unseen = (p: string) => readDeniedIn(vault, deny, p)
     const deps: ExportDeps = {
-        read: p => readNote(vault, p),
+        read: async p => {
+            if (unseen(p)) throw missing(resolveInVault(vault, p))
+            return readNote(vault, p)
+        },
         resolveRows: spec =>
             resolveSource(spec, {
                 root: vault,
                 today: todayISO(),
                 aiDeny: () => aiDenyEntries(vault),
+                ...(deny.length ? { hidden: unseen } : {}),
             }),
         // Headless: drives real Chrome over CDP (core/src/render/htmlRaster.ts) against the
         // exact HTML the browser exporter itself produces — no running Bismuth, no fidelity
@@ -158,19 +196,21 @@ async function run(args: string[]): Promise<void> {
             }
         },
     }
-    options.palette = await buildPaletteOverride(vault, theme)
+    options.palette = await buildPaletteOverride(vault, theme, unseen)
     const res = await renderExport(file, fmt, deps, theme, options)
     // A `<!-- pagebreak -->`-split PNG note (see app/src/export/pageBreaks.ts) yields several
     // files, one per page — `--out` (a single path) doesn't apply, so each writes to its own
     // computed name. Unreachable today for the app-only png/pdf-of-notes paths above (they throw
     // before producing bytes), kept for when a headless PNG rasterizer lands.
     if (res.files && res.files.length > 1) {
+        refuseClosedOutput(closed, res.files.map(f => f.filename))
         checkOutsideWrite(res.files.map(f => f.filename), { ahead: true })
         for (const f of res.files) await writeOut(f.filename, f.bytes)
         out(`wrote ${res.files.map(f => f.filename).join(', ')}`, args)
         return
     }
     const outPath = flag(args, 'out') ?? res.filename
+    refuseClosedOutput(closed, [outPath])
     await writeOut(outPath, res.bytes)
     out(`wrote ${outPath}`, args)
 }

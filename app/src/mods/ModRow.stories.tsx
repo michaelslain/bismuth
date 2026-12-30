@@ -1,4 +1,4 @@
-// Visual spec for <ModRow>: one mod on the mods page, one story per state (on, off, crashed, invalid).
+// Visual spec for <ModRow>: one mod on the mods page, one story per state (on, off, held off, crashed, invalid).
 // A row subgrids its list, so each story draws it inside the page's columns; the switch is live.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
@@ -25,12 +25,12 @@ const columns = {
     'justify-content': 'start',
 } as const
 
-const state = (id: string): Story => ({
-    args: { mod: byId(id), onSwitch: noop, onOpenManifest: noop },
+const state = (id: string, extra: Partial<ModListEntry> = {}): Story => ({
+    args: { mod: { ...byId(id), ...extra }, onSwitch: noop, onOpenManifest: noop },
     render: args => {
         const [mod, setMod] = createSignal<ModListEntry>(args.mod)
         const onSwitch = (on: boolean) =>
-            setMod(m => ({ ...m, enabled: on, state: on ? 'on' : 'off', lastFault: null }))
+            setMod(m => ({ ...m, enabled: on, state: on ? 'on' : 'off', lastFault: null, reason: undefined }))
         return (
             <div style={columns}>
                 <ModRow {...args} mod={mod()} onSwitch={onSwitch} />
@@ -43,6 +43,10 @@ const state = (id: string): Story => ({
 export const On: Story = state('daily-word-count')
 /** Switched off: `[ ]`, the name muted. A click turns it on. */
 export const Off: Story = state('quick-capture')
+/** Held off by core: `[ ]`; hover says why. A click switches it on. */
+export const HeldOff: Story = state('quick-capture', {
+    reason: 'asks to read notes, which this vault hides some of: switch it on yourself',
+})
 /** Switched off by a fault: `[!]` in danger; hover says why, the tooltip says when and how. */
 export const Crashed: Story = state('weather')
 /** Manifest problems: `[!]`, the switch locked; hover says how many, the tooltip lists them. */

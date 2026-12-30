@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { tempDir } from './helpers'
 import { ruled } from './support/agentRules'
 import { commitVault } from '../src/backup'
-import { hiddenRunPaths, historyClosed, ownerOnlyRunPath } from '../src/daemonRuns/hiddenFiles'
-import { writeBlob } from '../src/daemonRuns/store'
+import { gitNotItsOwn, hidesNotes, judgeRun, ownerOnlyRunPath } from '../src/daemonRuns/hiddenFiles'
+import { pinRun, writeBlob } from '../src/daemonRuns/store'
 import type { RunFile, RunRecord } from '../src/daemonRuns/types'
 import { buildAgentDeny, buildDenyPaths, isDeniedPath, sandboxDenyRead, type DenyEntry, type VisibilityChannel } from '../src/visibility'
 import { resolveVisibilityGate } from '../src/agentBackends/visibilityGate'
@@ -56,12 +56,21 @@ async function deleted(vault: string, files: Record<string, string>): Promise<Ru
             path,
             edits: [{ before: await writeBlob(vault, 'vault', new TextEncoder().encode(text)), after: null }],
         })
-    return record(out)
+    const r = record(out)
+    await pinRun(vault, r) // as the recorder does: contents no pin holds count as hidden
+    return r
+}
+const judged = async (vault: string, r: RunRecord, channel: VisibilityChannel = 'daemon') => {
+    const j = await judgeRun(vault, await buildDenyPaths(vault, channel), channel, r)
+    return { hidden: [...j.hidden].sort(), withheld: [...j.withheld].sort(), unchecked: j.unchecked }
 }
 const hiddenOf = async (vault: string, r: RunRecord, channel: VisibilityChannel = 'daemon') =>
-    [...(await hiddenRunPaths(vault, await buildDenyPaths(vault, channel), channel, r))].sort()
+    (await judged(vault, r, channel)).hidden
 
-describe('hiddenRunPaths', () => {
+/** A hidden note's words, enough of them to be known by. */
+const SECRET_WORDS = 'the quiet falcon leaves the northern harbour before the second bell rings\n'
+
+describe('judgeRun', () => {
     test('a deleted file is hidden by the same reading of its text as one on disk', async () => {
         const vault = await vaultWith({ 'a.md': 'x\n' })
         const forms: Record<string, string> = {
@@ -101,48 +110,100 @@ describe('hiddenRunPaths', () => {
         expect(await hiddenOf(vault, r)).toEqual(['secret.draw.png', 'secret.md'])
     })
 
-    test('in a vault that hides notes every file gone from disk is left out, a renamed hidden one included', async () => {
-        const vault = await vaultWith({ 'Hidden/divorce.md': 'x\n', 'a.md': 'x\n', '.settings': 'folderVisibility:\n  Hidden: hidden\n' })
+    test('a hidden note moved since the run is left out by its words, the other deleted files are not', async () => {
+        const vault = await vaultWith({ 'Hidden/divorce.md': SECRET_WORDS, '.settings': 'folderVisibility:\n  Hidden: hidden\n' })
         renameSync(join(vault, 'Hidden'), join(vault, 'Private'))
         writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n')
-        const r = await deleted(vault, { 'Hidden/divorce.md': 'x\n', 'a.md': 'x\n', 'gone.md': 'plain\n' })
-        expect(await hiddenOf(vault, r)).toEqual(['Hidden/divorce.md', 'gone.md'])
+        // the record gives the note a path no rule covers, as a rename before the run's would
+        const r = await deleted(vault, { 'old/divorce.md': `# then\n${SECRET_WORDS}`, 'gone.md': 'plain\n', 'Private/x.md': 'y\n' })
+        expect(await judged(vault, r)).toEqual({ hidden: ['Private/x.md', 'old/divorce.md'], withheld: [], unchecked: false })
+    })
+
+    test('a visible file whose old text quotes a hidden note keeps its name and loses its text', async () => {
+        const vault = await vaultWith({ 'secret.md': `---\nvisibility: hidden\n---\n${SECRET_WORDS}`, 'a.md': 'now\n', 'b.md': 'now\n' })
+        const blob = (text: string) => writeBlob(vault, 'vault', new TextEncoder().encode(text))
+        const after = await blob('now\n')
+        const r = record([
+            { area: 'vault', path: 'a.md', edits: [{ before: await blob(`I copied: ${SECRET_WORDS}`), after }] },
+            { area: 'vault', path: 'b.md', edits: [{ before: await blob('before\n'), after }] },
+        ])
+        await pinRun(vault, r)
+        expect(await judged(vault, r)).toEqual({ hidden: [], withheld: ['a.md'], unchecked: false })
+    })
+
+    test('a file that is not text is known where it is a hidden file to the byte', async () => {
+        const bytes = new Uint8Array([1, 0, 2, 0, 3])
+        const vault = await vaultWith({ '.settings': 'folderVisibility:\n  Hidden: hidden\n', 'Hidden/a.md': 'x\n' })
+        writeFileSync(join(vault, 'Hidden', 'scan.bin'), bytes)
+        const r = record([
+            { area: 'vault', path: 'was.bin', edits: [{ before: await writeBlob(vault, 'vault', bytes), after: null }] },
+            { area: 'vault', path: 'other.bin', edits: [{ before: await writeBlob(vault, 'vault', new Uint8Array([9, 0])), after: null }] },
+        ])
+        await pinRun(vault, r)
+        expect(await hiddenOf(vault, r)).toEqual(['was.bin'])
+    })
+
+    test('contents that no pin of the run holds count as hidden where notes are hidden, not elsewhere', async () => {
+        const secret = { 'secret.md': '---\nvisibility: hidden\n---\ns\n' }
+        for (const [files, hidden] of [[secret, ['forged.md']], [{ 'a.md': 'x\n' }, []]] as const) {
+            const vault = await vaultWith(files)
+            const before = await writeBlob(vault, 'vault', new TextEncoder().encode('plain\n'))
+            const r = record([{ area: 'vault', path: 'forged.md', edits: [{ before, after: null }] }])
+            expect(await hiddenOf(vault, r)).toEqual([...hidden])
+        }
+    })
+
+    test('a shell that cannot open the hidden notes learns no old text and no file gone from disk', async () => {
+        const vault = await vaultWith({ 'secret.md': '---\nvisibility: hidden\n---\ns\n', 'a.md': 'now\n' })
+        const r = await deleted(vault, { 'a.md': 'was\n', 'gone.md': 'plain\n' })
+        const entries = await buildDenyPaths(vault, 'daemon')
+        const saved = process.env.SANDBOX_RUNTIME
+        process.env.SANDBOX_RUNTIME = '1'
+        try {
+            const j = await judgeRun(vault, entries, 'daemon', r)
+            expect([[...j.hidden], [...j.withheld], j.unchecked]).toEqual([['gone.md'], ['a.md'], true])
+        } finally {
+            if (saved === undefined) delete process.env.SANDBOX_RUNTIME
+            else process.env.SANDBOX_RUNTIME = saved
+        }
     })
 })
 
-describe('historyClosed', () => {
-    const closed = async (vault: string, channel: VisibilityChannel = 'daemon') =>
-        historyClosed(vault, await buildDenyPaths(vault, channel), channel)
+describe('hidesNotes', () => {
+    const hides = async (vault: string, channel: VisibilityChannel = 'daemon') =>
+        hidesNotes(vault, await buildDenyPaths(vault, channel), channel)
 
-    test('open in a vault that hides nothing, or only chats', async () => {
+    test('not in a vault that hides nothing, or only chats', async () => {
         const vault = await vaultWith({ 'a.md': 'x\n' })
-        expect(await closed(vault)).toBeNull()
+        expect(await hides(vault)).toBe(false)
         const chat = { rel: '/c/x.jsonl', abs: '/c/x.jsonl', kind: 'chat' as const }
-        expect(await historyClosed(vault, [chat], 'daemon')).toBeNull()
+        expect(await hidesNotes(vault, [chat], 'daemon')).toBe(false)
     })
 
-    test('closed by a hidden note, or by a rule for a folder with nothing in it, per channel', async () => {
+    test('by a hidden note, or by a rule for a folder with nothing in it, per channel', async () => {
         const note = await vaultWith({ 'a.md': '---\nvisibility: chat-only\n---\n' })
-        expect(await closed(note, 'daemon')).toBe('hides-notes')
-        expect(await closed(note, 'chat')).toBeNull()
+        expect(await hides(note, 'daemon')).toBe(true)
+        expect(await hides(note, 'chat')).toBe(false)
         const rule = await vaultWith({ '.settings': 'folderVisibility:\n  Gone: hidden\n' })
-        expect(await closed(rule, 'chat')).toBe('hides-notes')
+        expect(await hides(rule, 'chat')).toBe(true)
     })
+})
 
-    test('closed when the git of the vault or its memory is missing, a link or a gitfile', async () => {
+describe('gitNotItsOwn', () => {
+    test('when the git of the vault or its memory is missing, a link or a gitfile', async () => {
         const other = await vaultWith({ 'a.md': 'x\n' })
         const bare = tempDir('bismuth-hiddenruns-')
         known(bare)
-        expect(await closed(bare)).toBe('not-its-own-git')
+        expect(await gitNotItsOwn(bare)).toBe(true)
         symlinkSync(join(other, '.git'), join(bare, '.git'))
-        expect(await closed(bare)).toBe('not-its-own-git')
+        expect(await gitNotItsOwn(bare)).toBe(true)
         const vault = await vaultWith({ 'a.md': 'x\n', '.daemon/memory/m.md': 'x\n' })
-        expect(await closed(vault)).toBeNull()
+        expect(await gitNotItsOwn(vault)).toBe(false)
         known(other) // a folder the machine does not know may borrow another vault's objects
-        expect(await closed(vault)).toBe('not-its-own-git')
+        expect(await gitNotItsOwn(vault)).toBe(true)
         known(vault)
         writeFileSync(join(vault, '.daemon', 'memory', '.git'), `gitdir: ${join(other, '.git')}\n`)
-        expect(await closed(vault)).toBe('not-its-own-git')
+        expect(await gitNotItsOwn(vault)).toBe(true)
     })
 })
 

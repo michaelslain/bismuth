@@ -10,13 +10,14 @@
 //   3. the agent app key (`X-Bismuth-Agent-Key`, ownerToken.ts's `agentAppKey`), handed to a chat's
 //      sandboxed shell, which cannot read the owner token. It is served only on AGENT_ROUTES, and
 //      the request is the `chat` channel whatever it asks for. The ask key (`agentAskKey`), sent in
-//      the same header by an agent that runs whole inside the sandbox, is served only on ASK_ROUTES.
+//      the same header by an agent that runs whole inside the sandbox, is served only on ASK_ROUTES
+//      and AGENT_SETTINGS_ROUTES.
 //
 // `OPTIONS` preflight and `GET /gcal/callback` (Google redirects the browser there; it carries its
 // own state) need no credential. A request whose `Origin` is outside the allow-list, or whose `Host`
 // is not a loopback name, is refused 403 with or without a credential.
 import { createHmac } from 'node:crypto'
-import { AGENT_KEY_HEADER, AGENT_ROUTES, agentAppKey, agentAskKey, ASK_ROUTES, tokenMatches } from '../ownerToken'
+import { AGENT_KEY_HEADER, AGENT_ROUTES, AGENT_SETTINGS_ROUTES, agentAppKey, agentAskKey, ASK_ROUTES, tokenMatches } from '../ownerToken'
 import { error, withCors } from '../routes/context'
 import { SIGNATURE_PARAM, signaturePayload } from '../urlSignature'
 
@@ -56,7 +57,7 @@ export function credentialOf(
     if (agentKey !== null) {
         const route = `${req.method} ${url.pathname}`
         return (AGENT_ROUTES.has(route) && tokenMatches(agentKey, agentAppKey(token))) ||
-            (ASK_ROUTES.has(route) && tokenMatches(agentKey, agentAskKey(token)))
+            ((ASK_ROUTES.has(route) || AGENT_SETTINGS_ROUTES.has(route)) && tokenMatches(agentKey, agentAskKey(token)))
             ? 'agent'
             : undefined
     }

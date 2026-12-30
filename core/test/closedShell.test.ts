@@ -10,7 +10,7 @@ import { holdClineTools } from '../src/chatProviders/acp/clineHub'
 import { closedShell, linuxScript, sshIncludes, type ClosedShellOptions } from '../src/closedShell'
 import { guardOthersSettings } from '../src/agentWriteGuard'
 import { runRecordPath } from '../src/runRegistry'
-import { buildAgentDeny, buildDenyPaths, changedElsewhere, settingsOfOthers, shutPlacesOfOthers, withOtherVaults, type VisibilityChannel } from '../src/visibility'
+import { buildAgentDeny, buildDenyPaths, changedElsewhere, claudeSandboxDenyRead, settingsOfOthers, shutPlacesOfOthers, withOtherVaults, type VisibilityChannel } from '../src/visibility'
 import { makeVault, tempDir } from './helpers'
 
 const HIDDEN = '---\nvisibility: hidden\n---\nSECRET'
@@ -99,7 +99,7 @@ describe.skipIf(!canRun)('the shell of a session in a vault that hides nothing',
         writeFileSync(store, 'SECRET')
         const shell = (await envFor(vault)).CLAUDE_CODE_SHELL!
         run(shell, `mv ${dirname(dirname(store))} ${vault}/c; mv "${other}/Open" "${other}/New"`, vault)
-        expect(run(shell, `cat ${vault}/c/*/* "${other}/New/own.md" ${store}`, vault).out).toBe('')
+        expect(run(shell, `cat ${vault}/c/*/* "${other}/New/own.md" ${store}`, vault).out).not.toContain('SECRET')
     })
 
     test('holds the settings of a vault that hides from the other channel alone', async () => {
@@ -192,8 +192,10 @@ describe.skipIf(!canRun)('the shell of a session in a vault that hides nothing',
             expect(run(shell, `cat "${f}"`, vault).out, f).toBe('')
         }
         expect(await changedElsewhere(list)).toBe(false)
-        // the file tools are told of the whole folder, and the shell of each note in it
-        expect(buildAgentDeny(list, 'linux')).toContain(`Read(/${join(other, 'Open')})`)
+        // the file tools and the shell are told of each note, and not of the folder
+        const rules = buildAgentDeny(list, 'linux')
+        expect(rules).toContain(`Read(/${join(other, 'Open/h299.md')})`)
+        expect(rules).not.toContain(`Read(/${join(other, 'Open')})`)
         expect(shutPlacesOfOthers(list)).not.toContain(join(other, 'Open'))
         writeFileSync(join(other, 'Open/o.md'), HIDDEN)
         expect(await changedElsewhere(list)).toBe(true)
@@ -287,6 +289,47 @@ test('the sandbox of Claude Code, where the settings turn it on, gets the places
     // the last file that says anything wins, as it does for Claude Code
     settings(join(vault, '.claude'), 'settings.local.json', false)
     expect(await heldFor(vault, { platform: 'linux', bwrap: '/bin/false' })).toBeUndefined()
+})
+
+test('that sandbox gets folders in place of many files, and never more than one argument holds', async () => {
+    const note = (i: number) => `n${i}-${'long name '.repeat(8)}.md`
+    const { other, vault } = two({}, Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`Loose/${note(i)}`, HIDDEN])))
+    writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'), JSON.stringify({ sandbox: { enabled: true } }))
+    const held = await heldFor(vault, { platform: 'linux', bwrap: '/bin/false' })
+    const { denyRead } = held!.settings.sandbox!.filesystem as { denyRead: string[] }
+    expect(Buffer.byteLength(JSON.stringify(denyRead))).toBeLessThan(64 * 1024)
+    const isShut = (path: string) => denyRead.some(p => path === p || path.startsWith(`${p}/`))
+    for (const rel of [`Loose/${note(0)}`, `Loose/${note(899)}`, 'Open/own.md']) expect(isShut(join(other, rel)), rel).toBe(true)
+    for (const path of [join(other, 'Open/o.md'), join(vault, 'Open/o.md')]) expect(isShut(path), path).toBe(false)
+})
+
+test('where folders are too many as well, that sandbox closes the vault whole and its hidden chats too', async () => {
+    const isShut = (places: string[], path: string) => places.some(p => path === p || path.startsWith(`${p}/`))
+    // too much for the rules of a session at the most, then for a sandbox alone, then for none
+    for (const [width, rules] of [[20, ''], [9, ''], [8, ''], [7, ''], [6, ''], [20, 'folderVisibility:\n  Mine: hidden\n']] as const) {
+        const { other, vault } = two(rules ? { '.settings': rules, 'Mine/m.md': 'x' } : {}, {
+            '.settings': 'chatVisibility:\n  abc: hidden\n',
+            ...Object.fromEntries(Array.from({ length: 190 }, (_, i) => [`f${i}-${'long name '.repeat(width)}/n.md`, HIDDEN])),
+        })
+        const chat = join(claudeProjectDirs([other])[0]!, 'abc.jsonl')
+        mkdirSync(dirname(chat), { recursive: true })
+        writeFileSync(chat, '{}\n')
+        writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'), JSON.stringify({ sandbox: { enabled: true } }))
+        const entries = await listOf(vault)
+        const denyRead = rules
+            ? claudeSandboxDenyRead(entries, vault, 'linux')
+            : ((await heldFor(vault, { platform: 'linux', bwrap: '/bin/false' }))!.settings.sandbox!.filesystem as { denyRead: string[] }).denyRead
+        const why = `${width} ${rules}`
+        expect(isShut(denyRead, join(other, `f7-${'long name '.repeat(width)}/n.md`)), why).toBe(true)
+        expect(isShut(denyRead, realpathSync(chat)), why).toBe(true)
+        expect(Buffer.byteLength(JSON.stringify(denyRead)), why).toBeLessThan(64 * 1024)
+        if (!rules) continue
+        // on macOS that sandbox gets patterns
+        const patterns = claudeSandboxDenyRead(entries, vault, 'darwin').map(p => new Bun.Glob(p))
+        const isMatched = (path: string) => patterns.some(p => p.match(path))
+        for (let i = 0; i < 190; i++) expect(isMatched(join(other, `f${i}-${'long name '.repeat(width)}/n.md`)), `${i}`).toBe(true)
+        expect([realpathSync(chat), join(vault, 'Mine/m.md'), join(vault, 'Open/o.md')].map(isMatched)).toEqual([true, true, false])
+    }
 })
 
 test('the file tools change the settings of the other vault, and not what they hide', async () => {

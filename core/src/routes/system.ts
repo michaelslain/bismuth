@@ -1,4 +1,5 @@
 import { formatEvent } from '../sse'
+import { agentEvents } from '../server/agentFeeds'
 import { getBismuthStatus, ensureBismuthInstalled } from '../bismuthInstall'
 import { doctorApply, doctorDryRun, doctorFixOptions } from '../doctor/routes'
 import {
@@ -28,13 +29,15 @@ export default function systemRoutes(
             return ok({ version: ctx.version })
         },
 
-        'GET /events': (_, __) => {
+        'GET /events': (req, __) => {
+            const channel = ctx.requestChannel(req)
             let subscriber: ReadableStreamDefaultController<Uint8Array>
             let heartbeat: ReturnType<typeof setInterval>
             const stream = new ReadableStream<Uint8Array>({
                 start(controller) {
-                    subscriber = controller
-                    sse.subscribe(controller)
+                    // an agent hears of no hidden path (server/agentFeeds.ts)
+                    subscriber = channel === 'owner' ? controller : agentEvents(cfg.vault, channel, controller)
+                    sse.subscribe(subscriber)
                     // Flush a byte immediately, unconditionally. Measured: a client connecting
                     // while version === 0 (nothing else to send yet — no catch-up snapshot
                     // below, no real event) received NOTHING until the next heartbeat tick, up

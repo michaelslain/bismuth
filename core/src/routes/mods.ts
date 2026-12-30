@@ -11,7 +11,9 @@ import {
     setModEnabled,
     type WriteSetting,
 } from '../mods/modStore'
+import { agreeToMod } from '../mods/modConsent'
 import { modFetch } from '../mods/modFetch'
+import { gateMods } from '../mods/modGate'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 
@@ -20,7 +22,7 @@ type Routes = Record<string, Handler>
 export default function modsRoutes(ctx: RouteContext): Routes {
     const { cfg } = ctx
     return {
-        'GET /mods': ownerOnly(ctx, async () => ok(await listMods(cfg.vault))),
+        'GET /mods': ownerOnly(ctx, async () => ok(await gateMods(cfg.vault, await listMods(cfg.vault)))),
         'GET /mods/file': ownerOnly(ctx, async (_, url) => {
             const id = url.searchParams.get('id') ?? ''
             const path = url.searchParams.get('path') ?? ''
@@ -33,7 +35,14 @@ export default function modsRoutes(ctx: RouteContext): Routes {
 
 export function modsMutatingRoutes(ctx: RouteContext): Routes {
     const { cfg, mutatingHandler } = ctx
-    const write: WriteSetting = (path, value) => setSettingInFile(cfg.vault, path, value)
+    // the person's own requests, also where this process was started from an agent's shell
+    const write: WriteSetting = (path, value) => setSettingInFile(cfg.vault, path, value, { asAgent: false })
+    // switched on by the person: agreed to as soon as the setting is written
+    const switchOn: WriteSetting = async (path, value) => {
+        await write(path, value)
+        const [, id] = path
+        if (value === true && id) agreeToMod(cfg.vault, id)
+    }
     const body = async (req: Request): Promise<Record<string, unknown>> => {
         try {
             const b = await req.json()
@@ -52,7 +61,8 @@ export function modsMutatingRoutes(ctx: RouteContext): Routes {
                     if (typeof b.id !== 'string' || typeof b.on !== 'boolean')
                         return error('id and on are required', 400)
                     try {
-                        return ok(await setModEnabled(cfg.vault, b.id, b.on, write))
+                        const [told] = await gateMods(cfg.vault, [await setModEnabled(cfg.vault, b.id, b.on, switchOn)])
+                        return ok(told)
                     } catch (e) {
                         if (e instanceof ModInvalidError)
                             return Response.json(

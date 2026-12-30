@@ -1,15 +1,17 @@
 // `bismuth summary show` prints a stored summary and quotes of one note, so an agent gets it only for a
-// note its channel may read. `summary build` hands text to an ai turn and stays refused; the turns of `find`
+// note its channel may read. `summary build` makes them of the notes its caller may read; the turns of `find`
 // and `ask` are held to what the agent may read (heldTurn.test.ts).
 import { describe, expect } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { makeVault } from '../../core/test/helpers'
+import { useNoAgents } from '../../core/test/support/noAgents'
 import { contentHash, summariesFile } from '../../core/src/noteSummaryStore'
 import { makeLeakVault, runCli, TOKENS, type RunOpts } from './visibilityLeak'
 import { isolateCliEnv, test } from './cliHarness'
 
 isolateCliEnv()
+useNoAgents()
 
 const NOTES = {
     'open.md': TOKENS.open,
@@ -112,11 +114,12 @@ describe('summary show for an agent', () => {
 })
 
 describe('commands that hand text to an ai turn', () => {
-    test('summary build stays refused to an agent in a vault that hides notes', async () => {
+    test('summary build names and counts no hidden note for an agent', async () => {
         makeLeakVault()
         const r = await runCli(['summary', 'build'], { channel: 'daemon', via: 'mcp' })
-        expect(r.code).not.toBe(0)
-        expect(r.stderr).toContain('Refused:')
+        // `claude` is a stand-in that ends with an error, so each note it takes up counts as failed
+        expect(r.stdout + r.stderr).toContain('0 summarised')
+        expect(r.stdout + r.stderr).not.toMatch(/Refused:|SECRETTOKEN|FOLDERTOKEN|Private|Vault Hidden/)
     })
 
     for (const who of AGENTS)

@@ -138,6 +138,7 @@ export interface Settings {
     }
     agents: {
         fullAuto: boolean // agents do anything without asking the person; counts only where they turned it on (core/src/fullAuto.ts)
+        lockSettings: boolean // no agent may change a setting; only the person turns it off (core/src/settingsGuard.ts)
     }
     daemon: {
         enabled: boolean // master switch: per-vault daemon (background runtime + memory injection + 3rd-brain)
@@ -147,7 +148,7 @@ export interface Settings {
         notifications: boolean // desktop notification per new inbox page + per notify:true cron run (off by default: none for this vault)
         openNewPages: boolean // open a new inbox page in the app as soon as it arrives (off by default: it waits in the inbox)
         saveSessions: boolean // save each finished agent session (Bismuth terminal) and in-app chat as a memory note (off by default)
-        backend: string // which agent CLI runs this vault's brain: "claude" (default) | "codex" — a REQUEST; resolveDaemonBackend gates it on the vault's visibility settings
+        backend: string // which agent CLI runs this vault's brain: "claude" (default) | "codex" — a REQUEST; in a vault that hides notes, a run that cannot be held to them goes to claude
         inheritUserMcp: boolean // daemon sessions also get the machine's own user-scope MCP servers + plugins (off: bismuth only)
         email: {
             enabled: boolean // bridge the daemon inbox to email: pages mailed out, replies press buttons (account in ~/.bismuth/email.json)

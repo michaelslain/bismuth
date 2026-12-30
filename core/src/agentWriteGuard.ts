@@ -1,49 +1,114 @@
 // core/src/agentWriteGuard.ts
 // Holds a session's file tools to where its shell may write (agentWriteReach.ts), as a hook before each tool
 // call: a session may run with its permission prompts off, and Claude Code's deny rules cannot say "everywhere
-// but here". The hook runs for a subagent's calls too.
-import { readFileSync, statSync } from 'node:fs'
+// but here". The hook runs for a subagent's calls too. It also asks the settings' own check about a write of
+// `.settings` (settingsGuard.ts), asks the person about a write outside, keeps a search from naming a hidden
+// place, and makes the copy that stands in for a git worktree (hiddenFreeCopy.ts).
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { readChatVisibilityFrom, readVaultSettingsDocSync, SETTINGS_SHAPES } from '@bismuth/memory'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { bismuthHome } from './bismuthHome'
 import { folderRulesOf } from './folderVisibility'
-import { bothSpellings, holdsHiddenOfOthers, leadsTo, normalizeForCompare, vaultsThatHide, type DenyEntry } from './visibility'
-import { hiddenRefusal, learnCalledSkill, toolWriteRefusal, WORKTREE_REFUSAL, worktreeRefusal, placesByName, type WriteReach } from './agentWriteReach'
+import { COPY_NOTE, isInCopy, makeHiddenFreeCopy, removeHiddenFreeCopy } from './hiddenFreeCopy'
+import { commandPrint, takeOnce } from './outsideWriteStore'
+import { settingsToolVerdict, type SettingsToolVerdict } from './settingsGuard'
+import { textAfter } from './toolEdit'
+import {
+    absDenyPaths, AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, holdsHiddenOfOthers, hasUnruledOfOthers, holdsUnruledOfOthers, isDeniedPath, isHiddenByOthers, isNoteEntry, leadsTo, normalizeForCompare,
+    unseenForms, vaultsThatHide, type DenyEntry,
+} from './visibility'
+import {
+    hiddenRefusal, learnCalledSkill, placesByName, toolWriteRefusal, WORKTREE_REFUSAL, worktreeRefusal, writeVerdict, writtenPath, type WriteReach,
+} from './agentWriteReach'
+import { makesOwnWorktrees } from './claudeWorktrees'
 
 export type SessionHooks = NonNullable<Options['hooks']>
 type PreToolUse = NonNullable<SessionHooks['PreToolUse']>[number]['hooks'][number]
+type Call = { tool_name: string; tool_input: unknown; cwd?: string; permission_mode?: string }
 
-const answer = (permissionDecision: 'deny' | 'ask', reason: string) => ({
-    hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision, permissionDecisionReason: reason },
+const answer = (permissionDecision: 'allow' | 'deny' | 'ask', permissionDecisionReason?: string) => ({
+    hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision, ...(permissionDecisionReason && { permissionDecisionReason }) },
 })
+
+const failed = (e: unknown) => `The check of where this file lands failed: ${e instanceof Error ? e.message : String(e)}`
+
+/** What the call means for the settings of the vault. A check that breaks refuses. */
+export function settingsVerdict(tool: string, input: unknown, cwd: string, vault: string): SettingsToolVerdict {
+    try {
+        return settingsToolVerdict(tool, input, cwd, vault)
+    } catch (e) {
+        return { kind: 'refuse', reason: `The check of this change of the settings failed: ${e instanceof Error ? e.message : String(e)}` }
+    }
+}
 
 /** Why `reach` does not allow a call. A check that breaks is a reason too. */
 export function refusalFor(tool: string, input: unknown, cwd: string, reach: WriteReach): string | undefined {
+    const settings = settingsVerdict(tool, input, cwd, reach.vaultRoot)
+    if (settings.kind !== 'other') return settings.kind === 'refuse' ? settings.reason : undefined
     try {
         return toolWriteRefusal(tool, input, cwd, reach)
     } catch (e) {
-        return `The check of where this file lands failed: ${e instanceof Error ? e.message : String(e)}`
+        return failed(e)
     }
 }
 
 /** Whether a refused call stays refused where a person is there to answer. */
 function isFinal(tool: string, input: unknown, cwd: string, reach: WriteReach): boolean {
     try {
-        return worktreeRefusal(tool, input, reach) !== undefined || hiddenRefusal(tool, input, cwd, reach) !== undefined
+        const path = writtenPath(tool, input)
+        return (
+            settingsVerdict(tool, input, cwd, reach.vaultRoot).kind === 'refuse' ||
+            worktreeRefusal(tool, input, reach) !== undefined ||
+            hiddenRefusal(tool, input, cwd, reach) !== undefined ||
+            (path !== undefined && writeVerdict(path, cwd || reach.vaultRoot, reach).kind === 'never')
+        )
     } catch {
         return true
     }
 }
 
+/** For a call that writes outside and needs the person's yes: the yes given, or why not. Undefined for any other call. */
+async function askOutside(call: Call, reach: WriteReach): Promise<{ yes: true } | { no: string } | undefined> {
+    const path = writtenPath(call.tool_name, call.tool_input)
+    const cwd = call.cwd || reach.vaultRoot
+    if (path === undefined || hiddenRefusal(call.tool_name, call.tool_input, cwd, reach) !== undefined) return undefined
+    const verdict = writeVerdict(path, cwd, reach)
+    if (verdict.kind !== 'ask') return undefined
+    const command = { args: [call.tool_name, verdict.landing], cwd }
+    const places = () => placesByName(call.tool_name, call.tool_input, cwd)
+    const asked = JSON.stringify(places())
+    // the path may lead elsewhere by the time of the answer
+    const yes = () => {
+        const now = places()
+        return now.includes(verdict.landing) && JSON.stringify(now) === asked
+            ? { yes: true as const }
+            : { no: `Where ${path} leads changed while they were being asked, so it was not written. Try again.` }
+    }
+    // a yes that came after the last try gave up is kept for this one
+    if (takeOnce(verdict.asked.vault, commandPrint(command)).includes(verdict.landing)) return yes()
+    if (!reach.ask) return undefined
+    const said = await reach.ask(verdict.asked, command)
+    if (said === 'allow') return yes()
+    return {
+        no: said === 'deny'
+            ? `The person said no to writing ${verdict.landing}. Do not try another way.`
+            : `A card in this chat asks the person whether you may write ${verdict.landing}, and they have not answered. Say so, and try again once they have said yes.`,
+    }
+}
+
+/** As long as Claude Code waits for the check, which is longer than the person is given to answer (outsideAsk.ts). */
+const CHECK_SECONDS = 300
+
 /** `hooks` with every call checked first. A refused call does not reach the hooks after the check: it changes
  *  nothing, so a run's recorder has nothing to open.
  *
- *  Where a person is there to answer, `asksPerson` says in which permission modes a write goes to them
- *  instead, whatever they or their settings allowed for good. An agent in a git worktree and a write to a hidden
- *  place are refused in every mode.
+ *  A write of the settings goes by their own check. A write outside what the shell may write goes by the rule of the
+ *  `bismuth` command, and the person is asked where `reach` can ask. Where a person is there to answer, `asksPerson`
+ *  says in which permission modes another refused write goes to them instead, whatever they or their settings allowed
+ *  for good. A write to a hidden place is refused in every mode.
  *
  *  The check comes before the write, so a script that swaps a folder for a link in between can still win. */
 export function guardWrites(
@@ -51,22 +116,71 @@ export function guardWrites(
     hooks: SessionHooks = {},
     asksPerson: (permissionMode: string | undefined) => boolean = () => false,
 ): SessionHooks {
+    const search = searchGuard(reach.entries, reach)
     const guard = (then: PreToolUse[]): PreToolUse => async (input, id, options) => {
-        const call = input as unknown as { tool_name: string; tool_input: unknown; cwd?: string; permission_mode?: string }
-        await learnCalledSkill(call.tool_name, call.tool_input, reach)
-        const refusal = refusalFor(call.tool_name, call.tool_input, call.cwd ?? '', reach)
-        if (refusal !== undefined) return answer(asksPerson(call.permission_mode) && !isFinal(call.tool_name, call.tool_input, call.cwd ?? '', reach) ? 'ask' : 'deny', refusal)
+        const call = input as unknown as Call
+        if (OPENS.test(call.tool_name)) {
+            const found = await search(input, id, options)
+            if ('hookSpecificOutput' in found) return found
+        }
+        const settings = settingsVerdict(call.tool_name, call.tool_input, call.cwd ?? '', reach.vaultRoot)
+        if (settings.kind === 'refuse') return answer('deny', settings.reason)
+        let said: { yes: true } | { no: string } | undefined
+        if (settings.kind === 'other') {
+            await learnCalledSkill(call.tool_name, call.tool_input, reach)
+            try {
+                said = await askOutside(call, reach)
+            } catch (e) {
+                return answer('deny', failed(e))
+            }
+            if (said && 'no' in said) return answer('deny', said.no)
+            const refusal = said ? undefined : refusalFor(call.tool_name, call.tool_input, call.cwd ?? '', reach)
+            if (refusal !== undefined) return answer(asksPerson(call.permission_mode) && !isFinal(call.tool_name, call.tool_input, call.cwd ?? '', reach) ? 'ask' : 'deny', refusal)
+        }
         let out = {}
         for (const hook of then) out = { ...out, ...(await hook(input, id, options)) }
-        return out
+        // the person has just said yes: no second card for the same write
+        return said ? { ...out, ...answer('allow') } : out
     }
     const before = hooks.PreToolUse ?? []
-    // A workflow can ask for a worktree too, which no tool call shows. A hook for this event makes the worktree in
-    // place of Claude Code, and one that fails makes none, unless the person has a hook of their own.
-    const noWorktree = async () => {
-        throw new Error(WORKTREE_REFUSAL)
+    // Claude Code asks this hook for the folder an agent works in, in place of `git worktree add`, which would check out
+    // the hidden notes. A workflow can ask for one too, which no tool call shows. A hook of the person's own runs as
+    // well and copies everything, so then none is made here either.
+    const makeCopy = async () => {
+        if (makesOwnWorktrees(reach.vaultRoot, reach.sources)) throw new Error(WORKTREE_REFUSAL)
+        const worktreePath = await makeHiddenFreeCopy(reach.vaultRoot, reach.entries, reach.channel)
+        return { hookSpecificOutput: { hookEventName: 'WorktreeCreate' as const, worktreePath } }
     }
-    return { ...hooks, WorktreeCreate: [{ hooks: [noWorktree] }], PreToolUse: [{ ...before[0], hooks: [guard(before.flatMap(m => m.hooks))] }] }
+    const removeCopy = async (input: unknown) => {
+        const path = (input as { worktree_path?: unknown }).worktree_path
+        if (typeof path !== 'string' || !removeHiddenFreeCopy(path)) throw new Error('This is no folder that this session made, so it stays.')
+        return {}
+    }
+    const toldOfCopy = (event: 'SubagentStart' | 'PostToolUse') => async (input: unknown) => {
+        const { cwd, tool_response } = input as { cwd?: string; tool_response?: { worktreePath?: unknown } }
+        const at = event === 'PostToolUse' && typeof tool_response?.worktreePath === 'string' ? tool_response.worktreePath : cwd
+        return at !== undefined && isInCopy(at) ? { hookSpecificOutput: { hookEventName: event, additionalContext: COPY_NOTE } } : {}
+    }
+    return {
+        ...hooks,
+        WorktreeCreate: [{ hooks: [makeCopy] }],
+        WorktreeRemove: [{ hooks: [removeCopy] }],
+        UserPromptSubmit: [...(hooks.UserPromptSubmit ?? []), { hooks: [mentionGuard(reach.entries, reach)] }],
+        SubagentStart: [...(hooks.SubagentStart ?? []), { hooks: [toldOfCopy('SubagentStart')] }],
+        PostToolUse: [...(hooks.PostToolUse ?? []), { matcher: 'EnterWorktree', hooks: [toldOfCopy('PostToolUse')] }],
+        PreToolUse: [{ ...before[0], timeout: CHECK_SECONDS, hooks: [guard(before.flatMap(m => m.hooks))] }],
+    }
+}
+
+/** `hooks` with the check of a write of the settings of `vault` first, for a session that has no other check of its
+ *  writes: the person's lock holds there too, and no change may loosen what is hidden. */
+export function guardSettings(vault: string, hooks: SessionHooks = {}): SessionHooks {
+    const guard: PreToolUse = async input => {
+        const { tool_name, tool_input, cwd = '' } = input as unknown as Call
+        const settings = settingsVerdict(tool_name, tool_input, cwd, vault)
+        return settings.kind === 'refuse' ? answer('deny', settings.reason) : {}
+    }
+    return { ...hooks, PreToolUse: [...(hooks.PreToolUse ?? []), { matcher: 'Write|Edit|MultiEdit', hooks: [guard] }] }
 }
 
 /** The folders a search may look in: the one it names, or else the working folder, and where a pattern for file names
@@ -81,16 +195,99 @@ function searchedFolders(tool: string | undefined, { path, pattern }: { path?: u
     return [...named, ...named.map(folder => from(rest ? plain.slice(0, plain.lastIndexOf('/') + 1) : plain, folder))]
 }
 
-/** `hooks` with a search of a folder that is, or holds, what another vault hides refused first: a search returns lines of
- *  every file below its folder, and a rule for one file does not stop that. `entries` are of `withOtherVaults`. A vault
- *  that hides something itself has no search tools at all. */
-export function guardSearches(entries: DenyEntry[], hooks: SessionHooks = {}): SessionHooks {
-    const guard: PreToolUse = async input => {
-        const { tool_name, tool_input, cwd = '' } = input as unknown as { tool_name?: string; tool_input?: { path?: unknown; pattern?: unknown }; cwd?: string }
-        if (!searchedFolders(tool_name, tool_input ?? {}, cwd).some(folder => holdsHiddenOfOthers(entries, folder))) return {}
-        return answer('deny', 'This folder holds files that another vault on this computer hides from AI sessions. Search a folder without them.')
+const SEARCHES = /^(Grep|Glob)$/
+/** The tools that open a file by its path, or search. */
+const OPENS = /^(Grep|Glob|Read|Write|Edit|MultiEdit|NotebookEdit|NotebookRead)$/
+
+const NAMES_HIDDEN = 'This path is off-limits to AI sessions by the visibility settings of this vault. Do not try to reach it another way.'
+
+const HOLDS_HIDDEN =
+    'This version of Claude Code cannot be trusted to leave a hidden file out of a search of this folder. ' +
+    'Search it with `grep -r` or `rg` in the shell, which leaves such a file out by itself, or search a narrower folder.'
+
+const HOLDS_OTHERS = 'This folder holds files that another vault on this computer hides from AI sessions. Search a folder without them.'
+
+const OTHERS_FILE = 'Another vault on this computer hides this file from AI sessions. Do not try to reach it another way.'
+
+/** The session that searches: its vault, and whether its Claude Code leaves a hidden file out of Grep and Glob. */
+type SearchIn = { vaultRoot: string; skipsHidden?: boolean }
+
+const isWithin = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
+
+/** `path` with its links followed and each name as the disk spells it, or as it is where there is nothing. */
+function realOf(path: string): string {
+    try {
+        return realpathSync.native(path)
+    } catch {
+        return resolve(path)
     }
-    return { ...hooks, PreToolUse: [{ matcher: 'Grep|Glob', hooks: [guard] }, ...(hooks.PreToolUse ?? [])] }
+}
+
+/** Why a search of `folders` may not run. `own` is what the session's own vault hides. A Claude Code that leaves hidden
+ *  files out of a search (`skipsHidden`) is refused only a search that names a hidden place; another one, a search of
+ *  a folder that holds one. What another
+ *  vault hides is in `entries` and goes by the same rule. */
+function searchRefusal(folders: string[], entries: DenyEntry[], own: SearchIn): string | undefined {
+    const unhidden = new Set(AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(own.vaultRoot, p))).map(p => normalizeForCompare(p)))
+    const notes = entries.filter(e => (isNoteEntry(e) || e.kind === 'chat') && !e.abs.endsWith('/.git'))
+    const places = closedPlaces(entries, own.vaultRoot).map(p => normalizeForCompare(p)).filter(p => !unhidden.has(p))
+    const names = (folder: string) => isDeniedPath(entries, folder) || places.some(p => isWithin(normalizeForCompare(folder), p))
+    if (folders.some(f => names(f) || names(realOf(f)))) return NAMES_HIDDEN
+    if (folders.some(folder => holdsUnruledOfOthers(entries, folder))) return HOLDS_OTHERS
+    if (own.skipsHidden) return undefined
+    const hidden = [...absDenyPaths(notes), ...unseenForms(entries)].map(p => normalizeForCompare(p))
+    const holds = (folder: string) => hidden.some(p => isWithin(p, normalizeForCompare(folder)))
+    if (folders.some(f => holds(f) || holds(realOf(f)))) return HOLDS_HIDDEN
+    return folders.some(folder => holdsHiddenOfOthers(entries, folder)) ? HOLDS_OTHERS : undefined
+}
+
+/** Why a file tool may not open what it names: another vault hides it. Not every such file has a rule (`withOtherVaults`). */
+function fileRefusal(input: unknown, cwd: string, entries: DenyEntry[]): string | undefined {
+    const { file_path, notebook_path } = (input ?? {}) as Record<string, unknown>
+    const named = [file_path, notebook_path].filter(p => typeof p === 'string').flatMap(p => [p, p.trim()])
+    const places = named.map(p => resolve(cwd, fromHome(p)))
+    return places.some(p => isHiddenByOthers(entries, p) || isHiddenByOthers(entries, realOf(p))) ? OTHERS_FILE : undefined
+}
+
+const fromHome = (path: string): string => (path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path)
+
+/** The paths that a mention may mean: as it stands, without the lines to read at its end, and each without the signs of
+ *  the sentence after it. */
+const readingsOf = (mention: string): string[] =>
+    Array.from(new Set([mention, mention.replace(/#[^#/]*$/, ''), mention.replace(/#.*$/, '')].flatMap(p => [p, p.replace(/[^\p{L}\p{N}]+$/u, '')]))).filter(Boolean)
+
+/** A message of the person that points at a file with `@`: Claude Code opens it with no tool call to check. */
+function mentionGuard(entries: DenyEntry[], own: SearchIn): PreToolUse {
+    return async input => {
+        const { prompt = '', cwd = '' } = input as unknown as { prompt?: string; cwd?: string }
+        // Claude Code goes by the rules, so this is for what has none
+        if (!hasUnruledOfOthers(entries)) return {}
+        const named = new Set(Array.from(prompt.matchAll(/@(?:"([^"]+)"|((?:\\.|\S)+))/g), m => (m[1] ? [m[1]] : [m[2]!, m[2]!.replace(/\\(.)/g, '$1')])).flat())
+        const at = cwd || own.vaultRoot
+        const paths = Array.from(named).flatMap(readingsOf).filter(p => existsSync(resolve(at, fromHome(p))))
+        const isHidden = paths.some(p => fileRefusal({ file_path: p }, at, entries) !== undefined)
+        return isHidden ? ({ decision: 'block', reason: OTHERS_FILE } as never) : {}
+    }
+}
+
+function searchGuard(entries: DenyEntry[], own: SearchIn): PreToolUse {
+    return async input => {
+        const { tool_name, tool_input, cwd = '' } = input as unknown as { tool_name?: string; tool_input?: { path?: unknown; pattern?: unknown }; cwd?: string }
+        try {
+            const reason = tool_name !== undefined && !SEARCHES.test(tool_name)
+                ? fileRefusal(tool_input, cwd || own.vaultRoot, entries)
+                : searchRefusal(searchedFolders(tool_name, tool_input ?? {}, cwd || own.vaultRoot), entries, own)
+            return reason === undefined ? {} : answer('deny', reason)
+        } catch (e) {
+            return answer('deny', failed(e))
+        }
+    }
+}
+
+/** `hooks` with the file tools and the searches of a session that hides nothing of its own checked first, for what other
+ *  vaults hide: see {@link searchRefusal}. `entries` are of `withOtherVaults`. */
+export function guardSearches(entries: DenyEntry[], own: SearchIn, hooks: SessionHooks = {}): SessionHooks {
+    return { ...hooks, PreToolUse: [{ matcher: OPENS.source.slice(2, -2), hooks: [searchGuard(entries, own)] }, ...(hooks.PreToolUse ?? [])], UserPromptSubmit: [...(hooks.UserPromptSubmit ?? []), { hooks: [mentionGuard(entries, own)] }] }
 }
 
 /** What is at `path`, links followed, or undefined where nothing is. */
@@ -116,23 +313,6 @@ const isSame = (path: string, id: string): boolean => {
     }
 }
 const textAt = (path: string): string | undefined => (statAt(path)?.isFile() ? readFileSync(path, 'utf8') : undefined)
-
-/** The text that a call of a file tool leaves in a file that has `text`, as Claude Code writes it. Undefined when that cannot
- *  be told: it also finds an old text that differs in its quotes. */
-function textAfter(tool: string, input: Record<string, unknown>, text: string): string | undefined {
-    if (tool === 'Write') return typeof input.content === 'string' ? input.content : undefined
-    const lines = (t: string) => t.replaceAll('\r\n', '\n')
-    const edits = tool === 'Edit' ? [input] : tool === 'MultiEdit' && Array.isArray(input.edits) ? (input.edits as Record<string, unknown>[]) : undefined
-    return edits?.reduce<string | undefined>((at, { old_string, new_string, replace_all }) => {
-        if (at === undefined || typeof old_string !== 'string' || typeof new_string !== 'string') return undefined
-        if (old_string === '') return at.trim() === '' ? new_string : undefined
-        const old = lines(old_string)
-        if (!at.includes(old)) return undefined
-        // a line that is taken out goes with its end
-        const from = new_string === '' && !old.endsWith('\n') && at.includes(`${old}\n`) ? `${old}\n` : old
-        return replace_all === true ? at.split(from).join(lines(new_string)) : at.replace(from, () => lines(new_string))
-    }, lines(text))
-}
 
 /** What the settings `doc` hide. Throws where they do not say. */
 function rulesIn(doc: unknown): string {

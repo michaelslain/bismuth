@@ -3,7 +3,7 @@
 // runs with a home of its own and never the person's.
 import { afterAll, beforeAll } from 'bun:test'
 import { realpathSync } from 'node:fs'
-import { tempDir } from '../helpers'
+import { tempDir } from '../tempDirs'
 
 /** Variables that move an agent's state, which would otherwise lead back to the real home. */
 const MOVES_STATE = [

@@ -36,22 +36,32 @@ import { pressButton, readButtonStates } from '../buttons/buttonState'
 import type { PressRequest } from '../buttons/buttonTypes'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
+import { shownItems } from '../server/agentFeeds'
 import { ownerWrite } from './ownerWrite'
 
 export default function daemonRoutes(
     ctx: RouteContext,
 ): Record<string, Handler> {
     const { cfg } = ctx
+    /** `items` as the caller may be told them: an agent gets none that names or quotes a hidden note. */
+    const shown = async <T>(req: Request, items: T[], pathOf?: (item: T) => string): Promise<T[]> => {
+        const channel = ctx.requestChannel(req)
+        if (channel === 'owner') return items
+        return shownItems(cfg.vault, channel, await ctx.denyEntriesAfterRead(req), items, pathOf)
+    }
+    /** The daemon's name, or the stock word where the name is not one the caller may be told. */
+    const shownName = async (req: Request): Promise<string> =>
+        (await shown(req, [daemonIdentityName(cfg.vault)], () => '.daemon/identity.md'))[0] ?? 'daemon'
     return {
         // Daemon supervision. These read the shared machine-identity state files under the
         // daemon machine dir (BISMUTH_DAEMON_DIR, default ~/.bismuth/daemon) that the daemon
         // authors; vault-independent, so they live here regardless of cfg.vault.
-        'GET /daemon/status': async (_, __) => {
+        'GET /daemon/status': async (req, __) => {
             // Augmented with THIS vault's daemon identity name (identity.md frontmatter) — the chat
             // surface presents as the daemon, so the client needs its name alongside liveness.
             return ok({
                 ...daemonStatus(),
-                name: daemonIdentityName(cfg.vault),
+                name: await shownName(req),
             })
         },
 
@@ -80,29 +90,36 @@ export default function daemonRoutes(
         // The daemon's crons + background services for THIS vault, read straight from the
         // vault's `.daemon` dir (never throws → empty lists). Liveness is machine-level. Polled
         // by the crons and services pages.
-        'GET /daemon/snapshot': async (_, __) => {
-            return ok(
-                daemonSnapshot(
-                    vaultDaemonDir(cfg.vault),
-                    daemonIdentityName(cfg.vault),
-                ),
+        'GET /daemon/snapshot': async (req, __) => {
+            const snapshot = daemonSnapshot(
+                vaultDaemonDir(cfg.vault),
+                daemonIdentityName(cfg.vault),
             )
+            if (ctx.requestChannel(req) === 'owner') return ok(snapshot)
+            const name = await shownName(req)
+            const [blurb = ''] = await shown(req, [snapshot.identity.blurb])
+            return ok({
+                ...snapshot,
+                daemon: { ...snapshot.daemon, label: name },
+                identity: { name, blurb },
+                crons: await shown(req, snapshot.crons, c => `.daemon/crons/${c.file}.md`),
+                processes: await shown(req, snapshot.processes, p => `.daemon/processes/${p.file}.md`),
+            })
         },
 
         // The daemon's activity log for THIS vault: cron outcomes, process lifecycle, brain starts,
         // newest first. A plain read of <vault>/.daemon/logs — never throws, degrades to [] when the
         // daemon has never run here. This is what lets a chat session answer "what have you been
         // doing?" with evidence instead of a guess.
-        'GET /daemon/logs': async (_, url) => {
+        'GET /daemon/logs': async (req, url) => {
             const limitParam = url.searchParams.get('limit')
-            return ok(
-                readActivity(vaultDaemonDir(cfg.vault), {
-                    limit: limitParam ? Number(limitParam) : undefined,
-                    kind: url.searchParams.get('kind') ?? undefined,
-                    name: url.searchParams.get('name') ?? undefined,
-                    since: url.searchParams.get('since') ?? undefined,
-                }),
-            )
+            const events = readActivity(vaultDaemonDir(cfg.vault), {
+                limit: limitParam ? Number(limitParam) : undefined,
+                kind: url.searchParams.get('kind') ?? undefined,
+                name: url.searchParams.get('name') ?? undefined,
+                since: url.searchParams.get('since') ?? undefined,
+            })
+            return ok(await shown(req, events))
         },
 
         // Daemon install/setup, bridged to the bundled daemon binary's CLI surface
@@ -261,15 +278,14 @@ export default function daemonRoutes(
         // effect (deleting long-resolved pages is an implementation detail of "list", not a vault
         // mutation the frontend needs to react to specially), so it lives in the READ table like the
         // other /daemon/* routes above — the frontend just polls it.
-        'GET /daemon/pages': async (_, __) => {
+        'GET /daemon/pages': async (req, __) => {
             // ctx.appConfig.daemon.inboxRetentionDays mirrors the settings-schema default (see
             // schema/settingsSchema.ts's daemon.inboxRetentionDays) when settings.yaml hasn't loaded yet.
-            return ok(
-                listDaemonPages(
-                    cfg.vault,
-                    ctx.appConfig.daemon?.inboxRetentionDays ?? 7,
-                ),
+            const pages = listDaemonPages(
+                cfg.vault,
+                ctx.appConfig.daemon?.inboxRetentionDays ?? 7,
             )
+            return ok(await shown(req, pages, p => p.path))
         },
 
         // Resolve a pressed action: approve (has a `prompt`) writes the sidecar to "working" and

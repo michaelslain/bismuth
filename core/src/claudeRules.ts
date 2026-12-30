@@ -3,7 +3,7 @@
 // macOS Claude Code puts the sandbox's rules on the command line of every shell command, and some versions write
 // several for each path, so a vault with hundreds of notes hidden one by one may leave no room for the command.
 // This picks lists that fit there.
-import { claudeRepeatsRules } from './claudeSettings'
+import { claudeHoldsFolders, claudeRepeatsRules } from './claudeSettings'
 import { bothSpellings, buildAgentDeny, claudeSandboxDenyRead, early, bracketsOpen, hidesAnything, SANDBOX_PATTERN, sandboxDenyWrite, type DenyEntry } from './visibility'
 
 export type ClaudeRules = {
@@ -21,6 +21,14 @@ export type ClaudeRules = {
 export const READ_ONLY_SHELL_NOTE =
     'Shell commands cannot write in this vault: it hides too many notes one by one for this version of Claude Code. ' +
     'Change files with Write and Edit, or with the `bismuth_cli` tool. If a task needs the shell to write in the vault, tell the user to update Claude Code.'
+
+/**
+ * Whether the `claude` at `bin` leaves a file with a `Read` deny rule out of Grep and Glob, whatever the search names:
+ * measured with 2.1.358, which is the version {@link claudeHoldsFolders} asks for. Not vouched for on Windows. False
+ * when the version cannot be told.
+ */
+export const claudeSearchesSkipHidden = (bin: string | undefined, platform: NodeJS.Platform = process.platform): boolean =>
+    platform !== 'win32' && claudeHoldsFolders(bin)
 
 /** What the rules may take of the 1 MB that macOS gives the arguments and the environment of a command. The rest is
  *  for the environment and the command itself. */

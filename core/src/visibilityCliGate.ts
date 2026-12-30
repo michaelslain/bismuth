@@ -46,11 +46,8 @@
 //    are NOT refused any more: they run, and filter THEIR OWN output per file through
 //    core/src/visibilityFilter.ts (`agentDenyEntries` + `filterByPath` & co.), dropping restricted
 //    notes at the list's source, before any count or summary. This gate's part for that tier is the
-//    argv path scan only. Only commands that cannot be filtered per file (`api`, `serve`, `export`,
-//    `chat`, `settings status-bar`, `update`, anything unclassified) still refuse
-//    wholesale whenever anything is restricted — a per-file deny cannot stop an unscoped passthrough
-//    from returning a hidden file's lines (docs/vault/visibility.md disables Grep/Glob outright for
-//    exactly this reason).
+//    argv path scan only. A hidden note limits that note and never the vault, so every command of this
+//    build is in a tier that runs; only a command nobody has classified refuses while anything is hidden.
 //  - EVERY candidate root is gated, not one picked by precedence: `--dir`, `--vault` and
 //    `BISMUTH_VAULT` (each distinct value) each get their own deny list and the first refusal wins.
 //    Commands disagree on which flag they read, and the old `--dir ?? --vault ?? env` let
@@ -65,8 +62,8 @@
 //    looked into (`ownPlaceClosed`).
 //  - AGENT_PROTECTED_PATHS (`.settings`, `settings.yaml`, `.daemon/processes`) are off-limits to
 //    path-taking commands even in a vault that restricts nothing: the first is the rule file, the
-//    last is code the daemon spawns outside any sandbox. Mutating `settings`/`folder-visibility`
-//    commands refuse when anything is restricted on either channel, for the same reason.
+//    last is code the daemon spawns outside any sandbox. The commands that write the settings are judged
+//    where they write, by what they would change (settingsGuard.ts): only one that shows something hidden is refused.
 //  - Every argv candidate is also checked with `.md` appended (`base create Private/secret` writes
 //    `Private/secret.md` after this gate saw the extensionless token), and for the path-scoped tier a
 //    FOLDER token is refused when it is an ancestor of a restricted file or itself/its parent is a
@@ -91,7 +88,6 @@ import {
     closedWorktrees,
     findDeniedEntry,
     helperSecretPaths,
-    hiddenCounts,
     hidesAnything,
     inShutShell,
     isNoteEntry,
@@ -115,11 +111,14 @@ import {
 } from './visibility'
 import { composed, Kinship, type Checkout } from './repoKinship'
 import { followed, hiddenOutsideCheck, landsOnProtected, leadsToProtected } from './strayLink'
-import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from './settings'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { nameFoldFor } from './diskNames'
 import { isSamePlace } from './samePlace'
 import { readRegisteredVaultRoots, registeredVaultRoots } from './vaultRegistry'
+
+// named here and not imported from settings.ts, which would pull the bases into the daemon
+const SETTINGS_FILE = '.settings'
+const LEGACY_SETTINGS_FILE = 'settings.yaml'
 
 /** Which channel this MCP server is serving, from `BISMUTH_MCP_CHANNEL`.
  *
@@ -222,13 +221,9 @@ export function cliGateChannel(
  * reference. A page hidden from the caller is left out by the command itself, and where a link leads that
  * folder to vault notes, the command is refused ({@link OWN_PLACES}).
  *
- * `folder-visibility` is deliberately NOT here either (it was): it rewrites the very rules this gate
- * enforces, so an agent could `folder-visibility "Vault Hidden" --clear` and read the folder next
- * call. It falls to the refuse tail (a group-level entry — it has no subcommands). `settings` is
- * here only for its read-only subcommands; the mutating ones are COMPOUND_OVERRIDES.
- *
- * `serve` is deliberately NOT here: an agent never starts a core of its own. Nothing in chat.ts/session.ts shells out to
- * `bismuth serve` (grepped), so refusing it under a restricted vault does not brick any real flow.
+ * `settings`, `folder-visibility` and `folder-icon` are here although they write the rules this gate enforces:
+ * core/src/settingsGuard.ts reads each change before it is saved and refuses one that would show something hidden.
+ * Their arguments name settings and folders to hide, so a path scan would only refuse an agent that hides more.
  */
 const ALWAYS_SAFE_COMMANDS = new Set([
     'backends',
@@ -239,15 +234,22 @@ const ALWAYS_SAFE_COMMANDS = new Set([
     // `docs` reads Bismuth's own product docs (the same pages the ungated bismuth_docs_* MCP tools
     // serve), never vault content.
     'docs',
-    // `errors` reads the app's own error log. An error can quote a note, so the command withholds the
-    // text of a vault that hides anything from an agent (core/src/appErrorsForAgent.ts).
+    // `errors` reads the app's own error log. The command withholds the text of an error that names or quotes
+    // a hidden note (core/src/appErrorsForAgent.ts).
     'errors',
+    // these print or change nothing for an agent: each is the person's own in every vault, and says so itself
+    'feedback',
+    'sample',
+    'link-writes',
+    // the state of the app's build
+    'update',
     'install',
     'uninstall',
     'app',
     'daemon',
     'agent-graph',
     'folder-icon',
+    'folder-visibility',
     'settings',
     'backup',
     'page',
@@ -335,6 +337,21 @@ const FILTERED_COMMANDS = new Set([
     // caller or from the chat, and holds its ai turn to the caller's own rules (cli/src/agentTurn.ts).
     'find',
     'ask',
+    // `chat` acts on every past chat but those hidden by their own level or holding a hidden note's words.
+    'chat',
+    // `api` asks core as an agent, which filters each answer (core/src/server/agentRoutes.ts).
+    'api',
+    // `serve` runs only where the system itself keeps the hidden notes from the process.
+    'serve',
+    // An embed of a hidden note or base comes out as one that is missing.
+    'export',
+    'summary',
+    // Files of `.themes` and `.mods`: one that a link leads to a hidden note reads as missing.
+    'theme',
+    'mod',
+    // Reads one picture and writes its companion note; hidden, it reads as missing.
+    'image',
+    'import',
 ])
 
 /**
@@ -362,38 +379,20 @@ const COMPOUND_OVERRIDES: Record<string, CommandTier> = {
     // `prop check` with a folder (or nothing) validates every note under it, so it filters its
     // own list through `agentDenyEntries`; the rest of `prop` stays path-scoped.
     'prop check': 'filtered',
-    // Prints one note's stored summary and checks that path against the deny list itself. `summary
-    // build` stays refused.
-    'summary show': 'filtered',
     // Both read old file contents out of git and `undo` writes files, all named by a record rather
     // than by argv. They filter and refuse by the record themselves (core/src/daemonRuns/
     // hiddenFiles.ts); this tier adds the argv checks and refuses a subfolder posing as the vault.
     'daemon changes': 'filtered',
     'daemon undo': 'filtered',
-    // The status bar preview can count notes by a `query` filter, which leaks counts of hidden notes.
-    'settings status-bar': 'refuse-when-restricted',
-    // Rewriting `.settings` rewrites the visibility rules themselves (`settings set folderVisibility
-    // '{}'`). `settings get`/`schema`/`deny-list` stay always-safe. `unset` is not a subcommand
-    // today; classified so a future one cannot arrive as an unlocked rule editor.
-    'settings set': 'refuse-when-restricted',
-    'settings unset': 'refuse-when-restricted',
-    // Group-level: `folder-visibility` has no subcommands, so it is classified by `commandTier`'s
-    // first-token fallthrough (it is in no allow set) and pinned here for the reader.
-    'folder-visibility': 'refuse-when-restricted',
     // Reads one package file and writes bases and attachments, printing no note content; the
-    // command itself refuses a denied --into, base, attachments folder or in-vault source. Its
-    // sibling `import obsidian` stays in the refuse tier.
+    // command itself refuses a denied --into, base, attachments folder or in-vault source.
     'import anki': 'path-scoped',
 }
 
 /**
- * Tier C is everything else, INCLUDING commands this build has never heard of — refused whenever
- * the vault restricts anything, because nothing filters their output per file: `api` (a passthrough
- * to ANY server route, including the exact `GET /file?path=…` ambient-oracle read this feature
- * exists to close — it must never be in another tier), `serve` (a second core), `export`
- * (follows embeds and base sources through readers that were never audited), `chat`
- * (transcripts have no single path), `settings status-bar` (runs shell
- * output), `update`, and whatever the CLI grows next.
+ * Tier C is only what nobody has classified: a command this build has never heard of is refused while
+ * the vault restricts anything, since nothing says that it leaves hidden notes out. A test holds that every
+ * command of the CLI has a tier of its own (cli/test/hidingVaultCommands.test.ts).
  *
  * The groups that DO filter their own output moved to {@link FILTERED_COMMANDS}. `note` and `daily`
  * are there although `note new x.md --template Secret` / a configured daily template pull a
@@ -424,21 +423,6 @@ export function commandTier(args: string[]): CommandTier {
     if (FILTERED_COMMANDS.has(first)) return 'filtered'
     return 'refuse-when-restricted'
 }
-
-/** Whether this argv rewrites the visibility rules. The gate checks these against the daemon's list, which
- *  holds everything any channel loses: a chat that sees a `chat-only` folder may not lift that rule. */
-function editsRules(args: string[]): boolean {
-    const [group, sub] = args.map(a => a.toLowerCase())
-    return (
-        group === 'folder-visibility' ||
-        (group === 'settings' && (sub === 'set' || sub === 'unset')) ||
-        (group === 'chat' && sub === 'visibility')
-    )
-}
-
-/** Named in the refuse-tier message so an agent knows which commands that tier means. */
-const REFUSED_COMMAND_NAMES =
-    '`api`, `serve`, `export`, `chat`, `settings status-bar`, `settings set`, `folder-visibility` and `update`'
 
 export interface GateDecision {
     /** True when the CLI may run. */
@@ -561,23 +545,10 @@ export function decideCliGate(
     )
         return { allowed: true }
 
-    if (editsRules(args))
-        return {
-            allowed: false,
-            reason:
-                `Refused: \`bismuth ${args[0]}\` can change what this vault hides from AI sessions, and the vault ` +
-                `restricts something. Ask the user to change it.`,
-        }
-
     if (tier === 'refuse-when-restricted') {
-        const { notes, chats } = hiddenCounts(restricted)
         return {
             allowed: false,
-            reason:
-                `Refused: \`bismuth ${args[0]}\` can return the contents of notes this vault marks off-limits ` +
-                `to AI sessions, and it cannot be filtered per-file. ${notes} note(s)${chats ? ` and ${chats} chat file(s)` : ''} are restricted. ` +
-                `The commands that cannot be filtered are ${REFUSED_COMMAND_NAMES}; ` +
-                `ask the user to unhide the notes, or read a specific visible file by path.`,
+            reason: `Refused: nothing says that \`bismuth ${args[0]}\` leaves out the notes this vault hides from AI sessions. Every command of \`bismuth --help\` does.`,
         }
     }
 
@@ -645,7 +616,7 @@ export function decideCliGate(
         const entryRels = restricted.map(e => normalizeForCompare(e.rel))
         const ruleKeys = (opts.restrictingFolders ?? []).map(f => normalizeForCompare(f))
         for (let i = 0; i < args.length; i++) {
-            const arg = args[i]
+            const arg = args[i]!
             if (skipIdx.has(i) || /^--(vault|dir|memory)=/.test(arg)) continue
             for (const raw of pathCandidates(arg)) {
                 const folder = relFolderToken(raw, opts.vaultRoot)
@@ -657,7 +628,7 @@ export function decideCliGate(
                 const entryIdx = entryRels.findIndex(r =>
                     r.startsWith(`${key}/`),
                 )
-                if (entryIdx !== -1) return refusal(restricted[entryIdx])
+                if (entryIdx !== -1) return refusal(restricted[entryIdx]!)
                 const parent = folder.includes('/')
                     ? folder.slice(0, folder.lastIndexOf('/'))
                     : ''
@@ -754,7 +725,7 @@ function argFlag(args: string[], name: string): string | undefined {
     const bare = `--${name}`
     const prefix = `${bare}=`
     for (let i = 0; i < args.length; i++) {
-        const a = args[i]
+        const a = args[i]!
         if (a === bare) {
             if (i + 1 < args.length) return args[i + 1]
         } else if (a.startsWith(prefix)) return a.slice(prefix.length)
@@ -1177,14 +1148,11 @@ const OWN_PLACES: Record<string, string[]> = {
 }
 
 /** The one of a command's {@link OWN_PLACES} in `vault` that a link leads to a place closed to `channel`, itself or
- *  a file in it. */
+ *  a file in it that the command names. */
 async function ownPlaceClosed(args: string[], vault: string, channel: VisibilityChannel): Promise<string | undefined> {
     const places = OWN_PLACES[(args[0] ?? '').toLowerCase()]
     if (!places) return undefined
     const named = pathsIn(args, 'page')
-    const isLink = (rel: string) => lstatSync(join(vault, rel), { throwIfNoEntry: false })?.isSymbolicLink() === true
-    // `page list` passes a page that is a link by, so that one counts only when it is named
-    const isPassed = (rel: string) => /^\.daemon\/pages\/[^/.][^/]*$/.test(rel) && isLink(rel) && !named.includes(rel)
     const filesIn = (p: string) => {
         try {
             return readdirSync(join(vault, p)).map(name => `${p}/${name}`)
@@ -1192,7 +1160,9 @@ async function ownPlaceClosed(args: string[], vault: string, channel: Visibility
             return []
         }
     }
-    const hit = await closedByLink(vault, () => [...places, ...places.flatMap(filesIn).filter(rel => !isPassed(rel))], channel)
+    // one file there that is a link is passed by, by each reader itself (closedOwnFiles.ts): it counts only when it is named
+    const isNamed = (rel: string) => named.some(n => normalizeForCompare(n) === normalizeForCompare(rel))
+    const hit = await closedByLink(vault, () => [...places, ...places.flatMap(filesIn).filter(isNamed)], channel)
     // the place, not the file in it, whose name an agent may not learn
     return hit === undefined || places.includes(hit) ? hit : dirname(hit)
 }
@@ -1365,9 +1335,8 @@ async function hiddenByOtherVault(args: string[], roots: string[], channel: Visi
 async function resolveAndDecide(
     args: string[],
     env: Record<string, string | undefined>,
-    asked: VisibilityChannel,
+    channel: VisibilityChannel,
 ): Promise<GateDecision> {
-    const channel = editsRules(args) ? 'daemon' : asked
     const safe = commandTier(args) === 'always-safe'
     const roots = safe ? [] : candidateRoots(args, env)
     if (!safe && roots.length === 0) return { allowed: true }

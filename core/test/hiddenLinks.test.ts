@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { hiddenText } from '../src/hiddenInChats'
 import { outsideLinks } from '../src/outsideLinks'
 import { createDenyEntries } from '../src/server/denyMemo'
-import { buildDenyPaths, changedElsewhere, closedPlaces, isDeniedPath, sandboxDenyRead } from '../src/visibility'
+import { buildDenyPaths, changedElsewhere, closedPlaces, isDeniedPath, sandboxDenyRead, unnamedRefusal } from '../src/visibility'
 import { makeVault, tempDir } from './helpers'
 
 const HIDDEN = '---\nvisibility: hidden\n---\nx'
@@ -262,7 +262,7 @@ describe('a list that is remembered', () => {
         expect(await changedElsewhere(list)).toBe(false)
         symlinkSync(join(other, 'Private'), odd(join(out, 'in'), 'l'))
         expect(await changedElsewhere(list)).toBe(true)
-        await expect(buildDenyPaths(vault, 'chat')).rejects.toThrow('no text')
+        expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), join(other, 'Private/s.md'))).toBe(true)
     })
 
     for (const [what, moved] of Object.entries({ 'a folder outside': 'up/in', 'the folder above it': 'up' })) test(`is right while a script moves ${what} away and back`, async () => {
@@ -454,9 +454,7 @@ describe('a name in the notes that is no text', () => {
         register(vault, other)
         return { other, vault, secret: join(other, 'Private/s.md') }
     }
-    const refused = (vault: string) => expect(buildDenyPaths(vault, 'chat')).rejects.toThrow('no text')
-
-    onLinux('has the list refuse when it is a link, or a folder with one', async () => {
+    onLinux('closes what a link with such a name, or in a folder with one, leads to, and nothing else', async () => {
         for (const make of [
             ({ vault, secret }: ReturnType<typeof setUp>) => symlinkSync(secret, odd(vault)),
             ({ vault, secret }: ReturnType<typeof setUp>) => symlinkSync(secret, odd(join(vault, 'Open'))),
@@ -473,17 +471,21 @@ describe('a name in the notes that is no text', () => {
         ]) {
             const at = setUp()
             make(at)
-            await refused(at.vault)
+            const list = await buildDenyPaths(at.vault, 'chat')
+            expect([at.secret, 'Open/o.md'].map(p => isDeniedPath(list, p))).toEqual([true, false])
+            expect(unnamedRefusal(list)).toBeNull()
         }
     })
 
-    onLinux('has it refuse when a link with an ordinary name leads there', async () => {
+    onLinux('judges what a link with an ordinary name leads to there', async () => {
         const { vault, secret } = setUp()
         const out = away()
         mkdirSync(odd(out))
         writeFileSync(odd(out, 'n.md'), 'x')
         symlinkSync(odd(out, 'n.md'), join(vault, 'l.md'))
-        await refused(vault)
+        expect(await buildDenyPaths(vault, 'chat')).toEqual([])
+        writeFileSync(odd(out, 'n.md'), HIDDEN)
+        expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), 'l.md')).toBe(true)
         rmSync(join(vault, 'l.md'))
         // only by way of such a name
         symlinkSync(secret, odd(out, 'l'))
@@ -491,25 +493,27 @@ describe('a name in the notes that is no text', () => {
         expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), 'l.md')).toBe(true)
     })
 
-    onLinux('has it refuse for a second name of a note', async () => {
+    onLinux('closes the folder of a second name of a hidden note', async () => {
         const { vault } = setUp()
         rules(vault, 'Private')
         mkdirSync(join(vault, 'Private'))
         writeFileSync(join(vault, 'Private/s.md'), 'x')
         linkSync(join(vault, 'Private/s.md'), odd(join(vault, 'Open')))
-        await refused(vault)
+        const list = await buildDenyPaths(vault, 'chat')
+        expect(['Private/s.md', 'Open/o.md', 'a.md'].map(p => isDeniedPath(list, p))).toEqual([true, true, false])
+        expect(unnamedRefusal(list)).toBeNull()
     })
 
-    onLinux('has it refuse for a note that hides itself, and not for ordinary ones', async () => {
+    onLinux('closes the folder of a note that hides itself, and nothing for ordinary ones', async () => {
         const { vault } = setUp()
         writeFileSync(odd(vault), 'x')
         mkdirSync(odd(join(vault, 'Open')))
         writeFileSync(odd(join(vault, 'Open'), 'n.md'), '---\nvisibility: chat-only\n---\nx')
         writeFileSync(join(vault, 'a\uFFFD.md'), 'x')
         expect(await buildDenyPaths(vault, 'chat')).toEqual([])
-        await expect(buildDenyPaths(vault, 'daemon')).rejects.toThrow('no text')
+        expect(isDeniedPath(await buildDenyPaths(vault, 'daemon'), 'Open/o.md')).toBe(true)
         writeFileSync(odd(join(vault, 'Open'), 'n.md'), HIDDEN)
-        await refused(vault)
+        expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), 'Open/o.md')).toBe(true)
     })
 })
 
@@ -578,15 +582,15 @@ describe('a link of git to a folder that holds the vault', () => {
         }
     })
 
-    onLinux('has the list refuse when a name beside the vault is no text', async () => {
+    onLinux('has the shell refused when a file beside the vault has a name that is no text', async () => {
         const { top, vault } = setUp({ 'in/links/n.md': 'x' })
         rules(top, 'in')
         register(vault, top)
         symlinkSync(vault, join(top, 'in/links/current'))
-        mkdirSync(odd(join(top, 'in')))
-        await expect(buildDenyPaths(vault, 'chat')).rejects.toThrow('no text')
+        writeFileSync(odd(join(top, 'in')), 'x')
+        expect(unnamedRefusal(await buildDenyPaths(vault, 'chat'))).toContain('Rename')
         renameSync(odd(join(top, 'in')), odd(join(top, 'in/links')))
-        await expect(buildDenyPaths(join(top, 'in/links/current'), 'chat')).rejects.toThrow('no text')
+        expect(unnamedRefusal(await buildDenyPaths(join(top, 'in/links/current'), 'chat'))).toContain('Rename')
         // in a folder that is closed whole it needs no rule of its own
         expect(isDeniedPath(await buildDenyPaths(vault, 'chat'), join(top, 'in/links/n.md'))).toBe(true)
     })

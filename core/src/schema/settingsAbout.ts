@@ -105,6 +105,7 @@ export const SETTING_ABOUT: Record<string, string> = {
     'server.sseHeartbeatMs': 'how often live updates check in, in milliseconds',
 
     'agents.fullAuto': 'let agents do anything without asking you',
+    'agents.lockSettings': 'stop agents from changing your settings',
 
     'daemon.enabled': 'turn on the background assistant for this vault',
     'daemon.inboxRetentionDays': 'days a finished inbox page stays listed',
@@ -247,6 +248,7 @@ export const SETTING_ALSO: Record<string, string> = {
     'layout.closeTabsAfterDays': 'tidy clean up auto old unused manage',
 
     'agents.fullAuto': 'permission allow bypass skip dangerously ask confirm yolo autonomous',
+    'agents.lockSettings': 'lock protect freeze read-only permission deny block',
 
     'daemon.enabled': 'memory crons',
     'daemon.inboxRetentionDays': 'delete expire',

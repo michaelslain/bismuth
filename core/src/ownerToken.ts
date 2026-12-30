@@ -34,14 +34,19 @@ export function tokenMatches(presented: string | null, token: string): boolean {
  *  {@link agentAskKey} opens. */
 export const ASK_ROUTES: ReadonlySet<string> = new Set(['POST /ask', 'POST /find-ai'])
 
+/** The route that writes a setting for an agent whose sandbox closes `.settings`, refusing what is the person's alone
+ *  (settingsGuard.ts). Both agent keys open it. */
+export const AGENT_SETTINGS_ROUTES: ReadonlySet<string> = new Set(['POST /agent/settings'])
+
 /** The only routes the {@link agentAppKey} opens, as `<METHOD> <path>`: the app's windows, PDF
- *  rendering, `bismuth search`'s blended search, which applies the chat channel's deny list, and the
- *  {@link ASK_ROUTES} (server/access.ts). */
+ *  rendering, `bismuth search`'s blended search, which applies the chat channel's deny list, the
+ *  {@link AGENT_SETTINGS_ROUTES} and the {@link ASK_ROUTES} (server/access.ts). */
 export const AGENT_ROUTES: ReadonlySet<string> = new Set([
     'GET /ui/windows',
     'POST /ui/command',
     'POST /render/pdf',
     'POST /search/hybrid',
+    ...AGENT_SETTINGS_ROUTES,
     ...ASK_ROUTES,
 ])
 
@@ -62,8 +67,8 @@ export function agentAppKey(token: string): string {
 }
 
 /** The key an agent that runs whole inside Bismuth's sandbox is handed (opencode, Goose), so its `bismuth
- *  ask` and `find` reach an ai turn it cannot start itself. It opens {@link ASK_ROUTES} and nothing else,
- *  always as the `chat` channel. */
+ *  ask` and `find` reach an ai turn it cannot start itself. It opens {@link ASK_ROUTES} and
+ *  {@link AGENT_SETTINGS_ROUTES} and nothing else, always as the `chat` channel. */
 export function agentAskKey(token: string): string {
     return token ? createHmac('sha256', token).update('agent-ask').digest('hex') : ''
 }
@@ -118,6 +123,18 @@ export function resolveRequestChannel(
         return channel === 'chat' || channel === 'daemon' ? channel : 'owner'
     }
     return channel === 'chat' ? 'chat' : 'daemon'
+}
+
+/** Set on every GET answered to an agent channel, naming it: the CLI takes an answer without it for one from a
+ *  core that filters fewer routes than server/agentRoutes.ts lists. */
+export const FILTERED_HEADER = 'x-bismuth-filtered'
+
+/** The channel a request that already passed the access gate asks as, for code that holds no token: an agent's key
+ *  is always chat, and `X-Bismuth-Channel` lowers the owner's credential. */
+export function claimedChannel(headers: Pick<Headers, 'get'>): RequestChannel {
+    if (headers.get(AGENT_KEY_HEADER) !== null) return 'chat'
+    const channel = headers.get(CHANNEL_HEADER)
+    return channel === 'chat' || channel === 'daemon' ? channel : 'owner'
 }
 
 /**

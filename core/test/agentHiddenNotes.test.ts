@@ -505,30 +505,45 @@ describe('errors for an agent', () => {
         ...over,
     })
 
-    test('a vault that hides nothing prints whole; any other loses every free text', async () => {
+    test('an entry prints whole unless it names or quotes a hidden note, or cannot be checked', async () => {
         const open = makeVault({ 'a.md': 'x' })
-        const hiding = makeVault({ 'Private/a.md': 'x', '.settings': RULES })
+        const hiding = makeVault({
+            'Private/a.md': 'the spare key sits under the third stone by the door\n',
+            'b.md': '---\nvisibility: hidden\n---\nDoctor Amsel moved the scan to Tuesday and wants the films\n',
+            'seen.md': 'x',
+            '.settings': RULES,
+        })
         const broken = makeVault({ '.settings': 'folderVisibility: [\n' })
-        const out = await errorsForAgent([entry(open), entry(hiding), entry(broken), entry('/nowhere/at/all'), entry(undefined)], 'chat')
-        expect(out[0]).toEqual(entry(open))
-        for (const e of out.slice(1)) {
+        // the default entry names a file in `Private/`
+        const fine = [entry(open), entry(hiding, { where: 'preview: image seen.png', source: 'http://x/file?path=seen.md:1:2' })]
+        const bad = [
+            entry(hiding, { message: 'SECRET cannot read Private/a.md', stack: undefined }),
+            entry(hiding, { message: 'SECRET b.md is no good', stack: undefined }),
+            entry(hiding, { message: 'SECRET: the spare key sits under the third stone by the door', stack: undefined }),
+            entry(broken),
+            entry('/nowhere/at/all'),
+            entry(undefined),
+        ]
+        const out = await errorsForAgent([...fine, ...bad], 'chat')
+        expect(out.slice(0, 2)).toEqual(fine)
+        for (const e of out.slice(2)) {
             expect(JSON.stringify(e)).not.toContain('SECRET')
             expect(e.message).toBe(WITHHELD)
-            expect(e.stack).toBe('    at parse (http://localhost/a.js:1:2)\nload@http://localhost/a.js:3:4')
         }
+        expect(out[5]!.stack).toBe('    at parse (http://localhost/a.js:1:2)\nload@http://localhost/a.js:3:4')
     })
 
     test('a frame-shaped line of a cause goes, and the frames of every engine stay', async () => {
         const hiding = makeVault({ 'Private/a.md': 'x', '.settings': RULES })
         const line = '    at SECRET (http://x/y:1:2)'
         const frames = ['    at async http://x/b.js:3:4', '    at boom (/$bunfs/root/a.js:1:2)', 'global code@tauri://localhost/a.js:1:2', 'f@tauri://localhost/a.js:3:4']
-        const e = entry(hiding, { message: `outer (cause: bad line:\n${line})`, stack: ['Error: bad line:', line, ...frames].join('\n') })
+        const e = entry(hiding, { where: 'preview: image Private/a.md', message: `outer (cause: bad line:\n${line})`, stack: ['Error: bad line:', line, ...frames].join('\n') })
         expect((await errorsForAgent([e], 'chat'))[0]!.stack).toBe(frames.join('\n'))
     })
 
     test('a route stays; the channel decides what counts as hidden', async () => {
         const vault = makeVault({ 'a.md': '---\nvisibility: chat-only\n---\n' })
-        const e = entry(vault, { kind: 'server', where: 'POST /rows' })
+        const e = entry(vault, { kind: 'server', where: 'POST /rows', message: 'bad line in a.md: SECRET' })
         expect((await errorsForAgent([e], 'chat'))[0]).toEqual(e)
         expect((await errorsForAgent([e], 'daemon'))[0]).toMatchObject({ message: WITHHELD, where: 'POST /rows' })
     })

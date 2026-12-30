@@ -286,11 +286,14 @@ What holds for every agent at work in this vault: chats, terminals, the daemon a
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `fullAuto` | boolean | `false` | Agents do anything without asking you. |
+| `lockSettings` | boolean | `false` | Agents change no setting. Only you turn it off ([what an agent may change](../vault/visibility.md#what-may-an-agent-change-in-the-settings)). |
 
 ```yaml
 agents:
   fullAuto: true
 ```
+
+An agent may change every setting of a vault, except to [show what is hidden, turn `fullAuto` on, turn `daemon.inheritUserMcp` on where something is hidden, or change a locked file](../vault/visibility.md#what-may-an-agent-change-in-the-settings).
 
 With `agents.fullAuto` off, an agent asks you before a `bismuth` command of its [writes outside the vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) or [changes a background process](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), in its chat or on a page in the inbox. With it on, nothing asks and nothing waits in the inbox, in chats and in runs nobody watches.
 
@@ -324,9 +327,10 @@ When `enabled` is off the daemon is dormant: its state stays on disk and the `.d
 | `email.enabled` | boolean | `false` | | Mail this vault's new inbox pages to you; a reply naming a button presses it. Needs `daemon.enabled` and `~/.bismuth/email.json`. |
 | `email.address` | string | `''` | | Fresh mail from you to this address becomes a request page. Empty: only replies are read. |
 
-`backend` is a request. For a vault with even one hidden or chat-only note, a non-Claude backend is refused and the brain runs on `claude`, with the reason logged, because only Claude Code is held to hidden notes on the daemon channel. The `backend` enum lists the backends that can run a daemon at all.
+`backend` is a request. In a vault with a hidden or chat-only note, `codex` runs only when its sandbox passes the start-up check; otherwise the run goes to `claude` and says why ([visibility](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes)). The `backend` enum lists the backends that can run a daemon at all.
 
 `inheritUserMcp` is off by default because a cron runs unattended with permissions bypassed: turning it on hands the daemon every tool those servers expose.
+Those servers run outside the sandbox, so in a vault that hides something from AI only you can turn it on. An agent can turn it off.
 User-scope servers (`~/.claude.json`) and plugins (`~/.claude/settings.json`) are loaded; project and local scope never are, because the session's working directory is the vault and a `.mcp.json` in your notes would otherwise run on its own.
 
 `email.enabled` and `email.address` are described in [inbox by email](../daemon/email.md); only the owner device sends and reads mail.

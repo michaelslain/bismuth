@@ -40,6 +40,9 @@ test("an agent's own file asks for a worktree, by the name in it or the name of 
     plugin(true, { 'agents/theirs.md': '---\nname: theirs\nisolation: worktree\n---\n' })
     for (const type of ['named', 'file', 'mine', 'p:theirs']) expect(agentAsksWorktree(type, vault), type).toBe(true)
     for (const type of ['plain', 'general-purpose', '']) expect(agentAsksWorktree(type, vault), type).toBe(false)
+    // a copy without the hidden notes serves such an agent, except beside a hook of the person's own, which copies all
+    expect(toolWriteRefusal('Agent', { prompt: 'x', subagent_type: 'mine' }, vault, writeReach(vault))).toBeUndefined()
+    put(join(vault, '.claude/settings.json'), HOOK)
     expect(toolWriteRefusal('Agent', { prompt: 'x', subagent_type: 'mine' }, vault, writeReach(vault))).toContain('worktree')
     expect(toolWriteRefusal('Agent', { prompt: 'x', subagent_type: 'plain' }, vault, writeReach(vault))).toBeUndefined()
 })

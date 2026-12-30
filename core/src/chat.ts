@@ -20,6 +20,7 @@ import {
     withOtherVaults,
     changedElsewhere,
     noSandboxRefusal,
+    unnamedRefusal,
     type DenyEntry,
 } from './visibility'
 import { readDaemonSessionIds } from './daemon'
@@ -486,9 +487,9 @@ async function createSession(
         })
         return null
     }
-    // No OS sandbox on this platform (Windows): hidden notes could not be kept from the session's
-    // shell, so refuse the chat rather than run unprotected. A held turn has no shell (spawn.ts).
-    const noSandbox = turnHold(cwd) ? null : noSandboxRefusal(denyEntries)
+    // A hidden file that no rule can name, or no OS sandbox on this platform (Windows): it could not be kept from the
+    // session's shell, so refuse the chat rather than run unprotected. A held turn has no shell (spawn.ts).
+    const noSandbox = turnHold(cwd) ? null : (unnamedRefusal(denyEntries) ?? noSandboxRefusal(denyEntries))
     if (noSandbox !== null) {
         sink({
             type: 'error',
@@ -665,6 +666,12 @@ async function replaceQuery(session: ChatSession): Promise<void> {
     }
     // Closed or ended while the list was built: nothing to respawn.
     if (sessions.get(session.id) !== session) return
+    const unnamed = turnHold(session.cwd) ? null : unnamedRefusal(denyEntries)
+    if (unnamed) {
+        session.sink({ type: 'error', code: 'visibility-refused', binary: 'claude', message: unnamed })
+        closeChat(session.id)
+        return
+    }
     session.deniedEntries = denyEntries
     // The old query's cards go with it, so none is answered late or replayed on a reload.
     denyAllPending(session)

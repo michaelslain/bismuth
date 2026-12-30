@@ -7,6 +7,7 @@ import {
     redactSnapshot,
 } from '../relay'
 import { listWindows, resolveTarget, sendCommand } from '../uiControl'
+import { shownItems } from '../server/agentFeeds'
 import { isUiControlAllowed } from '../commands'
 import { getFileAccess } from '../fileAccess'
 import { OPEN_USAGE, resolveOpenTarget } from '../openTarget'
@@ -106,9 +107,15 @@ export default function relayRoutes(
         // relay.ts for the field-by-field classification.
         'GET /relay/snapshot': async req => {
             const snap = relaySnapshot()
-            return ok(
-                requestChannel(req) === 'owner' ? snap : redactSnapshot(snap),
-            )
+            const channel = requestChannel(req)
+            if (channel === 'owner') return ok(snap)
+            // a session's folder or name may still name a hidden note
+            const redacted = redactSnapshot(snap)
+            const denied = await ctx.denyEntriesAfterRead(req)
+            return ok({
+                sessions: await shownItems(ctx.cfg.vault, channel, denied, redacted.sessions),
+                subagents: await shownItems(ctx.cfg.vault, channel, denied, redacted.subagents),
+            })
         },
 
         // App-control read surface (see core/src/uiControl.ts) — the ONLY channel that drives a running
@@ -120,7 +127,13 @@ export default function relayRoutes(
         // Every connected window (id, distinct label, active tab, tab count). Empty [] when none are open.
         'GET /ui/windows': async req => {
             const windows = listWindows()
-            return ok(requestChannel(req) === 'owner' ? windows : redactWindows(windows))
+            const channel = requestChannel(req)
+            if (channel === 'owner') return ok(windows)
+            // a tab's id can be the path it shows
+            const redacted = redactWindows(windows)
+            const tabs = redacted.flatMap(w => (w.activeTabId ? [w.activeTabId] : []))
+            const shown = new Set(await shownItems(ctx.cfg.vault, channel, await ctx.denyEntriesAfterRead(req), tabs))
+            return ok(redacted.map(w => (w.activeTabId && !shown.has(w.activeTabId) ? { ...w, activeTabId: null } : w)))
         },
 
         // Relay one command to a window and return its {ok, result|error}. `windowId` picks a specific

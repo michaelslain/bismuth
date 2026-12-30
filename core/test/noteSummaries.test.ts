@@ -218,3 +218,29 @@ describe('a build that cannot run', () => {
         expect(readFileSync(file, 'utf-8')).toContain('a.md')
     })
 })
+
+describe('buildSummaries for a run that may not see every note', () => {
+    test('a kept entry is neither dropped nor rewritten, and every turn carries the hold', async () => {
+        const vault = makeVault({ 'seen.md': 'a trip to Lyon', 'kept.md': 'the diary' })
+        const file = join(tempDir('summaries-kept-'), 's.jsonl')
+        const kept = JSON.stringify({ path: 'kept.md', hash: 'older', summary: 'KEPT', points: [] })
+        put(file, `${kept}\n${JSON.stringify({ path: 'gone.md', hash: 'x', summary: 'G', points: [] })}\n`)
+        const turns: HeadlessTurn[] = []
+        const hold = { vaults: [vault], channel: 'chat' as const }
+        const r = await buildSummaries(
+            { vault, file, paths: ['seen.md'], keeps: p => p === 'kept.md', hold, readText: async () => 'a trip to Lyon', chatProvider: 'opencode' },
+            {
+                installed: () => ['opencode'],
+                runTurn: async t => {
+                    turns.push(t)
+                    return '{"path": "seen.md", "summary": "A trip.", "points": []}'
+                },
+            },
+        )
+        expect(r).toMatchObject({ total: 1, summarised: 1, removed: 1 })
+        expect(turns.map(t => t.hold)).toEqual([hold])
+        const stored = await loadSummaries(vault, file)
+        expect([...stored.keys()].sort()).toEqual(['kept.md', 'seen.md'])
+        expect(stored.get('kept.md')!.summary).toBe('KEPT')
+    })
+})

@@ -86,8 +86,8 @@ export type MemoryInjectionMode =
  * How a backend's VISIBILITY GATE (docs/vault/visibility.md) is enforced on ONE channel (chat or
  * daemon) — never a blanket claim spanning both, and never a claim spanning platforms:
  *  - "native":       the CLI's own policy/sandbox layer enforces it (Claude Code's
- *                    managedSettings.permissions.deny + sandbox.filesystem.denyRead +
- *                    disallowedTools + a live canUseTool, together — see catalog CLAUDE below).
+ *                    managedSettings.permissions.deny + sandbox.filesystem.denyRead + the hooks of
+ *                    agentWriteGuard.ts + a live canUseTool, together — see catalog CLAUDE below).
  *  - "wrapper-macos": Bismuth wraps the spawned process in an OS-level read-deny sandbox
  *                    (agentBackends/sandboxWrapper.ts, Seatbelt/`sandbox-exec`). The suffix IS the
  *                    precondition: on any non-Darwin host, when `sandbox-exec` is missing, or when
@@ -242,8 +242,7 @@ export interface BackendDescriptor {
 
 /**
  * Claude Code — the default backend, driven by core/src/chat.ts through a long-lived Agent-SDK
- * `query()` per chat. The only backend that supports every surface, and (importantly) the only one
- * that can enforce the vault visibility gate.
+ * `query()` per chat. The only backend that supports every surface.
  */
 const CLAUDE: BackendDescriptor = {
     id: 'claude',
@@ -276,8 +275,8 @@ const CLAUDE: BackendDescriptor = {
         subagents: true,
         daemon: true,
         // "native" on both channels: chat.ts and daemon/session.ts each set
-        // managedSettings.permissions.deny + sandbox.filesystem.denyRead + disallowedTools together
-        // (chat additionally layers a live canUseTool check) — verified live, repeatedly, by two
+        // managedSettings.permissions.deny + sandbox.filesystem.denyRead + agentWriteGuard.ts's hooks
+        // together (chat additionally layers a live canUseTool check) — verified live, repeatedly, by two
         // independent passes (docs/vault/visibility.md's Step-0 spike + the design pass's red team).
         visibilityGate: { chat: 'native', daemon: 'native' },
         // Applies sandbox.filesystem.denyRead itself when enabled — never a wrap TARGET.
@@ -438,13 +437,11 @@ const OPENCODE: BackendDescriptor = {
  *  - relayReporting: "hooks", subagents: true — Codex's hook system is (per the research) nearly
  *    isomorphic to Claude Code's, including SubagentStart/SubagentStop with real agent_id/agent_type
  *    — see agentBackends/codexHooks.ts's project-scoped `.codex/hooks.json` generator.
- *  - daemon: true, visibilityGate.daemon "none" — a Codex daemon backend exists
+ *  - daemon: true, visibilityGate.daemon "native" — a Codex daemon backend exists
  *    (daemon/src/daemon/codexSession.ts, also a direct subprocess driver — no SDK there either,
- *    which matters even more for a workspace that compiles to a standalone binary), but it can
- *    only ever be SELECTED for a vault with zero hidden notes: resolveDaemonBackend
- *    (daemon/src/daemon/session.ts) is the one chokepoint that enforces this and refuses Codex
- *    (degrading to Claude) the moment any note is hidden, because Codex has no equivalent of
- *    Claude's managedSettings/sandbox/disallowedTools triple.
+ *    which matters even more for a workspace that compiles to a standalone binary). In a vault
+ *    that hides something it runs under the same permission profile as the chat, and a run whose
+ *    profile is not proved goes to Claude instead (daemon/src/daemon/session.ts).
  *  - mcp: "cli" — `codex mcp add` already exists (agentBackends/mcpRegistrars.ts, pre-existing —
  *    not duplicated here).
  *  - memory: "agentsMd" — `codex exec` has no system-prompt flag; a managed block in the vault's
@@ -487,9 +484,11 @@ const CODEX: BackendDescriptor = {
         // 71), so Bismuth's wrapper cannot apply. Its own permission profile carries the hidden paths
         // instead (confinement.ts, codexConfinementArgs), and confinement.ts opens each one through
         // `codex sandbox` once per binary and hidden set, refusing the chat when a Codex too old to know the rule
-        // lets one open. daemon: "none": resolveDaemonBackend (daemon/src/daemon/session.ts) refuses
-        // Codex the moment any note is hidden and degrades to Claude.
-        visibilityGate: { chat: 'native', daemon: 'none' },
+        // lets one open.
+        // daemon: "native": the same profile, built and proved the same way at the start of every run, on the
+        // machine it runs on, judged by what the daemon may not read. That start-up proof is all it rests
+        // on: no daemon run has been recorded live. A run it refuses goes to Claude.
+        visibilityGate: { chat: 'native', daemon: 'native' },
         // Verified from codex's own source (codex-rs/sandboxing/src/seatbelt.rs): it applies its own
         // Seatbelt profile when sandboxed. Per R1 (profiles don't nest), this backend can never be a
         // wrap target.

@@ -3,10 +3,26 @@
 // `bismuth import anki`: convert an Anki package into flashcard bases inside the --vault.
 import type { CommandMap } from '../types'
 import { out, flag, bool, fail, positionals, requireVault } from '../args'
+import { resolve } from 'node:path'
+import { leadsTo } from '../../../core/src/visibility'
+import { agentVaults, cliGateChannel, closedPlaceCheck } from '../../../core/src/visibilityCliGate'
 import { importObsidian } from '../obsidianImport'
 
 /** Not SIGHUP, which `nohup` has the command ignore. */
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM'] as const
+
+/** An agent writes no copy, and no report beside it, over or into a hidden note or folder, also where its path is
+ *  the default one, which no argument names. What the source holds is judged by the import (`mayCopyFrom`). */
+async function refuseClosedCopy(folder: string, named: string | undefined, args: string[]): Promise<void> {
+    const channel = cliGateChannel()
+    if (!channel) return
+    const out = resolve(named ?? `${resolve(folder)}-bismuth`)
+    for (const vault of agentVaults(['import', 'obsidian', ...args])) {
+        const isClosed = await closedPlaceCheck(vault, channel)
+        const hit = [out, `${out}.conversion-report.md`].find(p => isClosed(leadsTo(p), false))
+        if (hit !== undefined) fail(`refused: ${hit} is off-limits to AI sessions. Pass another folder with --out`)
+    }
+}
 
 export const commands: CommandMap = {
     'import obsidian': {
@@ -17,6 +33,7 @@ export const commands: CommandMap = {
             const [folder] = positionals(args)
             if (!folder) fail('<folder> required: the Obsidian vault to convert')
             // stopped once, it takes back what it wrote; a second time, it ends at once
+            await refuseClosedCopy(folder, flag(args, 'out'), args)
             const stop = new AbortController()
             const abort = () => {
                 for (const s of STOP_SIGNALS) process.off(s, abort)

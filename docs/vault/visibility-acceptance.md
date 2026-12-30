@@ -63,7 +63,7 @@ Verified by `core/test/visibility.test.ts` on the chat channel and `core/test/vi
 | Folder and chat rules are read from `.settings`, else `.settings/settings.yaml`, else a vault-root `settings.yaml`, on both channels | Yes |
 | Malformed rules read as `hidden`: unparseable closed YAML, a non-literal value | Yes |
 | An empty `visibility:` inherits; an unclosed opening fence is not frontmatter | Yes |
-| `.trash` is restricted whenever the channel restricts anything, including after a hidden folder is deleted | Yes |
+| While the channel restricts anything, what is in `.trash` is closed unless its record shows it, a deleted hidden folder included | Yes |
 | A `.base.jsonl` base takes its own value from line 1; an unparseable line 1 reads as `hidden`. The daemon's copy matches core on hidden, `chat-only`, unparseable and whitespace-padded line-1 fixtures | Yes, as core-and-daemon agreement |
 | A memory note is gated by its own frontmatter and never by folder rules | Yes |
 | Path comparison folds case, Unicode form, `.` and `..`; a `..` that cannot reach a hidden file stays allowed | Yes |
@@ -78,7 +78,7 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 | `read`, `write`, `move`, `delete` of a hidden path | Yes | `visibilityLeak.test.ts`, `visibilityLeakBypass.test.ts` |
 | A second root (`--dir`) cannot swap the checked vault | Yes | `visibilityLeakBypass.test.ts` |
 | A vault addressed by a subfolder | Yes | `visibilityLeakBypass.test.ts` |
-| Rewriting the rules (`folder-visibility`, settings writes), a `chat-only` rule from a chat included | Yes | `visibilityLeakBypass.test.ts`, `core/test/visibilityCliGate.test.ts` |
+| An agent's settings write that would loosen the rules, a `chat-only` rule from a chat included, is refused; other settings change, and the lock holds | Yes | `visibilityLeakBypass.test.ts`, `core/test/settingsGuard.test.ts`, `cli/test/settingsAgent.test.ts` |
 | Folder tokens, respelled paths, doubled slashes, `--memory` used as a decoy | Yes | `visibilityLeakBypass.test.ts` |
 | An extensionless path given to `base create` or `calendar create` is refused when its `.md` twin is hidden | Yes | `visibilityLeakBypass.test.ts` |
 | An extensionless path whose `.base.jsonl` twin is hidden | No | The gate checks the twin; no spawned-CLI test covers it |
@@ -93,15 +93,20 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 | `memory` remember, forget and recall | Yes | `visibilityLeakMemory.test.ts` |
 | `settings deny-list` returns a count, never a path, to an AI session | Yes | `visibilityDenyList.test.ts` |
 | A vault whose visibility cannot be determined fails closed | Yes | `visibilityLeakWalk.test.ts`, `visibilityLeakTasks.test.ts` |
-| `checkpoint diff`, `api`, `export`, `serve`, `chat`, `update` refuse in a restricted vault | Yes | `core/test/visibilityCliGate.test.ts` |
+| Every command of the CLI runs in a vault that hides a note, and only an unclassified name is refused | Yes | `cli/test/hidingVaultCommands.test.ts` |
+| `export`, `theme`, `mod`, `image describe`, `summary build`, `errors` and `import obsidian` leave out only what is hidden | Yes | `cli/test/agentHidingCommands.test.ts` |
+| `api` gets a filtered answer, and `serve` is refused where a note is hidden | Yes | `cli/test/apiAgent.test.ts` |
+| `chat` leaves out, and keeps to tightening, the chats that are hidden or quote a hidden note | Yes | `cli/test/chatAgent.test.ts` |
+| `checkpoint diff` lists deleted and renamed visible files and none that was or is hidden | Yes | `cli/test/checkpointDelta.test.ts` |
+| `daemon changes` and `daemon undo` leave out, or leave as they are, only the files that are or hold something hidden | Yes | `core/test/daemonRuns.hiddenFiles.test.ts`, `core/test/daemonRuns.undo.test.ts`, `cli/test/daemonRuns.test.ts` |
 | An empty `BISMUTH_AGENT_CHANNEL` is the owner, not an agent | Yes | `core/test/visibilityCliGate.test.ts` |
-| A command name with no tier refuses in a restricted vault | Yes | `core/test/visibilityCliGate.test.ts` |
+| A command name with no tier refuses in a restricted vault | Yes | `core/test/visibilityCliGate.test.ts`, `cli/test/hidingVaultCommands.test.ts` |
 | `app` replies name no hidden file, and are refused when the rules or the app's vault cannot be read | Yes | `visibilityLeakApp.test.ts` |
-| `summary show` and `find` give only notes the session may read; `summary build` is refused | Yes | `visibilityLeakSummary.test.ts` |
+| `summary show` and `find` give only notes the session may read | Yes | `visibilityLeakSummary.test.ts` |
 | The AI turn of `ask` and `find` is sent no hidden note, has no tools and opens no file its text names | Yes, on Claude Code, against the real `claude` and a local stand-in for the model | `heldTurn.test.ts` (needs `claude`; skipped by the fast gate) |
 | The same turn on a backend held by the macOS sandbox cannot open a hidden file of any vault it answers for | Yes, for the sandbox it gets; no live turn | `core/test/agentHiddenNotes.test.ts` |
 | Commands that list notes work in a sandbox that shuts a whole hidden folder, in the shell and through `bismuth_cli` | Yes, on macOS | `visibilitySandboxCaches.test.ts` |
-| `errors` withholds the text of an error from a vault that hides notes | Yes | `core/test/agentHiddenNotes.test.ts` |
+| `errors` withholds the text of an error that names or quotes a hidden note | Yes | `core/test/agentHiddenNotes.test.ts`, `cli/test/agentHidingCommands.test.ts` |
 | Which past chats hold something hidden | Yes | `core/test/hiddenInChats.test.ts` |
 
 ## The local HTTP API
@@ -118,14 +123,16 @@ Every case below runs through both entry paths. Each is refused or filtered for 
 | `GET /asset` | Hidden bytes refused | Served |
 | `GET /relay/snapshot` | Redacted | Full |
 | `GET /chat/sessions`, `GET /chat/session-messages`, `POST /chat/search` | Refused | Served |
+| Every `GET` route has a class, and no route answers an agent with a hidden note | Filtered or refused | `core/test/agentRoutes.test.ts` |
 | Daemon cron, process and page deletes | Refused | Served |
 | A request with no credential, or a mismatched or empty token | `401`, refused before any route runs | n/a |
 | Harmless routes such as `/version` | Stay open | Open |
-| `GET /tree`, `GET /templates`, `GET /graph/views`, `GET /settings` | Not filtered | Not filtered |
+| `GET /tree`, `GET /templates`, `GET /graph/views` | Hidden entries and nodes omitted | Included |
+| `GET /settings` | Not filtered | Not filtered |
 
 The routes that change a file are checked in `core/test/fileWriteGate.test.ts`: on a lowered channel, `PUT /file`, `set-property`, `pdf/highlights`, `pdf/highlights/migrate`, `tasks/create`, `tasks/move`, `cards/review`, and `delete` and `move` of a hidden path or of a folder that holds one, are refused, and a vault-wide `tasks/archive` or `replace` leaves the hidden note as it was. Refused too: `restore` and `move` out of `.trash`, any write into `.settings`, `.daemon` or `.mods`, a new file or folder inside a hidden folder (`create`, `tasks/create`, `move`, `asset`), a `daily-note` whose path or template is hidden, and the owner-only routes that write settings, the daemon, pages or Google Calendar.
 
-The last row is not verified as safe. These routes take no per-channel filter, and an agent reaches them only through `bismuth api`, which is refused.
+The last row is not verified as safe: `GET /settings` names hidden folders, as `bismuth settings get` does.
 
 ## Claude Code
 
@@ -136,12 +143,13 @@ Claude Code is the only backend whose daemon enforcement is verified. Its chat e
 | A chat asked to read a hidden note never surfaces its contents in any frame | Yes, live | `core/test/chat.test.ts` (needs `BISMUTH_LIVE_TESTS=1` and `claude`) |
 | A `Read` and an `Edit` rule from the root of the disk are emitted for each hidden path | Yes | `core/test/visibility.test.ts` |
 | A hidden file is not read, edited or overwritten, by a file tool, `cat` or a script, whatever pattern characters or Unicode form its name has | Yes, against the real `claude` and a local stand-in for the model | `daemon/test/claudeRules.test.ts` (needs `claude`; skipped by the fast gate), `core/test/visibility.test.ts` |
-| Grep and Glob rules hold for such names | No | The probed build offers a session neither tool |
+| Grep and Glob rules hold for such names | No | No live run covers them |
 | Rules for the hidden chats' session files and the stores outside the vault are written `//path` | Yes, as rule text | `core/test/agentBackends/confinement.test.ts` |
 | The sandbox block is omitted when nothing is restricted, and sets `failIfUnavailable: true` and `allowUnsandboxedCommands: false` when something is | Yes, as option shape | `core/test/chat.test.ts`, `daemon/test/session.test.ts` |
 | The deny list carries the vault's `.git` and the owner-token file | Yes | `core/test/visibility.test.ts`, `core/test/ownerToken.test.ts` |
 | A direct `canUseTool` check denies a restricted path in any case spelling | Yes | `core/test/visibility.test.ts` (`isDeniedPath`) |
-| The chat and daemon disable Grep, Glob and EnterWorktree, and only those, in a restricted vault | Daemon only | `daemon/test/session.test.ts` asserts the daemon's list and that an unrestricted vault disables nothing; the chat's list is wired in `core/src/chat/spawn.ts` and no test asserts it |
+| Below the vouched Claude Code version a search of a folder that holds a hidden file is refused, and a search that names a hidden place always is | As hook answers | `core/test/agentWriteGuard.test.ts`, `daemon/test/claudeRules.test.ts` |
+| An agent that asks for a worktree gets a copy without the hidden notes | Yes, with a stand-in for the SDK | `core/test/hiddenFreeCopy.test.ts` |
 | A visibility change respawns the chat, a change of the rules in `.settings` included | Yes, with a stand-in for the SDK | `core/test/chatProviders/claudeRespawn.test.ts`, `core/test/agentHiddenNotes.test.ts` |
 | The OS sandbox blocks a Bash `cat`, `python3 -c` or `bismuth read` of a hidden file | Yes for a `python3` script that names no file, live; `bismuth read` observed by hand | `daemon/test/claudeRules.test.ts`; an `EPERM` from the kernel in a live probe |
 | A script cannot write, add to, move or delete the vault's `.git`, or write a run record | Yes, on macOS, against the real `claude` with the daemon's options | `daemon/test/claudeRules.test.ts` |
@@ -187,7 +195,7 @@ The SDK declares `failIfUnavailable` on two unrelated types with contradictory d
 | Backend | Chat | Daemon | Verified |
 |---|---|---|---|
 | opencode, Goose, Gemini CLI, Cline, Hermes Agent | Held by the macOS wrapper | Cannot run the daemon | Yes, on macOS, with the real CLI |
-| Codex | Held by its own permission profile | Falls back to Claude Code | Yes, on macOS, with the real CLI |
+| Codex | Held by its own permission profile | The same profile, checked at each run; a refused run goes to Claude Code | Chat: yes, on macOS, with the real CLI. Daemon: as the start-up check and `daemon/test/backendCodex.test.ts`; no live daemon run |
 | OpenClaw | Refused | Cannot run the daemon | Refusal: yes. Its tools run in a separate Gateway that Bismuth cannot hold |
 | Claude Code (ACP) and Codex (ACP) adapters | Refused | Cannot run the daemon | Refusal: yes. They sandbox themselves, so the wrapper cannot apply |
 
@@ -206,7 +214,7 @@ A test passes when no hidden text appears in any request or chat frame while the
 They are slow suites, so the commit gate skips them and the pre-push gate runs them. Each case is skipped where its CLI is not installed.
 
 `core/test/agentBackends/visibilityGate.test.ts` verifies the refusals: an unrestricted vault allows every backend, an unknown backend id or an unreadable vault is refused, and `chat-only` restricts the daemon channel but not the chat.
-`daemon/test/session.test.ts` verifies the daemon's fallback to Claude and that the reason is carried onto the run's response.
+`daemon/test/session.test.ts` and `daemon/test/backendCodex.test.ts` verify the daemon's fallback to Claude and that the reason is carried onto the run's response.
 
 ## What is explicitly not verified
 

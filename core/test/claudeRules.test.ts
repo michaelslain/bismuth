@@ -152,7 +152,7 @@ describe('the file tools beside a shell that may not write', () => {
             ((await before({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path }, cwd: vault } as never, 't', { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecision: string } }).hookSpecificOutput?.permissionDecision
         expect(await decided('L.md')).toBe('deny')
         // ones that are not hidden stay the person's to allow
-        for (const p of ['/opt/no-such/a', '.settings', '.daemon/processes/p.md']) expect(await decided(p), p).toBe('ask')
+        for (const p of ['/opt/no-such/a', '.daemon/processes/p.md']) expect(await decided(p), p).toBe('ask')
         expect(await decided('open.md')).toBeUndefined()
     })
 

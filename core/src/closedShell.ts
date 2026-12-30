@@ -13,7 +13,7 @@ import { buildShellProfile, SANDBOX_EXEC_PATH, setProfileEnv } from './agentBack
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
 import { loadedSettings, type Settings, type SettingSource } from './claudeSettings'
-import { hidesAnything, leadsTo, OTHERS_SHUT, realOr, sandboxForms, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers, storesOfOthers, vaultsThatHide, type DenyEntry } from './visibility'
+import { closedWhole, foldedOfOthers, hidesAnything, leadsTo, OTHERS_SHUT, realOr, sandboxForms, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers, storesOfOthers, vaultsThatHide, type DenyEntry } from './visibility'
 
 type Env = Record<string, string | undefined>
 
@@ -276,9 +276,14 @@ export function closedShell(entries: DenyEntry[], vaultRoot: string, { env = pro
     const settings = loadedSettings(vaultRoot, sources)
     if (hasOwnSandbox(settings, sources?.length ?? 3)) {
         const there = (paths: string[]) => sandboxForms(isMac ? paths : paths.filter(p => existsSync(p)))
-        // it goes in one argument with the rules of the session, which this sandbox goes by too: they do for what is too much
-        const all = there(shut)
-        const places = Buffer.byteLength(JSON.stringify(all)) <= MOST_BYTES ? all : there(storesOfOthers(entries))
+        // it goes in one argument with the rules of the session, so where that is too much, folders are closed in place of
+        // many files, and then those vaults whole
+        const fits = (paths: string[]) => Buffer.byteLength(JSON.stringify(paths)) <= MOST_BYTES
+        const stores = storesOfOthers(entries)
+        const choices = [shut, [...foldedOfOthers(entries), ...stores]].map(there)
+        const roots = vaultsThatHide(entries).map(realOr)
+        const outside = shut.filter(p => !roots.some(r => isWithin(p, r)))
+        const places = choices.find(fits) ?? there([...roots.flatMap(r => closedWhole(r, realOr(vaultRoot))), ...outside, ...stores])
         return { env: {}, settings: { sandbox: { filesystem: { denyRead: places, denyWrite: [...places, ...there(kept)] } } } }
     }
     // started from such a shell itself, which holds all that it starts: there no script can be written

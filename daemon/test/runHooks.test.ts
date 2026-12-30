@@ -140,8 +140,8 @@ test('hooks: a recorder that throws never reaches the session', async () => {
 test('buildQueryOptions hooks the recorder in only for a recorded run', () => {
     const ctx = { root: '/vault', name: 'Atlas', memoryDir: '/vault/.daemon/memory' } as unknown as VaultContext
     const tools = { persona: 'p' }
-    expect(buildQueryOptions(ctx, undefined, undefined, tools).hooks).toBeUndefined()
-    expect(buildQueryOptions(ctx, { model: 'haiku' }, undefined, tools).hooks).toBeUndefined()
+    // the check of a write of the settings is there for every session, and is all an unrecorded one has
+    for (const opts of [undefined, { model: 'haiku' }]) expect(Object.keys(buildQueryOptions(ctx, opts, undefined, tools).hooks ?? {})).toEqual(['PreToolUse'])
     const o = buildQueryOptions(ctx, { recorder: fake().rec }, undefined, tools)
     expect(Object.keys(o.hooks ?? {}).sort()).toEqual(['PostToolUse', 'PostToolUseFailure', 'PreToolUse'])
 })

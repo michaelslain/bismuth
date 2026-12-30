@@ -18,7 +18,7 @@ import {
     resolveChatVisibility,
     type ChatVisibility,
 } from '@bismuth/memory'
-import { ignoreBrokenSettings, setChatVisibilityEntries } from './settings'
+import { ignoreBrokenSettings, setChatVisibilityEntries, type SettingsWriter } from './settings'
 import {
     invalidateChatVisibility,
     listChatSessionIdsInScope,
@@ -45,12 +45,13 @@ export async function setChatVisibility(
     vault: string,
     target: ChatVisibilityTarget,
     level: ChatVisibility | null,
+    writer: SettingsWriter = {},
 ): Promise<void> {
     const isDefault = 'default' in target
     const key = isDefault ? CHAT_DEFAULT_KEY : target.sessionId
     const value =
         level === null || (isDefault && level === 'all') ? undefined : level
-    await setChatVisibilityEntries(vault, [[key, value]])
+    await setChatVisibilityEntries(vault, [[key, value]], writer)
     invalidateChatVisibility()
     const chats = await readChatVisibility(vault)
     if (chats.ok) {

@@ -2,17 +2,24 @@
 // Where the file tools of an agent session may write in a vault that hides something. A session's sandbox
 // holds its shell alone: Claude Code runs Write, Edit and NotebookEdit itself, outside the sandbox, so
 // without this check they reach what the shell cannot, such as `~/Library/LaunchAgents`, whose programs run
-// with no limits and could read the hidden notes.
+// with no limits and could read the hidden notes. A place outside what the shell may write goes by the rule of
+// the `bismuth` command (outsideWrite.ts): a new file in a temp folder, a place the person always allows or
+// full auto needs no yes, and for any other the person is asked.
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { claudeProjectDirs } from '../../memory/src/chatVisibility'
 import { claudeConfigDir, claudeMemoryDir, type SettingSource } from './claudeSettings'
 import { agentAsksWorktree, makesOwnWorktrees } from './claudeWorktrees'
+import { findVaultRoot } from './findVaultRoot'
+import { isFreePlace } from './freePlace'
+import { fullAutoOf } from './fullAuto'
+import { outsideWriteAt, type OutsideWrites } from './outsideWrite'
+import { canAllowAlways, isAlwaysAllowed, touchesOwnFolder, type Command } from './outsideWriteStore'
 import { calledSkill } from './sessionSkills'
 import {
-    AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, gitHistoryPaths, normalizeForCompare, runFolders, sandboxAllowWrite, vaultWriteProtectedPaths,
-    type DenyEntry,
+    AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, gitHistoryPaths, isDeniedPath, normalizeForCompare, runFolders, sandboxAllowWrite, vaultWriteProtectedPaths,
+    type DenyEntry, type VisibilityChannel,
 } from './visibility'
 
 /** The input key that names the file, by tool. */
@@ -71,6 +78,13 @@ export type WriteReach = {
     learnSkills?: () => Promise<void>
     /** Places no file tool may write, whatever the person allows. See {@link holdHidden}. */
     hidden?: string[]
+    /** What the session hides, and from whom: for the searches and the copies, and for a place outside. */
+    entries: DenyEntry[]
+    channel: VisibilityChannel
+    /** Whether the session's Claude Code leaves a hidden file out of Grep and Glob (`claudeSearchesSkipHidden`). */
+    skipsHidden?: boolean
+    /** Asks the person about a write outside, where one is there to answer (outsideAsk.ts). */
+    ask?: (asked: OutsideWrites, command: Command) => Promise<'allow' | 'deny' | 'waiting'>
 }
 
 /**
@@ -87,6 +101,8 @@ export function writeReach(
     return {
         vaultRoot,
         sources,
+        entries,
+        channel: 'daemon',
         open: [vaultRoot, tmpdir(), '/tmp', ...sandboxAllowWrite(), ...more].flatMap(bothSpellings),
         closed: [...readOnly, ...gitHistoryPaths(vaultRoot, entries), ...runFolders(vaultRoot)].map(p => normalizeForCompare(p)),
     }
@@ -112,7 +128,7 @@ export function chatWriteReach(vaultRoot: string, entries: DenyEntry[] = [], sou
         readOnly: [...AGENT_PROTECTED_PATHS, ...CLAUDE_PROJECT_CODE].flatMap(p => bothSpellings(join(vaultRoot, p))),
         more: [join(claudeConfigDir(), 'plans'), ...projects.map(p => join(p, 'memory')), ...[claudeMemoryDir() ?? []].flat()],
     })
-    return { ...reach, skills: new Set() }
+    return { ...reach, channel: 'chat', skills: new Set() }
 }
 
 /** `reach` with every place that `entries` hide shut to the file tools, for a session whose permission rules do not
@@ -130,7 +146,7 @@ export function hiddenRefusal(tool: string, input: unknown, cwd: string, { hidde
     if (hidden === undefined || typeof path !== 'string') return undefined
     const places = spellings(path).map(p => landing(p, cwd || vaultRoot))
     if (places.every(at => at !== null && !hidden.some(p => isWithin(normalizeForCompare(at), p)))) return undefined
-    return 'This file is off-limits to AI sessions by the visibility settings of this vault. Do not try to reach it another way.'
+    return HIDDEN_PLACE
 }
 
 /** {@link CLAUDE_PROJECT_CODE} in any folder, as {@link normalizeForCompare} writes it. Claude Code runs what a skill in a
@@ -162,54 +178,125 @@ function landing(path: string, cwd: string): string | null {
     return climbsFromLink(home.startsWith(sep) ? home : `${cwd}${sep}${home}`) ? null : writePlace(resolve(cwd, home))
 }
 
-/**
- * Why a file tool may not write `path`, in words for the model, or undefined when it may. `cwd` is the folder
- * a relative path starts from. What counts is where the write lands, so a link in the vault opens nothing
- * outside it.
- */
-export function writeRefusal(path: string, cwd: string, reach: WriteReach): string | undefined {
-    return spellings(path).map(p => refusalAt(landing(p, cwd), reach)).find(r => r !== undefined)
+const HIDDEN_PLACE = 'This file is off-limits to AI sessions by the visibility settings of this vault. Do not try to reach it another way.'
+
+const OWN_FOLDER_REFUSAL =
+    'No agent may write in the folder where Bismuth keeps its own files: they keep hidden notes hidden. Do not try another way: say what you wanted to change.'
+
+const CLOSED_REFUSAL =
+    'This vault hides notes from AI, so an agent cannot change its settings, its background processes, ' +
+    'its git history, the records of its runs or another file that sets what runs in it. ' +
+    'Do not try another way: say what you wanted to change.'
+
+const UNTOLD_REFUSAL =
+    'It cannot be told where this path leads: its links go in a circle, or a `..` follows one. Name the file by the path it really has.'
+
+/** The places a file tool may write, besides the settings: `open` for what the shell may write too, `allowed` for a
+ *  place outside that needs no yes, `ask` for one that needs the person's, `never` for one no yes opens. */
+export type PlaceVerdict =
+    | { kind: 'open' | 'allowed' }
+    | { kind: 'never' | 'untold'; reason: string }
+    | { kind: 'ask'; landing: string; asked: OutsideWrites; reason: string }
+
+/** Folders that the system runs programs from, or takes its orders from, beside each whose name starts with a dot. */
+function programFolders(): string[] {
+    const home = homedir()
+    const system = ['/etc', '/private/etc', '/usr', '/bin', '/sbin', '/lib', '/lib64', '/opt', '/boot', '/var/spool/cron', '/Library', '/System', '/Applications']
+    return [...system, ...['Library', 'Applications', 'bin', 'AppData'].map(n => join(home, n)), claudeConfigDir()].flatMap(bothSpellings)
 }
 
-function refusalAt(place: string | null, { open, closed }: WriteReach): string | undefined {
-    const folder = place === null ? undefined : open.find(f => isWithin(place, f))
-    if (place === null || folder === undefined)
-        return (
-            'This vault hides notes from AI, so files can be written only in the vault, in temp folders and in ~/Downloads. ' +
-            'A link in the vault does not open the place it leads to. Do not try another way: say what you wanted to write and where.'
-        )
+/** Whether something written at `path` may be run, or obeyed, outside every sandbox: a full auto or an always for a
+ *  folder around it says nothing about that. */
+export function runsPrograms(path: string): boolean {
+    const at = normalizeForCompare(path)
+    return path.split(sep).some(n => n.length > 1 && n.startsWith('.') && n !== '..') || programFolders().some(f => isWithin(at, normalizeForCompare(f)))
+}
+
+/** Whether an always for `yes` is one to the very place that `landing` is, where programs take their orders: the file,
+ *  its folder, or a folder above it inside such a place, with no name that starts with a dot between the two. */
+function isYesTo(yes: string, landing: string): boolean {
+    const allowed = resolve(yes)
+    if (allowed === landing) return runsPrograms(allowed)
+    return (
+        runsPrograms(allowed) &&
+        (allowed === dirname(landing) || (!programFolders().includes(allowed) && !relative(allowed, landing).split(sep).some(n => n.startsWith('.'))))
+    )
+}
+
+const within = (path: string, folders: string[]) => folders.some(f => isWithin(path, normalizeForCompare(f)))
+
+/** Where a write of a file tool that is given `path` stands. */
+function placeVerdict(path: string, cwd: string, reach: WriteReach): PlaceVerdict {
+    const place = landing(path, cwd)
+    if (place === null) return { kind: 'untold', reason: UNTOLD_REFUSAL }
     const at = normalizeForCompare(place)
-    if (closed.some(p => isWithin(at, p)) || NESTED_CODE.test(normalizeForCompare(place.slice(folder.length).replace(/^\/*/, '/'))))
-        return (
-            'This vault hides notes from AI, so an agent cannot change its settings, its background processes, ' +
-            'its git history, the records of its runs or another file that sets what runs in it. ' +
-            'Do not try another way: say what you wanted to change.'
-        )
-    return undefined
+    const folder = reach.open.find(f => isWithin(place, f))
+    if (folder !== undefined)
+        return within(at, reach.closed) || NESTED_CODE.test(normalizeForCompare(place.slice(folder.length).replace(/^\/*/, '/')))
+            ? { kind: 'untold', reason: CLOSED_REFUSAL }
+            : { kind: 'open' }
+    if (touchesOwnFolder(place)) return { kind: 'never', reason: OWN_FOLDER_REFUSAL }
+    const { vaultRoot } = reach
+    const unhidden = new Set(AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))).map(p => normalizeForCompare(p)))
+    if (isDeniedPath(reach.entries, place) || closedPlaces(reach.entries, vaultRoot).some(p => !unhidden.has(normalizeForCompare(p)) && isWithin(at, normalizeForCompare(p))))
+        return { kind: 'never', reason: HIDDEN_PLACE }
+    const other = findVaultRoot(place)
+    if (within(at, reach.closed) || (other !== null && within(at, AGENT_PROTECTED_PATHS.map(p => join(other, p)))))
+        return { kind: 'never', reason: CLOSED_REFUSAL }
+    const runs = runsPrograms(place)
+    if ((!runs && isFreePlace(place)) || isAlwaysAllowed(vaultRoot, place, runs ? yes => isYesTo(yes, place) : undefined) || (!runs && fullAutoOf(vaultRoot) === 'on'))
+        return { kind: 'allowed' }
+    const write = outsideWriteAt(vaultRoot, resolve(cwd, fromHome(path)))
+    if (write === null) return { kind: 'untold', reason: UNTOLD_REFUSAL }
+    const allow = canAllowAlways(write.place) && (!runs || runsPrograms(write.place)) ? write.place : place
+    return {
+        kind: 'ask',
+        landing: place,
+        asked: { vault: write.vault, writes: [{ ...write, landing: place }] },
+        reason:
+            `${place} is outside this vault, and writing there takes the person's yes. Do not try another way: say what you wanted to write and where. ` +
+            `They can allow it with \`bismuth link-writes allow '${allow.replaceAll("'", "'\\''")}'\` in their own terminal, and then it works.`,
+    }
+}
+
+const STRICTNESS = { open: 0, allowed: 1, ask: 2, untold: 3, never: 4 } as const
+
+/** Where a write to `path` stands, by the strictest of the ways it may be read. `cwd` is the folder a relative path
+ *  starts from. What counts is where the write lands, so a link in the vault opens nothing by itself. */
+export function writeVerdict(path: string, cwd: string, reach: WriteReach): PlaceVerdict {
+    return spellings(path).map(p => placeVerdict(p, cwd, reach)).reduce((a, b) => (STRICTNESS[b.kind] > STRICTNESS[a.kind] ? b : a))
+}
+
+/** Why a file tool may not write `path` without a yes, in words for the model, or undefined when it may. */
+export function writeRefusal(path: string, cwd: string, reach: WriteReach): string | undefined {
+    const verdict = writeVerdict(path, cwd, reach)
+    return 'reason' in verdict ? verdict.reason : undefined
+}
+
+/** The path a file tool's call names, or undefined for another call. */
+export function writtenPath(tool: string, input: unknown): string | undefined {
+    const path = ((input ?? {}) as Record<string, unknown>)[FILE_KEY[tool] ?? '']
+    return typeof path === 'string' && path !== '' ? path : undefined
 }
 
 export const WORKTREE_REFUSAL =
-    'This vault hides notes from AI, and a git worktree would hold a copy of them. Start the agent without `isolation`.'
-
-const AGENT_WORKTREE_REFUSAL =
-    'This vault hides notes from AI, and this agent asks for a git worktree of its own, which would hold a copy of them. Use another agent.'
-
-const WORKFLOW_REFUSAL =
-    'This vault hides notes from AI, and a WorktreeCreate hook in the Claude Code settings makes a copy of the vault ' +
-    'for any agent of a workflow that asks for one. Do the work without a workflow, and say that the hook is why.'
+    'This vault hides notes from AI, and a `WorktreeCreate` hook in your Claude Code settings or a plugin makes worktrees: ' +
+    'it would copy the vault, hidden notes included. Work without a worktree (no `isolation`, no workflow), and tell the person that this hook is why.'
 
 /**
- * Why a session may not make this tool call when it starts an agent in a git worktree, a copy of every note.
- * A session refuses to make a worktree (`WorktreeCreate` in agentWriteGuard.ts), but where the person has a
- * hook of their own for it, that one makes it all the same: so the call is refused, by what the agent's own
- * file asks for, and for a workflow, whose agents are not known before it runs, whenever there is such a hook.
+ * Why a session may not make this tool call when it starts an agent in a git worktree. A session makes a copy without
+ * the hidden notes for that (`WorktreeCreate` in agentWriteGuard.ts), but where the person has a hook of their own for
+ * it, that one runs too and copies every note: so the call is refused, by what it or the agent's own file asks for, and
+ * for a workflow, whose agents are not known before it runs. Entering a worktree that is there goes by the read rules.
  */
 export function worktreeRefusal(tool: string, input: unknown, reach: WriteReach): string | undefined {
     const call = (input ?? {}) as Record<string, unknown>
-    if (call.isolation === 'worktree') return WORKTREE_REFUSAL
-    if (typeof call.subagent_type === 'string' && agentAsksWorktree(call.subagent_type, reach.vaultRoot)) return AGENT_WORKTREE_REFUSAL
-    if (tool === 'Workflow' && makesOwnWorktrees(reach.vaultRoot, reach.sources)) return WORKFLOW_REFUSAL
-    return undefined
+    const asks =
+        call.isolation === 'worktree' ||
+        (typeof call.subagent_type === 'string' && agentAsksWorktree(call.subagent_type, reach.vaultRoot)) ||
+        tool === 'Workflow' ||
+        (tool === 'EnterWorktree' && typeof call.path !== 'string')
+    return asks && makesOwnWorktrees(reach.vaultRoot, reach.sources) ? WORKTREE_REFUSAL : undefined
 }
 
 const LATER_SKILL_REFUSAL =
@@ -239,12 +326,9 @@ export function toolWriteRefusal(tool: string, input: unknown, cwd: string, reac
     if (worktree !== undefined) return worktree
     const hidden = hiddenRefusal(tool, input, cwd, reach)
     if (hidden !== undefined) return hidden
-    const call = (input ?? {}) as Record<string, unknown>
     if (tool === 'Skill' && platform === 'linux' && reach.skills)
         return knowsSkill(input, reach) ? undefined : LATER_SKILL_REFUSAL
-    const key = FILE_KEY[tool]
-    if (key === undefined) return undefined
-    const path = call[key]
+    const path = writtenPath(tool, input)
     // Claude Code refuses a call that names no file.
-    return typeof path === 'string' && path !== '' ? writeRefusal(path, cwd || reach.vaultRoot, reach) : undefined
+    return path === undefined ? undefined : writeRefusal(path, cwd || reach.vaultRoot, reach)
 }

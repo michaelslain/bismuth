@@ -73,10 +73,14 @@ export const commands: CommandMap = {
             const delta = await checkpointDelta(dir, ref, commitMsg(args))
             // The delta is paths only, filtered per file like `tree`, and a file gone from disk is
             // judged by what it was: the deny list knows only the files that are there now.
+            const { files, unchecked } = await agentDeltaFiles(dir, area, delta, entries, channel)
             out(
                 {
                     ...delta,
-                    files: await agentDeltaFiles(dir, area, delta, entries, channel),
+                    files,
+                    ...(unchecked && {
+                        note: 'the hidden notes cannot be opened here, so files gone from disk are left out; run this through the bismuth_cli tool',
+                    }),
                 },
                 args,
             )

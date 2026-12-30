@@ -47,8 +47,8 @@ One gate decides every HTTP request and every WebSocket upgrade, and it refuses 
 |---|---|---|
 | The token | The `X-Bismuth-Token` header | Every route and upgrade |
 | A signature | The `sig` query parameter | `GET /asset`, `GET /epub/resource`, `GET /events`, and the `/terminal`, `/chat` and `/ui` upgrades |
-| The chat key | The `X-Bismuth-Agent-Key` header | `GET /ui/windows`, `POST /ui/command`, `POST /render/pdf`, `POST /search/hybrid`, `POST /ask` and `POST /find-ai`, answered on the chat channel |
-| The ask key | The `X-Bismuth-Agent-Key` header | `POST /ask` and `POST /find-ai`, answered on the chat channel |
+| The chat key | The `X-Bismuth-Agent-Key` header | `GET /ui/windows`, `POST /ui/command`, `POST /render/pdf`, `POST /search/hybrid`, `POST /ask`, `POST /find-ai` and `POST /agent/settings`, answered on the chat channel |
+| The ask key | The `X-Bismuth-Agent-Key` header | `POST /ask`, `POST /find-ai` and `POST /agent/settings`, answered on the chat channel |
 
 A signature is the hex HMAC-SHA256 of the request's path and query, keyed by the token, so it opens exactly one address. It exists for what a browser requests without headers: an image, a PDF, an event stream and a WebSocket.
 The chat key is the hex HMAC-SHA256 of `agent-app`, keyed by the token. The app hands it to a chat's sandboxed shell, which cannot read the token, so the shell can drive the windows, render PDFs, search and ask, as the chat and with its deny list.
@@ -141,9 +141,13 @@ The tables below name a route's access rule in the access column.
 | owner only | `403` for every request lowered to `chat` or `daemon`, because the route runs commands, changes credentials, deletes data or returns content with no single path to check. |
 | write-gated | `403` with the body `forbidden`, and nothing written, when the path (as given or as it resolves through symlinks) is restricted for the channel, sits in `.settings`, `.daemon/` or `.mods/`, or would be a new file or folder inside a folder hidden from the channel. |
 
-`GET /relay/snapshot` is the one route that redacts a field instead of refusing: it drops each subagent's `lastMessage` for a lowered channel.
+Every `GET` route has a class in `AGENT_GET_ROUTES`: open, filtered or owner only. A route with none is refused `403` on a lowered channel while the vault hides anything from it. Every `GET` answered on a lowered channel carries the header `x-bismuth-filtered`, naming the channel.
+The `/terminal`, `/chat` and `/ui` sockets are owner only.
 
-An owner-only refusal is the plain body `forbidden`, except for the opencode routes, which answer `{"error":"forbidden"}`. `GET /tree` annotates every entry with its resolved visibility but never hides one, because a file's existence is not treated as secret. The write-gated routes are `PUT /file`, `POST /links/accept`, `POST /links/ignore` and `POST /links/undo`.
+`GET /relay/snapshot` also redacts a field: it drops each subagent's `lastMessage` for a lowered channel.
+Where an answer has no note path to judge by (daemon logs, pages, crons, relay sessions, window tabs), an item that names or quotes a hidden note is left out. `GET /events` tells a lowered channel of no hidden path.
+
+An owner-only refusal is the plain body `forbidden`, except for the opencode routes, which answer `{"error":"forbidden"}`. `GET /tree` leaves hidden files out of a lowered channel's answer and annotates each entry with its resolved visibility. The write-gated routes are `PUT /file`, `POST /links/accept`, `POST /links/ignore` and `POST /links/undo`.
 
 Every other route that changes a file named in its body, whatever its row says, is write-gated on that file: a lowered channel gets `403 forbidden` and nothing is written. `POST /restore` and `POST /move` are checked at both ends, so nothing leaves `.trash/` while the vault hides something from the channel.
 
@@ -158,9 +162,9 @@ These routes read, write and organise notes. Paths are vault-relative.
 | `GET /file` | `?path=` required, `fresh=<window id>` | The file's raw text. A missing file is an empty body with `200`. | path-gated; none |
 | `PUT /file` | `{path, contents, baseText?, window?, fresh?}` | `ok`. | write-gated; invalidates `path` |
 | `GET /meta` | `?path=` required | The note's parsed frontmatter object. `{}` when the file is missing. | path-gated; none |
-| `GET /tree` | none | `TreeEntry[]`: `{path, kind, icon?, theme?, visibility?, ownVisibility?, isSystemFolder?, label?}`. | open; none |
+| `GET /tree` | none | `TreeEntry[]`: `{path, kind, icon?, theme?, visibility?, ownVisibility?, isSystemFolder?, label?}`. | filtered; none |
 | `GET /vault-data` | none | `Row[]`, one `{file, note}` row per note. | filtered; none |
-| `GET /templates` | none | `[{name, path}]` for the templates folder (setting `templates.folder`, default `Templates`). `[]` when absent. | open; none |
+| `GET /templates` | none | `[{name, path}]` for the templates folder (setting `templates.folder`, default `Templates`). `[]` when absent. | filtered; none |
 | `GET /terminal/info` | none | `{vault}`, the absolute vault path used as the terminal's working directory. | open; none |
 | `GET /abs-path` | `?path=` required, resolved filename-first | `{path}` as an absolute machine path. `404 not found` when unresolvable. | path-gated on the resolved path; none |
 | `POST /create` | `{path, kind: "file"\|"dir"}` | `ok`. `409` when the path exists. | invalidates `path` |
@@ -324,7 +328,7 @@ curl -s -X POST http://localhost:4321/search/hybrid \
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
 | `GET /graph` | none | `{nodes, edges, views?}` from the graph cache. | filtered; none |
-| `GET /graph/views` | none | `{second?, third?}`, each `{pos3d, pos2d}` keyed by node id. | open; attaches `views` to the cached graph |
+| `GET /graph/views` | none | `{second?, third?}`, each `{pos3d, pos2d}` keyed by node id. | filtered; attaches `views` to the cached graph |
 
 A node is `{id, label, kind, state?, folder?, parent?, position?, position2d?, community?, communityLabel?, daemon?}`, where `kind` is `note`, `memory`, `agent`, `tag`, `self`, `daemon`, `cron` or `process`.
 `position` is `[x, y, z]` and `position2d` is `[x, y]`.
@@ -455,13 +459,14 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 |---|---|---|---|
 | `GET /config` | none | `{vault, memory}`; `memory` is `null` when unset. | open; none |
 | `GET /settings` | none | Parsed settings merged over defaults. | open; none |
-| `GET /themes` | none | A `ThemesFeed` of custom themes. | open; none |
+| `GET /themes` | none | A `ThemesFeed` of custom themes. | filtered; none |
 | `GET /schema` | none | The property registry from `.settings`. | open; none |
-| `GET /property-schemas` | none | `{properties, schemas, folderSchemas}`: the registry over the built-ins, the named schemas, and each bound folder's schema names. | open; none |
+| `GET /property-schemas` | none | `{properties, schemas, folderSchemas}`: the registry over the built-ins, the named schemas, and each bound folder's schema names. | filtered; none |
 | `GET /status-bar` | none | `{segments}` from the `statusBar:` setting. | owner only; none |
-| `POST /set-setting` | `{path: string[], value}` | `{ok: true}`. `400 bad path` unless `path` is an array of strings. | owner only; invalidates `.settings` |
+| `POST /set-setting` | `{path: string[], value}` | `{ok: true}`. `400 bad path` unless `path` is an array of strings. A `mods.<id>` of `true` [records that mod's permissions as agreed to](../guides/mods.md#what-mods-run-in-a-vault-that-hides-notes), as does a `PUT /file` of `.settings` that switches it on. | owner only; invalidates `.settings` |
 | `POST /folder-icon` | `{path, icon?}` | `ok`. An empty or null `icon` clears it. | owner only; invalidates `.settings` |
 | `POST /folder-visibility` | `{path, visibility?}` | `ok`. | owner only; invalidates `.settings` |
+| `POST /agent/settings` | `{vault?}` with one of `{path, value}`, `{path, unset: true}`, `{folderVisibility: {folder, level}}`, `{folderIcon: {folder, icon}}` or `{fileTheme: {file, theme}}` | `{ok: true}`. `400 bad change`; `409` when `vault` is not the one served; `403` with the reason for a change [an agent may not make](../vault/visibility.md#what-may-an-agent-change-in-the-settings). A `mods.<id>` of `true` is checked as `bismuth mod enable` checks it. | open to the agent keys, checked as an agent's write; invalidates `.settings` |
 | `POST /file-theme` | `{path, theme}` | `ok`. A null `theme` clears it. | owner only; invalidates `.settings` |
 | `POST /status-bar/trust` | `{command}` | `{ok: true}` | owner only; none |
 
@@ -477,7 +482,7 @@ A successful change re-gates every open chat on its next turn.
 
 ### GET /themes
 
-`GET /themes` returns every theme in `<vault>/.themes/*.yaml`, sorted by name, uncached and open to any caller.
+`GET /themes` returns every theme in `<vault>/.themes/*.yaml`, sorted by name, uncached; a lowered channel gets none whose file is hidden from it.
 
 ```ts
 {
@@ -521,9 +526,9 @@ A mod is a folder `<vault>/.mods/<id>/` holding `mod.json` and one `.js` entry f
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `GET /mods` | none | A `ModListEntry[]` sorted by id: state (`on`, `off`, `crashed` or `invalid`), problems, last fault, permissions, what each mod adds and its parsed `manifest` (`null` when `mod.json` is missing or not JSON). | owner only; none |
+| `GET /mods` | none | A `ModListEntry[]` sorted by id: state (`on`, `off`, `crashed` or `invalid`), problems, last fault, permissions, what each mod adds and its parsed `manifest` (`null` when `mod.json` is missing or not JSON). A mod that [may not run](../guides/mods.md#what-mods-run-in-a-vault-that-hides-notes) is told as `off` with `enabled: false` and a `reason`. | owner only; none |
 | `GET /mods/file` | `?id=&path=` | The text of a file inside `.mods/<id>/`. `400` when `path` is empty, absolute, holds `..` or resolves outside the folder; `404` when missing. | owner only; none |
-| `POST /mods/switch` | `{id, on}` | The updated `ModListEntry`. `404` for an unknown id. `400 {error, problems}` when turning on a mod whose `mod.json` has problems. | owner only; invalidates `.settings` and `.mods/.faults.json` |
+| `POST /mods/switch` | `{id, on}` | The updated `ModListEntry`. `404` for an unknown id. `400 {error, problems}` when turning on a mod whose `mod.json` has problems. Turning one on records its permissions as agreed to. | owner only; invalidates `.settings` and `.mods/.faults.json` |
 | `POST /mods/fault` | `{id, kind, message, during}` | The updated `ModListEntry`. `kind` is `threw` or `hung`. Records the fault with the time and sets `mods.<id>` to `false`. `404` for an unknown id. | owner only; invalidates `.settings` and `.mods/.faults.json` |
 | `POST /mods/fetch` | `{id, url, method?, headers?, body?}` | `{status, headers, text}` of the response. `403` unless the mod is `on` and declares `network`. `400` for a url that is not http or https, or a bad method or headers. `403` for a url whose host is, or resolves to, this machine (loopback, unspecified, link-local or one of its own addresses), on any port and any redirect hop. `502` when the request fails. `504` after ten seconds. Bodies are capped at 5 MB. | owner only; none |
 
@@ -543,11 +548,11 @@ Concepts are in the [daemon docs](../daemon/setup.md).
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `GET /daemon/status` | none | `{running, thisDeviceId, owner, name}`. `owner` is `{ownerDeviceId, ownerLabel, updatedAt}` or `null`. | open; none |
+| `GET /daemon/status` | none | `{running, thisDeviceId, owner, name}`. `owner` is `{ownerDeviceId, ownerLabel, updatedAt}` or `null`. | filtered; none |
 | `GET /daemon/devices` | none | `{devices: [{deviceId, label, lastSeenISO, isOwner, isThis}], ownerDeviceId}` | open; none |
 | `POST /daemon/name` | `{name}` | `{name}`, trimmed to one line. `400` for a blank name. | owner only; sets `name:` in `.daemon/identity.md`, creating the stock file when it is absent |
-| `GET /daemon/snapshot` | none | `{daemon, crons, processes, identity}` for this vault. | open; none |
-| `GET /daemon/logs` | `?limit=&kind=&name=&since=` | Activity events, newest first. | open; none |
+| `GET /daemon/snapshot` | none | `{daemon, crons, processes, identity}` for this vault. | filtered; none |
+| `GET /daemon/logs` | `?limit=&kind=&name=&since=` | Activity events, newest first. | filtered; none |
 | `POST /daemon/logs/delete` | `{file, ts, kind, name, event, outcome?}` | `{ok: true, line}`, the removed line. `404` when no line matches. | owner only; rewrites one day file under `.daemon/logs/` |
 | `POST /daemon/logs/restore` | `{file, line}` | `{ok: true}`; `400` when `line` is not an event or `file` is not a day file. | owner only; writes the line back into its day file in time order (the undo) |
 | `GET /daemon/install` | none | `{installed, running, binPath}` | open; none |
@@ -563,7 +568,7 @@ Concepts are in the [daemon docs](../daemon/setup.md).
 | `POST /daemon/cron/delete` | `{name}` | `{ok: true}` | owner only; none |
 | `POST /daemon/process/toggle` | `{name, enabled}` | `{ok: true}` | owner only; none |
 | `POST /daemon/process/delete` | `{name}` | `{ok: true}` | owner only; none |
-| `GET /daemon/pages` | none | `DaemonPage[]` | open; none |
+| `GET /daemon/pages` | none | `DaemonPage[]` | filtered; none |
 | `POST /daemon/pages` | `{slug, title?, body?, actions?, source?, deliverAt?}` | `{path, slug}` | owner only; invalidates the new page path |
 | `POST /daemon/pages/resolve` | `{path, actionId}` | `{status, alreadyResolved}` | owner only; none |
 | `POST /outside-write` | `{places, args, cwd, piped?, words, chat?}`: every place the command needs, one or more `{path, landing, replaces}` (the vault path to write, or a whole path when the command names a place outside the vault, where the command found that it leads, and whether the write replaces the entry there), the command's arguments, folder and piped text, how many of the arguments name the command, and a chat id | `{answer}`: `allow`, `deny`, `waiting` after 90 seconds, `moved` when a path leads somewhere other than its `landing`, or `nobody` when no window shows a chat to ask in | owner only; none |
@@ -650,7 +655,7 @@ Chat history routes are owner only because a transcript has no single path to ch
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `GET /chat/sessions` | `?scope=&quick=` optional; `quick=1` leaves out backends that need a server started to list their chats; starts reading the listed chats ahead of a search | `{sessions: [{sessionId, summary, lastModified, origin, visibility?, ownVisibility?}]}`; `visibility` is the resolved level, omitted for `all`, and `ownVisibility` the chat's own entry, omitted when it takes the default. | owner only; none |
+| `GET /chat/sessions` | `?scope=&quick=&every=` optional; `quick=1` leaves out backends that need a server started to list their chats; `every=1` answers the id of every chat in the scope and nothing else; starts reading the listed chats ahead of a search | `{sessions: [{sessionId, summary, lastModified, origin, visibility?, ownVisibility?}]}`; `visibility` is the resolved level, omitted for `all`, and `ownVisibility` the chat's own entry, omitted when it takes the default. | owner only; none |
 | `GET /chat/session-messages` | `?id=&provider=` | `{frames: ChatFrame[]}`, empty without `id`. | owner only; none |
 | `POST /chat/search` | `{query?, scope?}` | `{hits}`, empty for an empty query; each hit carries `visibility` and `ownVisibility` like a session row. | owner only; none |
 | `GET /chat/visibility` | none | `{default}`, the level of every chat without its own. | owner only; none |
@@ -760,14 +765,14 @@ The relay routes keep an in-memory registry of agent sessions in the app's termi
 | `POST /relay/session/end` | `{sessionId}` | `{ok: true}`. `400 missing sessionId`. | open; registry only |
 | `POST /relay/subagent/start` | `{parentSessionId, agentId, agentType?, workflowId?}` | `{ok: true}`. `400 missing parentSessionId/agentId`. | open; registry only |
 | `POST /relay/subagent/stop` | `{agentId, lastMessage?}` | `{ok: true}`. `400 missing agentId`. | open; registry only |
-| `GET /relay/snapshot` | none | `{sessions, subagents}` | redacted on a lowered channel; none |
-| `GET /ui/windows` | none | `[{id, label, activeTabId, tabCount}]`, `[]` when none. | open; none |
+| `GET /relay/snapshot` | none | `{sessions, subagents}` | filtered; none |
+| `GET /ui/windows` | none | `[{id, label, activeTabId, tabCount}]`, `[]` when none. | filtered; none |
 | `POST /ui/command` | `{windowId?, action, args?}` | The window's reply `{ok, result?, error?}`. | open; none |
 | `POST /render/pdf` | `{html, assets?}`, `assets` mapping a path relative to the page to its bytes in base64 | `{pdf}`, the PDF in base64. `411` without a `Content-Length`; `413` over 64 MB; `504` when the page does not load in 30 seconds. | open; none |
 
 The relay plugin's hooks post to the four ingest routes; they are best-effort and their errors are ignored.
 `backend` is the id of the reporting agent CLI and defaults to `claude`; `agentType` defaults to `agent`.
-For `GET /relay/snapshot`, a request on a lowered channel gets the same shape with each subagent's `lastMessage` removed; every bookkeeping field is returned to everyone.
+For `GET /relay/snapshot`, a request on a lowered channel gets the same shape with each subagent's `lastMessage` removed, and without a session or subagent that names or quotes a hidden note.
 
 `POST /ui/command` sends `action` to the target window over its `/ui` socket.
 The route requires only a non-empty `action`; the app handles `list-tabs`, `open-tab`, `close-tab`, `focus-tab`, `rename-tab`, `pin-tab`, `reorder-tab`, `split-pane`, `scroll-pane`, `zoom-pane`, `run-command` and `path-moved`.
@@ -823,7 +828,7 @@ See [self-update](../overview/self-update.md).
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
 | `GET /version` | none | `{version}` | open; none |
-| `GET /events` | `sig` for a browser `EventSource` | A server-sent event stream. | open; none |
+| `GET /events` | `sig` for a browser `EventSource` | A server-sent event stream. | filtered; none |
 
 `version` starts at 0 and rises on every vault change, so a client can poll it when the stream drops. The frontend keeps one `EventSource` and falls back to polling `GET /version`.
 

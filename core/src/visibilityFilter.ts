@@ -20,6 +20,7 @@ import { stampCommunities } from './engine'
 import type { GraphData, GraphNode } from './graph'
 import {
     buildDenyPaths,
+    hidesAnything,
     isDeniedPath,
     isVisibleToChat,
     isVisibleToDaemon,
@@ -36,6 +37,7 @@ import { realpathLoose } from './realPath'
 import { nameFoldFor } from './diskNames'
 import { binaryForCompanion, companionPathFor, inkSidecarFor, isCompanionable } from './fileKinds'
 import { vaultRealRel } from './readDenied'
+import { trashOrigins } from './trashOrigins'
 
 export { isDeniedPath, type DenyEntry, type VisibilityChannel } from './visibility'
 
@@ -290,12 +292,23 @@ export async function folderRestricted(
     }
 }
 
+/** Whether the vault hides anything from `channel`: a file, a past chat, or a folder by a rule, empty or not.
+ *  Throws when that cannot be told. */
+export async function vaultHidesFrom(vault: string, channel: VisibilityChannel): Promise<boolean> {
+    if (hidesAnything((await buildDenyPaths(vault, channel)).filter(e => e.kind !== 'runs'))) return true
+    const rules = await readFolderVisibilityResult(vault)
+    if (!rules.ok) throw new VisibilityUndeterminedError(rules.reason)
+    const visible = channel === 'chat' ? isVisibleToChat : isVisibleToDaemon
+    return Object.values(rules.map).some(level => !visible(level))
+}
+
 /** A file that is written beside the one it is to replace (tmpFile.ts): its folder may be all that hides the other. */
 const isTemp = (rel: string) => /^\..*\.tmp$/.test(posix.basename(rel))
 
 /** Those of `paths`, vault files that changed, that `channel` may be told of. What is gone is judged by its folder, as
  *  no list names it, and by `gone`: the files hidden so far that are no longer there, which may have hidden themselves.
- *  The trash is left out where anything is hidden. Throws when what is hidden cannot be told. */
+ *  In the trash, where anything is hidden, only a file of an item with a record is told of (trashOrigins.ts). Throws
+ *  when what is hidden cannot be told. */
 export async function shownPaths(vault: string, channel: VisibilityChannel, paths: string[], gone: DenyEntry[] = []): Promise<string[]> {
     const deny = await buildDenyPaths(vault, channel)
     const isRestricted = await folderRestricted(vault, channel)
@@ -320,9 +333,10 @@ export async function shownPaths(vault: string, channel: VisibilityChannel, path
             return false // gone, or a file stands where its folder was
         }
     }
+    let recorded: ReturnType<typeof trashOrigins> | undefined
     return paths.filter(p => {
         if (isTemp(p) || isHidden(p) || (deny.length + gone.length > 0 && isBeside(p))) return false
-        if (p === '.trash' || p.startsWith('.trash/')) return !hidesAny
+        if (p === '.trash' || p.startsWith('.trash/')) return !hidesAny || (isFile(p) && (recorded ??= trashOrigins(vault)).has(p.split('/', 2).join('/')))
         if (isFile(p)) return true
         const dir = posix.dirname(p)
         return !isRestricted(p) && (dir === '.' || !isRestricted(dir))

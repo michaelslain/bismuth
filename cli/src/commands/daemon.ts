@@ -25,12 +25,19 @@ import {
 import { allowCommand, isDaemonFolder, ledTo } from '../../../core/src/daemonFolders'
 import { CRON_TEMPLATES } from '../../../core/src/cronTemplates'
 import { viewRecord } from '../../../core/src/daemonRuns/view'
-import { undoRun, redoRun } from '../../../core/src/daemonRuns/undo'
+import { undoRun, redoRun, type Skip } from '../../../core/src/daemonRuns/undo'
 import { readRun } from '../../../core/src/daemonRuns/store'
-import { hiddenRunPaths, historyClosed, ownerOnlyRunPath } from '../../../core/src/daemonRuns/hiddenFiles'
+import { gitNotItsOwn, hidesNotes, judgeRun, ownerOnlyRunPath } from '../../../core/src/daemonRuns/hiddenFiles'
 import type { RunFileView, RunRecord } from '../../../core/src/daemonRuns/types'
-import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
+import {
+    agentChannel,
+    agentDenyEntries,
+    isDeniedPath,
+    type DenyEntry,
+    type VisibilityChannel,
+} from '../../../core/src/visibilityFilter'
 import { daemonGraph } from '../../../core/src/daemonGraph'
+import { linkedAway } from '../../../core/src/closedOwnFiles'
 import { readActivity } from '../../../core/src/daemonActivity'
 import { markErroredChat, readErroredChats } from '../../../core/src/erroredChats'
 import { installStatus, runSetup } from '../../../core/src/daemonInstall'
@@ -68,7 +75,22 @@ const daemonSetup: CommandMap[string] = {
     },
 }
 
+/** The files of the daemon's own folders that lead to something hidden from the agent asking. */
+async function passedBy(vault: string): Promise<string[]> {
+    const channel = agentChannel()
+    return channel ? linkedAway(vault, channel) : []
+}
+
+/** What to say of a run id that names no record: a sandboxed shell cannot read the records of a vault
+ *  that hides notes, so to an agent there it may only look like one. */
+async function noRun(vault: string, id: string, entries: DenyEntry[], channel: VisibilityChannel | null | undefined): Promise<string> {
+    return channel && (await hidesNotes(vault, entries, channel))
+        ? `no run ${id} (this vault hides notes, so a sandboxed shell cannot read its run records; the bismuth_cli tool can)`
+        : `no run ${id}`
+}
+
 const CRONS = '.daemon/crons'
+const ERRORED_LOG = '.daemon/logs/.errored-chats.jsonl'
 
 /** What to say of a requested run that does not start yet, because the daemon runs no cron in this vault. */
 function cronsWait(vault: string): string | undefined {
@@ -159,8 +181,9 @@ export const commands: CommandMap = {
             "Build this vault's daemon-mode graph (daemon hub → crons + processes) and print it as JSON",
         usage: '--vault <dir> [--pretty]',
         args: { flags: { vault: 'value', pretty: 'bool' } },
-        run: args => {
-            out(daemonGraph(vaultDaemonDir(requireVault(args))), args)
+        run: async args => {
+            const vault = requireVault(args)
+            out(daemonGraph(vaultDaemonDir(vault), undefined, await passedBy(vault)), args)
         },
     },
     'daemon logs': {
@@ -177,9 +200,12 @@ export const commands: CommandMap = {
                 pretty: 'bool',
             },
         },
-        run: args => {
+        run: async args => {
+            const vault = requireVault(args)
+            const away = await passedBy(vault)
             out(
-                readActivity(vaultDaemonDir(requireVault(args)), {
+                readActivity(vaultDaemonDir(vault), {
+                    away,
                     limit: positive(args, 'limit'),
                     kind: flag(args, 'kind'),
                     name: flag(args, 'name'),
@@ -200,33 +226,36 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const channel = agentChannel()
             const entries = await agentDenyEntries(vault)
-            const closed = channel && (await historyClosed(vault, entries, channel))
             // read once: what is shown is filtered by the very record it was made from
             const record = await readRun(join(vault, '.daemon'), id)
-            if (!record)
-                fail(
-                    closed === 'hides-notes'
-                        ? `no run ${id} (this vault hides notes, so a sandboxed shell cannot read its run records; the bismuth_cli tool can)`
-                        : `no run ${id}`,
-                )
+            if (!record) fail(await noRun(vault, id, entries, channel))
             const view = await viewRecord(vault, record)
             if (!channel) {
                 out(view, args)
                 return
             }
-            // An agent never sees a file the vault hides from it, deleted ones and the files that
-            // changed beside the run included. With the history closed it gets names and counts only:
-            // a record can give any old text any name.
-            const hidden = await hiddenRunPaths(vault, entries, channel, record)
-            const named = <T extends { path: string }>(l: T[]) => l.filter(f => !hidden.has(f.path))
-            const bare = closed !== null || hidden.size > 0
-            const shown = (l: RunFileView[]) => named(l).map(f => (bare ? { ...f, hunks: [] } : f))
+            // Per file: an agent is not told the name of one the vault hides from it, deleted ones and
+            // those that changed beside the run included, nor given the text of one whose recorded
+            // contents hold something hidden. A folder whose git is not its own gives no text at all.
+            const judged = await judgeRun(vault, entries, channel, record)
+            const foreign = await gitNotItsOwn(vault)
+            const named = <T extends { path: string }>(l: T[]) => l.filter(f => !judged.hidden.has(f.path))
+            const shown = (l: RunFileView[]) =>
+                named(l).map(f => {
+                    if (judged.withheld.has(f.path)) return { ...f, hunks: [], withheld: true }
+                    return foreign ? { ...f, hunks: [] } : f
+                })
+            const leftOut = new Set([...view.files, ...view.others].map(f => f.path).filter(p => judged.hidden.has(p))).size
             out(
                 {
                     ...view,
                     files: shown(view.files),
                     others: shown(view.others),
                     ...(view.left ? { left: named(view.left) } : {}),
+                    ...(leftOut > 0 && { leftOut }),
+                    ...(judged.unchecked && {
+                        note: 'the hidden notes cannot be opened here, so no old text is shown and files gone from disk are left out; run this through the bismuth_cli tool',
+                    }),
                 },
                 args,
             )
@@ -246,39 +275,48 @@ export const commands: CommandMap = {
             const vault = requireVault(args)
             const redo = bool(args, 'redo')
             const channel = agentChannel()
-            let check: ((r: RunRecord | null) => Promise<void>) | undefined
+            let check: ((r: RunRecord | null) => Promise<Skip | void>) | undefined
             if (channel) {
                 const entries = await agentDenyEntries(vault)
-                const closed = await historyClosed(vault, entries, channel)
+                const foreign = await gitNotItsOwn(vault)
                 // The record decides which old text is written where, and an agent can write a
                 // record. It throws rather than exits: undoRun holds the run's lock around it.
                 check = async r => {
-                    // a run that touched, or changed beside it, a file the vault hides: only a count
-                    const hidden = r ? (await hiddenRunPaths(vault, entries, channel, r)).size : 0
-                    if (closed === 'hides-notes')
-                        throw new Error(
-                            `this vault hides notes, so an agent cannot put a run back${hidden > 0 ? ` (this one changed ${hidden} file${hidden === 1 ? '' : 's'} hidden from you or gone since)` : ''}; ask the person to do it in the daemon log`,
-                        )
-                    if (hidden > 0)
-                        throw new Error(
-                            `this run changed ${hidden} file${hidden === 1 ? '' : 's'} the vault hides from you, so it is not put back from here`,
-                        )
-                    if (closed)
+                    if (foreign)
                         throw new Error(
                             'the git history of this vault is not its own, or it is not a vault Bismuth knows, so an agent cannot put a run back; ask the person to do it in the daemon log',
                         )
-                    if (r && ownerOnlyRunPath(vault, r) !== undefined)
+                    if (!r) return
+                    if (ownerOnlyRunPath(vault, r) !== undefined)
                         throw new Error(
                             'this run changed settings, a cron, a service or another protected file, so only the person can put it back, in the daemon log',
                         )
+                    // A file the vault hides stays as it is, and so does one whose recorded text holds
+                    // something hidden: writing it back would hand that text to the agent.
+                    const judged = await judgeRun(vault, entries, channel, r)
+                    if (judged.unchecked)
+                        throw new Error(
+                            'the hidden notes cannot be opened here, so a run cannot be put back from here; run this through the bismuth_cli tool',
+                        )
+                    return path => judged.hidden.has(path) || judged.withheld.has(path)
                 }
                 // always refused: say so without taking the run's lock in this vault
-                if (closed) await check(await readRun(join(vault, '.daemon'), id))
+                if (foreign) await check(null)
+                if (!(await readRun(join(vault, '.daemon'), id))) fail(await noRun(vault, id, entries, channel))
             }
             // Saved by the person, unless an agent asks: then it is a change of the agent's own run.
             const result = await (redo ? redoRun : undoRun)(vault, id, { asUser: !channel, check })
-            if (result.left.length > 0) outFailing(result, args)
-            else out(result, args)
+            // a sidecar that travelled with a file is in no record, so it is judged by the list alone
+            const entries = channel ? await agentDenyEntries(vault) : []
+            const shown = {
+                ...result,
+                changed: result.changed.filter(p => !isDeniedPath(entries, p)),
+                ...(result.withheld && {
+                    note: `${result.withheld} file${result.withheld === 1 ? ' was' : 's were'} left as ${result.withheld === 1 ? 'it is' : 'they are'} because the vault hides ${result.withheld === 1 ? 'it or its text' : 'them or their text'} from you; the person can put ${result.withheld === 1 ? 'it' : 'them'} back in the daemon log`,
+                }),
+            }
+            if (result.left.length > 0 || result.withheld) outFailing(shown, args)
+            else out(shown, args)
         },
     },
     'daemon errored': {
@@ -293,7 +331,7 @@ export const commands: CommandMap = {
                 pretty: 'bool',
             },
         },
-        run: args => {
+        run: async args => {
             const reason = flag(args, 'reason')?.trim()
             if (!reason)
                 fail(
@@ -306,8 +344,10 @@ export const commands: CommandMap = {
                 fail(
                     'no session id: pass --session <id> (Claude sessions read it from CLAUDE_CODE_SESSION_ID)',
                 )
+            const vault = requireVault(args)
+            if ((await passedBy(vault)).includes(ERRORED_LOG)) fail(`${ERRORED_LOG} is a link to a file that is off-limits to AI sessions; nothing was written`)
             out(
-                markErroredChat(vaultDaemonDir(requireVault(args)), {
+                markErroredChat(vaultDaemonDir(vault), {
                     sessionId,
                     reason,
                     channel: process.env.BISMUTH_AGENT_CHANNEL?.trim() || undefined,
@@ -321,9 +361,12 @@ export const commands: CommandMap = {
             "List this vault's sessions marked as errored, oldest first",
         usage: '[--since <iso>] [--vault <dir>] [--pretty]',
         args: { flags: { since: 'value', vault: 'value', pretty: 'bool' } },
-        run: args => {
+        run: async args => {
+            const vault = requireVault(args)
+            // a log that leads to a hidden file reads as one that is not there
+            if ((await passedBy(vault)).includes(ERRORED_LOG)) return out([], args)
             out(
-                readErroredChats(vaultDaemonDir(requireVault(args)), {
+                readErroredChats(vaultDaemonDir(vault), {
                     since: flag(args, 'since'),
                 }),
                 args,

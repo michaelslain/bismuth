@@ -15,6 +15,7 @@ import {
 import {
     serializeSettingsForFrontend,
     setSettingInFile,
+    unsetSettingInFile,
     getVaultSchema,
     setFolderIcon,
     setFolderVisibility,
@@ -27,11 +28,14 @@ import {
     settingsIndex,
 } from '../../../core/src/schema/settingsIndex'
 import {
+    hidesAnything,
     resolveDenyPlan,
     type VisibilityChannel,
 } from '../../../core/src/visibility'
 import { FULL_AUTO_KEY, fullAutoOf, noteSettingSet, turnsOnFullAuto } from '../../../core/src/fullAuto'
+import { noteLockSet } from '../../../core/src/settingsGuard'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
+import { writtenByApp } from '../settingsByApp'
 import { listTree } from '../../../core/src/files'
 import { normalizeStatusBar } from '../../../core/src/statusBarItems'
 import { evaluateStatusBar, countTree } from '../../../core/src/statusBarEval'
@@ -118,9 +122,33 @@ export const commands: CommandMap = {
             const parsed = parseValue(value)
             if (cliIsAgentHand() && turnsOnFullAuto(path, parsed))
                 fail(`only the person can turn ${FULL_AUTO_KEY} on: they do it in Bismuth, in their settings, or run this command themselves`)
-            await setSettingInFile(vault, path, parsed)
-            if (cliIsAgentHand()) fullAutoOf(vault)
-            else noteSettingSet(vault, path, parsed)
+            if (!(await writtenByApp(vault, { path, value: parsed }))) {
+                await setSettingInFile(vault, path, parsed)
+                if (cliIsAgentHand()) fullAutoOf(vault)
+                else {
+                    noteSettingSet(vault, path, parsed)
+                    noteLockSet(vault, path, parsed)
+                }
+            }
+            out({ ok: true }, args)
+        },
+    },
+    'settings unset': {
+        summary: 'Take the value at a dotted path out of settings.yaml, so that its default holds',
+        usage: '<key.path>',
+        run: async args => {
+            const vault = requireVault(args)
+            const [keyPath, extra] = positionals(args)
+            if (!keyPath || extra !== undefined) fail('usage: settings unset <key.path>')
+            const path = keyPath.split('.')
+            if (!(await writtenByApp(vault, { path, unset: true }))) {
+                const removed = await unsetSettingInFile(vault, path)
+                if (cliIsAgentHand()) fullAutoOf(vault)
+                else {
+                    noteSettingSet(vault, path, undefined)
+                    if (removed) noteLockSet(vault, path, undefined)
+                }
+            }
             out({ ok: true }, args)
         },
     },
@@ -182,12 +210,14 @@ export const commands: CommandMap = {
             const denied = await agentDenyEntries(vault)
             const channel = agentChannel()
             const isShut = channel ? await folderRestricted(vault, channel) : () => false
+            // a shell command runs outside the sandbox, and what it prints cannot be checked for a hidden note
+            const isWithheld = hidesAnything(denied.filter(e => e.kind !== 'runs'))
             const segments = await evaluateStatusBar(items, {
                 root: vault,
                 aiDeny: () => aiDenyEntries(vault),
                 hidden: hiddenBy(denied),
                 countFiles: async () => countTree(filterTree(await listTree(vault), denied, isShut)),
-                run: createStatusRunner({ vault }),
+                run: isWithheld ? async () => ({ output: 'withheld' }) : createStatusRunner({ vault }),
                 isTrusted: command => isCommandTrusted(vault, command),
             })
             out({ segments }, args)
@@ -203,7 +233,8 @@ export const commands: CommandMap = {
             if (!folder) fail('usage: folder-icon <folder> <icon> [--clear]')
             if (!clear && !icon)
                 fail('usage: folder-icon <folder> <icon> [--clear]')
-            await setFolderIcon(vault, folder, clear ? null : icon)
+            const next = clear ? null : icon!
+            if (!(await writtenByApp(vault, { folderIcon: { folder, icon: next } }))) await setFolderIcon(vault, folder, next)
             out({ ok: true }, args)
         },
     },
@@ -228,11 +259,9 @@ export const commands: CommandMap = {
                     'usage: folder-visibility <folder> <chat-only|hidden> [--clear]',
                 )
             }
-            await setFolderVisibility(
-                vault,
-                folder,
-                clear ? null : (visibility as 'chat-only' | 'hidden'),
-            )
+            const level = clear ? null : (visibility as 'chat-only' | 'hidden')
+            if (!(await writtenByApp(vault, { folderVisibility: { folder, level } })))
+                await setFolderVisibility(vault, folder, level)
             out({ ok: true }, args)
         },
     },
