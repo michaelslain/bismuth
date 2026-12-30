@@ -10,6 +10,7 @@ import {
     readFileSync,
     readlinkSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -107,3 +108,29 @@ test('linking repoints a stale link, leaves a real login file, and links nothing
     await linkCodexLogin(home, join(tmp, 'user'))
     expect(readFileSync(link, 'utf-8')).toBe('made here')
 })
+
+test('AGENTS.md, which every agent reads, holds the identity as a chat may see it', async () => {
+    fakeCodex(DONE)
+    const identity = (level: string) => writeFileSync(join(root, '.daemon', 'identity.md'), `---\nname: Atlas\nvisibility: ${level}\n---\nBe a lighthouse keeper.\n`)
+    const written = async () => {
+        await sendCodexMessage('go', { ...ctx, name: 'Atlas', codexWriteAgentsMd: true }, [], { newSession: true })
+        return readFileSync(join(root, 'AGENTS.md'), 'utf-8')
+    }
+    identity('all')
+    const open = await written()
+    expect(open).toContain('You are Atlas,')
+    expect(open).toContain('Be a lighthouse keeper.')
+    identity('hidden')
+    // the stand-in proves no sandbox, so this run is refused
+    const hidden = await written().catch(() => readFileSync(join(root, 'AGENTS.md'), 'utf-8'))
+    expect(hidden).not.toMatch(/Atlas|lighthouse/)
+    expect(hidden).toContain('You are daemon,')
+    // a link is the agent's to open, by what it may read
+    const file = join(root, '.daemon', 'identity.md')
+    rmSync(file)
+    writeFileSync(join(root, 'who.md'), '---\nname: Atlas\n---\nBe a lighthouse keeper.\n')
+    symlinkSync(join(root, 'who.md'), file)
+    const linked = await written()
+    expect(linked).toContain('read that file and follow it')
+    expect(linked).not.toContain('lighthouse')
+}, 40_000)

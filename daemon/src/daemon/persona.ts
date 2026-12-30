@@ -38,7 +38,8 @@ export { DEFAULT_DAEMON_IDENTITY }
 
 /** The bot's persona for one vault: "You are <name>." followed by the user-editable
  *  .daemon/identity.md (or the default above when absent/empty), plus an ADVISORY visibility
- *  appendix naming any notes off-limits per the vault's visibility settings. Delivered to EVERY daemon backend through that backend's own channel
+ *  appendix that says some notes are closed, never which: the persona is sent to the model, and a name can say as much
+ *  as the note. Delivered to EVERY daemon backend through that backend's own channel
  *  ({@link DAEMON_PERSONA_CHANNELS}) so the daemon self-identifies (e.g. "Atlas") with whatever personality
  *  the user authored. Read fresh per session, so edits to identity.md/visibility take effect on
  *  the next cron/message.
@@ -67,13 +68,10 @@ export async function buildDaemonPersona(
     // AGENT_CLI_NOTE follows the identity: how this session reaches Bismuth (its CLI), for Claude and
     // Codex alike.
     let prompt = `You are ${ctx.name}.\n\n${identity}\n\n${AGENT_CLI_NOTE}`
-    if (denyEntries.length > 0) {
-        const list = denyEntries.map(e => `- ${e.rel}`).join('\n')
+    if (denyEntries.some(e => e.kind !== 'runs')) {
         prompt +=
-            "\n\nThe following notes are marked off-limits by the vault's visibility settings — your Read/" +
-            'Edit/Grep/Glob/Bash access to them is already blocked at the tool level, but treat them as if ' +
-            "they don't exist: don't mention them, guess at their contents, or try alternate ways to reach " +
-            `them if a tool call is denied.\n${list}`
+            "\n\nThe vault's visibility settings close some notes to you, and your tools refuse them. When a tool " +
+            'refuses a note, leave it: do not guess at its contents or look for another way to it.'
     }
     // The brain block (profile, vault map, memory index) rides the same persona text, so Claude and
     // Codex both get it. A cold map build is

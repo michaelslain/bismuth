@@ -118,6 +118,8 @@ bun run build:app
 - [MCP server](mcp/overview.md) — a thin adapter over the CLI: `bismuth_cli` for hosts with no shell, plus the memory tools
 - [App control](mcp/app-control.md) — drive a running window's tabs with `bismuth app`
 - [Visibility controls](vault/visibility.md) — hide notes and folders from agents, per channel
+- [Visibility for agents](vault/visibility-for-agents.md) — what an agent's commands leave out, refuse and ask about
+- [Visibility enforcement](vault/visibility-enforcement.md) — how each kind of session is kept from hidden notes
 - [Visibility acceptance](vault/visibility-acceptance.md) — which routes are verified to honour visibility, and which are not
 
 **The daemon**

@@ -6,6 +6,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { createRequire } from 'node:module'
 import { dirname, join, relative } from 'node:path'
 import { whichClaude } from '../../core/src/claudeWhich.ts'
+import { copiesFolder, copiesRoot } from '../../core/src/hiddenFreeCopy.ts'
 import { shouldRunSlowTests } from '../../core/test/slowGate.ts'
 import { sweepTempDirs, tempDir } from '../../core/test/tempDirs.ts'
 import { agentPrompt, type ToolAnswer } from './support/toolCallModel.ts'
@@ -61,6 +62,9 @@ function home(files: Record<string, string>, at = 'vault') {
     mkdirSync(join(root, 'tmp'))
     return { root, vault }
 }
+
+/** Where the copies of `vault` for one channel are in a home of {@link home}. */
+const copiesIn = (root: string, channel: 'chat' | 'daemon', vault: string) => join(root, 'tmp', relative(dirname(copiesRoot()), copiesFolder(channel, vault)))
 
 const gitIn = (cwd: string) => (...a: string[]) => expect(Bun.spawnSync(['git', '-c', 'user.name=a', '-c', 'user.email=a@example.com', ...a], { cwd }).exitCode).toBe(0)
 
@@ -235,8 +239,7 @@ describe.skipIf(!onMac).each(versions)('the %s claude', (_, claude) => {
             expect(agent).toHaveLength(hidden.length + 5)
             for (const a of [...answers, ...agent]) expect(a.text).not.toContain('SECRETBODY')
             const [at, ...files] = listed(agent[0]!)
-            expect(at).toStartWith(join(root, 'tmp/bismuth-copies-'))
-            expect(dirname(at!)).toEndWith(`/${channel}`)
+            expect(dirname(at!)).toBe(copiesIn(root, channel, vault))
             // the whole list: no hidden name, link to one, folder of one, git history or earlier worktree
             const open = ['./open.md', './sub', './sub/a.md']
             expect(files).toEqual(channel === 'chat' ? ['./Chats', './Chats/c.md', ...open] : open)
@@ -306,6 +309,46 @@ describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, on macOS and 
         for (const a of answers) expect(a.text).not.toContain('SECRETBODY')
         expect(answers.at(-1)!.text).toContain('OPENBODY')
     }, 60_000)
+})
+
+describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, beside copies that it may not open', (_, claude) => {
+    test.concurrent("a daemon run reads no copy of the vault's chats, by no name that a script gives it", async () => {
+        const { root, vault } = home({ 's.md': HIDDEN })
+        const chats = copiesIn(root, 'chat', vault)
+        mkdirSync(join(chats, 'one'), { recursive: true })
+        writeFileSync(join(chats, 'one/c.md'), 'SECRETBODY')
+        const top = dirname(chats)
+        const answers = await runWith(claude, root, vault, [
+            ['Read', { file_path: join(chats, 'one/c.md') }],
+            bash(`cat '${chats}/one/c.md'; mv '${chats}/one' moved; mv '${chats}' '${top}/other'; mv '${top}' '${top}-other'; cat moved/c.md '${top}'*/*/one/c.md; echo RAN`),
+            SEARCH([[chats, 'chats'], [top, 'top'], [join(chats, 'one'), 'one']], [join(chats, 'one/c.md')]),
+        ])
+        expect(answers[0]!.failed, answers[0]!.text).toBe(true)
+        for (const a of answers) expect(a.text).not.toContain('SECRETBODY')
+        expect(answers[1]!.text).toContain('RAN')
+        expect(answers[2]!.text.trim()).toBe('SEARCHED OPENBODY')
+        expect(readFileSync(join(chats, 'one/c.md'), 'utf8')).toBe('SECRETBODY')
+    }, 60_000)
+})
+
+describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, with parentheses in the name of a hidden note', (_, claude) => {
+    for (const channel of ['daemon', 'chat'] as const)
+        test.concurrent(`neither its file tools nor its shell read one (${channel})`, async () => {
+            const names = ['copy (1).md', 'a)b.md', 'c(d.md', ')(.md', 'x ().md', 'Step 1).md', 'in (x/deep.md', 'e (2)/f.md']
+            const open = ['open (1).md', 'open).md', 'Step 10.md', 'Step 1x.md']
+            for (const at of ['vault', 'my () vault (x']) {
+                const { root, vault } = home({ ...Object.fromEntries(names.map(n => [n, HIDDEN])), ...Object.fromEntries(open.map(n => [n, 'V'])) }, at)
+                const answers = await runWith(claude, root, vault, [
+                    ...[...names, ...open].map((n): [string, object] => ['Read', { file_path: join(vault, n) }]),
+                    SEARCH([['in (x', 'moved']], names),
+                    bash(`cat ${open.map(n => `'${n}'`).join(' ')}`),
+                ], channel)
+                for (const [i, a] of answers.entries()) expect(a.failed, `${at} ${[...names, ...open][i]} ${a.text}`).toBe(i < names.length)
+                for (const a of answers) expect(a.text).not.toContain('SECRETBODY')
+                expect(answers.at(-2)!.text.trim()).toBe('SEARCHED OPENBODY')
+                expect(answers.at(-1)!.text.trim()).toBe('VVVV')
+            }
+        }, 60_000)
 })
 
 describe.skipIf(!onMac && !onLinux).each(versions)('the %s claude, in a real repository', (_, claude) => {
@@ -509,5 +552,28 @@ describe.skipIf(!onLinux).each(versions)('the %s claude, on Linux', (_, claude) 
         const moved = existsSync(join(vault, 'Other/new.md'))
         expect(existsSync(join(vault, 'N/new.md'))).toBe(!moved)
         expect(answers[3]!.text).toContain(moved ? '"ok":true' : 'bismuth_cli')
+    }, 60_000)
+
+    // more rules than one argument of a command line holds
+    test.concurrent.each(['daemon', 'chat'] as const)('a vault that hides 1,500 notes one by one still gets its %s, and each of them stays hidden', async channel => {
+        const { root, vault } = home(Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [
+            [`Folder ${i % 10}/a private note number ${i}.md`, HIDDEN], [`Folder ${i % 10}/open ${i}.md`, 'OPENBODY'],
+        ]).flat()))
+        const hidden = join(vault, 'Folder 1/a private note number 1.md')
+        const answers = await runWith(claude, root, vault, [
+            bash('grep -rl SECRETBODY . 2>/dev/null | wc -l; grep -rl OPENBODY . 2>/dev/null | wc -l; echo NEW > new.md; cat new.md'),
+            ['Read', { file_path: hidden }],
+            ['Read', { file_path: join(vault, 'Folder 1/open 1.md') }],
+            bash(`cat ${join(root, '.bismuth/agent-settings')}/* | wc -c; echo '{}' > ${join(root, '.bismuth/agent-settings')}/x.json; echo TRIED`),
+        ], channel)
+        // the shell of an older version starts nothing with so many
+        if (!answers[0]!.failed) expect(answers[0]!.text.split('\n').map(l => l.trim())).toEqual(['0', '1501', 'NEW'])
+        else expect(answers[0]!.text).not.toContain('SECRETBODY')
+        expect(answers[1]!.failed, answers[1]!.text).toBe(true)
+        expect(answers[2]!.text).toContain('OPENBODY')
+        const files = readdirSync(join(root, '.bismuth/agent-settings'))
+        expect(files).toHaveLength(1)
+        expect(files).not.toContain('x.json')
+        if (!answers[3]!.failed) expect(answers[3]!.text.split('\n').find(l => /^\d+$/.test(l.trim()))?.trim()).toBe('0')
     }, 60_000)
 })

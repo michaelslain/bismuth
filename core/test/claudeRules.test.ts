@@ -1,15 +1,15 @@
 // The lists a Claude Code session starts with in a vault that hides hundreds of notes one by one. On macOS they
 // travel on the command line of every shell command, and older versions write several rules for each path.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
-import { chmodSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import * as sdk from '@anthropic-ai/claude-agent-sdk'
 import { chatWriteReach, hiddenRefusal, holdHidden, toolWriteRefusal, writeReach } from '../src/agentWriteReach'
 import { guardWrites } from '../src/agentWriteGuard'
 import { closeChat, newChatId, openSession } from '../src/chat'
 import { claudeRules, READ_ONLY_SHELL_NOTE, repeatedRulesSize, type ClaudeRules } from '../src/claudeRules'
-import { claudeRepeatsRules, repeatsRules } from '../src/claudeSettings'
+import { claudeRepeatsRules, hasManagedSettings, repeatsRules } from '../src/claudeSettings'
 import { buildAgentDeny, buildDenyPaths, claudeSandboxDenyRead, machineDenyPaths, sandboxDenyWrite, vaultWriteProtectedPaths, type DenyEntry } from '../src/visibility'
 import { makeVault } from './helpers'
 import { holds, isPattern, patternSource, ruled } from './support/agentRules'
@@ -39,11 +39,82 @@ function oldProfile({ deny, denyRead, denyWrite }: ClaudeRules): string {
     return of('file-read*', [...pathsOf(deny, 'Read'), ...denyRead]) + of('file-write*', [...pathsOf(deny, 'Edit'), ...denyWrite])
 }
 
-const old = { platform: 'darwin', repeats: () => true } as const
+const old = { platform: 'darwin', repeats: () => true, isManaged: () => false } as const
 const lists = async (vault: string, opts: Parameters<typeof claudeRules>[2] = old) => {
     const entries = await buildDenyPaths(vault, 'chat')
     return { entries, rules: claudeRules(entries, vault, opts) }
 }
+
+test('where a few notes more would be too many for an old command line, what is named twice goes first, and the shell keeps its writes', async () => {
+    // as long as a vault in the temp folder of macOS, where the live tests of agentLimits.test.ts have theirs
+    const like = '/private/var/folders/23/tg3n1wxj07j5zs8wmfvy01mh0000gn/T/bt-SN6V19/limits-home-tRsZOc/vault'
+    const top = realpathSync(tempDir('long-'))
+    const root = `${top}/${'a/'.repeat(Math.max(0, like.split('/').length - top.split('/').length - 2))}`.padEnd(like.length - '/vault'.length, 'b')
+    const vault = join(root, 'vault')
+    const put = (rel: string, text = HIDDEN) => {
+        mkdirSync(dirname(join(vault, rel)), { recursive: true })
+        writeFileSync(join(vault, rel), text)
+    }
+    for (let i = 0; i < 75; i++) put(`Notes/sub ${i % 9}/note ${i}.md`)
+    for (let i = 0; i < 100; i++) put(`.trash/${1_700_000_000_000 + i * 86_400_000}-note ${i}.md`)
+    put('.settings', 'folderVisibility:\n  Private: hidden\n')
+    put('Private/a.md')
+    put('copy (1).md')
+    put('half (1.md')
+    put('Notes/sub 1/open.md', 'x')
+    expect(vault.length).toBeGreaterThanOrEqual(like.length)
+    const had = process.env.BISMUTH_HOME
+    process.env.BISMUTH_HOME = join(root, '.bismuth')
+    try {
+        const copies = join(root, 'tmp/bismuth-copies-501/chat-0123456789abcdef')
+        const opts = { ...old, readOnly: vaultWriteProtectedPaths(vault), closed: [copies] }
+        const size = (r: ClaudeRules) => repeatedRulesSize([...pathsOf(r.deny, 'Read'), ...pathsOf(r.deny, 'Edit'), ...r.denyRead, ...r.denyWrite])
+        const whole = (await lists(vault, { ...opts, repeats: () => false })).rules
+        const { rules } = await lists(vault, opts)
+        expect(size(whole)).toBeGreaterThan(800_000)
+        expect(rules.readOnlyShell).toBe(false)
+        expect(size(rules)).toBeLessThan(760_000)
+        expect(oldProfile(rules).length).toBeLessThan(760_000)
+        // only what a rule names as well is gone, and the rest is as it was
+        const read = [...pathsOf(rules.deny, 'Read'), ...rules.denyRead]
+        for (const name of ['copy (1).md', 'half (1.md']) {
+            // the sandbox gets no such rule, so the list names it still
+            expect(holds(rules.denyRead, join(vault, name)), name).toBe(true)
+            for (const tool of ['Read', 'Edit'] as const) expect(ruled(rules.deny, tool, join(vault, name)), name).toBe(true)
+        }
+        // of one that is no pair, some versions take no rule at all
+        const halves = rules.deny.filter(r => r.includes('half '))
+        expect(halves).toHaveLength(2)
+        for (const r of halves) expect(r).toMatch(/^(Read|Edit)\([^()]+\)$/)
+        // nor any rule where an organisation's settings come first
+        const managed = (await lists(vault, { ...opts, isManaged: () => true })).rules
+        for (const p of ['Notes/sub 1/note 1.md', 'Private/a.md']) expect(holds(managed.denyRead, join(vault, p)), p).toBe(true)
+        expect(new Set(read)).toEqual(new Set([...pathsOf(whole.deny, 'Read'), ...whole.denyRead]))
+        expect([rules.deny, rules.denyWrite]).toEqual([whole.deny, whole.denyWrite])
+        for (const p of [...['Notes/sub 1/note 1.md', 'Private/a.md', 'Private/later.md', '.git/HEAD'].map(rel => join(vault, rel)), join(copies, 'one/n.md')]) expect(holds(read, p), p).toBe(true)
+        for (const list of [read, rules.denyWrite]) expect(holds(list, join(vault, 'Notes/sub 1/open.md'))).toBe(false)
+    } finally {
+        if (had === undefined) delete process.env.BISMUTH_HOME
+        else process.env.BISMUTH_HOME = had
+    }
+})
+
+test('folders that a session closes besides take little of the room for its shell on macOS, and are closed there and on Linux', async () => {
+    const vault = folders(2)
+    const entries = await buildDenyPaths(vault, 'chat')
+    // a real one is as deep as this
+    const closed = ['chat-0123456789abcdef', 'daemon-0123456789abcdef'].map(name => `/private/var/folders/23/tg3n1wxj07j5zs8wmfvy01mh0000gn/T/bismuth-copies-501/${name}`)
+    for (const platform of ['darwin', 'linux'] as const) {
+        const rules = claudeRules(entries, vault, { platform, repeats: () => true, closed })
+        for (const folder of closed) {
+            for (const p of [folder, `${folder}/one`, `${folder}/one/sub/n.md`]) expect(holds(rules.denyRead, p), `${platform} ${p}`).toBe(true)
+            expect(ruled(rules.deny, 'Read', `${folder}/one/sub/n.md`), platform).toBe(true)
+        }
+        for (const p of ['chat-1123456789abcdef/one/n.md', 'n.md']) expect(holds(rules.denyRead, join(dirname(closed[0]!), p))).toBe(false)
+    }
+    const size = (more: string[]) => oldProfile(claudeRules(entries, vault, { ...old, closed: more })).length
+    expect((size(closed) - size([])) / closed.length).toBeLessThan(5_000)
+})
 
 test('the rules for hundreds of hidden notes, each in a folder of its own, fit an old command line and close every note', async () => {
     const vault = folders(600, { 'top.md': HIDDEN, '.settings': 'folderVisibility:\n  Private: hidden\n', 'Private/a.md': 'x' })
@@ -113,6 +184,29 @@ test('the size that decides is no less than what an old sandbox writes', async (
         const { rules } = await lists(vault, { platform: 'darwin', repeats: () => false })
         const size = repeatedRulesSize([...rules.deny.map(r => r.replace(/^\w+\(\//, '').slice(0, -1)), ...rules.denyRead, ...rules.denyWrite])
         expect(size, String(n)).toBeGreaterThan(Buffer.byteLength(oldProfile(rules)) * 0.95)
+    }
+})
+
+test('settings of an organisation are seen wherever they may be', () => {
+    const had = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = tempDir('config-')
+    try {
+        const at = (rel?: string) => {
+            const top = tempDir('managed-')
+            if (rel) {
+                mkdirSync(dirname(join(top, rel)), { recursive: true })
+                writeFileSync(join(top, rel), '{}')
+            }
+            return hasManagedSettings(top, top)
+        }
+        expect(at()).toBe(false)
+        expect(at('other.json')).toBe(false)
+        for (const rel of ['managed-settings.json', 'managed-settings.d/a.json', 'com.anthropic.claudecode.plist', `${userInfo().username}/com.anthropic.claudecode.plist`]) expect(at(rel), rel).toBe(true)
+        writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'remote-settings.json'), '{}')
+        expect(at()).toBe(true)
+    } finally {
+        if (had === undefined) delete process.env.CLAUDE_CONFIG_DIR
+        else process.env.CLAUDE_CONFIG_DIR = had
     }
 })
 

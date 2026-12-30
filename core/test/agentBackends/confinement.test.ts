@@ -10,6 +10,7 @@ import {
     mkdirSync,
     readFileSync,
     realpathSync,
+    rmSync,
     statSync,
     symlinkSync,
     unlinkSync,
@@ -20,6 +21,8 @@ import { join } from 'node:path'
 import { encodeProjectDir } from '@bismuth/memory'
 import { tempDir } from '../helpers'
 import { bismuthHome } from '../../src/bismuthHome'
+import { agentSettingsDir } from '../../src/claudeArgs'
+import { asideFolder, copiesFolder, copyRecordsDir } from '../../src/hiddenFreeCopy'
 import { buildAgentDeny, buildDenyPaths, buildSandboxDenyPaths } from '../../src/visibility'
 import { runRegistryDir } from '../../src/runRegistry'
 import { AGENT_PROTECTED_PATHS, VAULT_WRITE_PROTECTED_PATHS } from '../../src/visibility'
@@ -448,6 +451,83 @@ describe('resolveConfinement', () => {
         const c = await resolveConfinement('codex', vault, f.bin)
         expect(c.kind).toBe('refused')
         if (c.kind === 'refused') expect(c.message).toContain('update')
+    })
+
+    test('a copy of no known vault that comes is closed, and is no reason for another key', async () => {
+        const vault = hiddenVault()
+        const folder = copiesFolder('chat', realTemp('conf-gone-'))
+        const { bin } = fakeCodex(false)
+        const ask = async () => {
+            const codex = await resolveConfinement('codex', vault, bin)
+            const wrapped = process.platform === 'darwin' ? [await resolveConfinement('goose', vault, 'goose')] : []
+            if (codex.kind !== 'codex') throw new Error(codex.kind)
+            const rules = [codex.args.join(' '), ...wrapped.map(c => (c.kind === 'wrapped' ? readFileSync(c.profilePath, 'utf8') : c.kind))]
+            return { keys: [codex.held, ...[codex, ...wrapped].map(confinementKey)], isShut: rules.map(r => r.includes(folder)) }
+        }
+        const before = await ask()
+        mkdirSync(join(folder, 'copy'), { recursive: true })
+        const after = await ask()
+        rmSync(folder, { recursive: true })
+        expect([before.isShut.includes(true), after.isShut.includes(false)]).toEqual([false, false])
+        expect(after.keys).toEqual(before.keys)
+        put(vault, 'later.md', '---\nvisibility: hidden\n---\nx')
+        const later = await ask()
+        for (const [i, key] of later.keys.entries()) expect(key).not.toBe(before.keys[i])
+    })
+
+    test('copies of no known vault are closed beside vaults that hide very much, and change none of the rest', async () => {
+        const [vault, open, few, many] = [hiddenVault(), realTemp('conf-open-'), hiddenVault(), realTemp('conf-many-')]
+        const HIDDEN = '---\nvisibility: hidden\n---\nx'
+        for (let i = 0; i < 40; i++) for (let j = 0; j < 6; j++) put(many, `f${i}/n${j}.md`, HIDDEN)
+        for (let i = 0; i < 40; i++) put(many, `f${i}/open.md`, 'x')
+        const prior = process.env.BISMUTH_DAEMON_DIR
+        process.env.BISMUTH_DAEMON_DIR = realTemp('conf-daemon-')
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([vault, open, few, many]))
+        const folders = Array.from({ length: 12 }, () => copiesFolder('chat', realTemp('conf-gone-')))
+        const { bin } = fakeCodex(false)
+        const ask = async () => {
+            const found = [await resolveConfinement('codex', vault, bin), await resolveConfinement('codex', open, bin, process.env, 'daemon')]
+            return found.map(c => {
+                if (c.kind !== 'codex') throw new Error(c.kind)
+                return { keys: [c.held, confinementKey(c)], shut: folders.filter(f => c.args.join(' ').includes(f)).length }
+            })
+        }
+        try {
+            const before = await ask()
+            for (const f of folders) mkdirSync(join(f, 'copy'), { recursive: true })
+            const after = await ask()
+            expect(after.map(a => a.shut)).toEqual([12, 12])
+            expect(after.map(a => a.keys)).toEqual(before.map(b => b.keys))
+        } finally {
+            for (const f of folders) rmSync(f, { recursive: true, force: true })
+            if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
+            else process.env.BISMUTH_DAEMON_DIR = prior
+        }
+    }, 60_000)
+
+    test('codex is told of the copies made for agents: those of other vaults, and to a daemon run those of the chats of its own', async () => {
+        const [vault, other] = [hiddenVault(), hiddenVault()]
+        const open = realTemp('conf-open-')
+        const prior = process.env.BISMUTH_DAEMON_DIR
+        process.env.BISMUTH_DAEMON_DIR = realTemp('conf-daemon-')
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([vault, other, open]))
+        try {
+            const closed = async (cwd: string, runs: 'chat' | 'daemon') => {
+                const c = await resolveConfinement('codex', cwd, fakeCodex(false).bin, process.env, runs)
+                if (c.kind !== 'codex') throw new Error(c.kind)
+                return [vault, other].flatMap(v => (['chat', 'daemon'] as const).map(channel => c.args.join(' ').includes(copiesFolder(channel, v))))
+            }
+            expect(await closed(vault, 'chat')).toEqual([false, false, true, true])
+            expect(await closed(vault, 'daemon')).toEqual([true, false, true, true])
+            expect(await closed(open, 'daemon')).toEqual([true, true, true, true])
+            // a sandbox makes a file of a folder that is missing
+            for (const dir of [agentSettingsDir(), copyRecordsDir(), asideFolder()]) rmSync(dir, { recursive: true, force: true })
+            await closed(vault, 'chat')
+            for (const dir of [agentSettingsDir(), copyRecordsDir(), asideFolder()]) expect(existsSync(dir), dir).toBe(true)
+        } finally {
+            if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
+            else process.env.BISMUTH_DAEMON_DIR = prior
+        }
     })
 
     test('codex in a folder whose name it reads as a glob is refused for that name, before any check', async () => {

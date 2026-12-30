@@ -76,6 +76,8 @@ import { isEntry, readPlainBytesSync } from '@bismuth/memory'
 import { realpathLoose } from './realPath'
 import { bismuthHome } from './bismuthHome'
 import { claudeConfigDir } from './claudeSettings'
+import { agentSettingsDir } from './claudeArgs'
+import { hasShutCopy, isShutCopy } from './hiddenFreeCopy'
 import { outsideWritesFile } from './outsideWriteStore'
 import { vaultPlace, type WriteRoot } from './outsideWrite'
 import { readRunRecords } from './runRegistry'
@@ -932,19 +934,21 @@ async function shutBy(entries: DenyEntry[], vault: string, channel: VisibilityCh
 const place = (p: string): string => normalizeForCompare(leadsTo(resolve(p)))
 
 /** Whether a real place is closed to `channel` in `vault`: hidden by a rule or a note's own level, a file that decides
- *  what is hidden or what the daemon runs, and in a vault that hides something the app's own files too. */
+ *  what is hidden or what the daemon runs, and in a vault that hides something the app's own files too. For the
+ *  vault of the session itself, `isOwn`, so are the copies that it may not open (hiddenFreeCopy.ts). */
 export async function closedPlaceCheck(
     vault: string,
     channel: VisibilityChannel,
     list: () => Promise<DenyEntry[]> = () => buildDenyPaths(vault, channel),
+    isOwn = true,
 ): Promise<ClosedCheck> {
     const entries = await list()
     const isShut = await shutBy(entries, vault, channel)
     const hides = hidesAnything(entries) || (await rulesHideAFolder(vault, channel))
-    const kept = [...AGENT_PROTECTED_PATHS.map(p => join(vault, p)), outsideWritesFile(), ...(hides ? [...vaultWriteProtectedPaths(vault), ...machineDenyPaths()] : [])].map(place)
+    const kept = [...AGENT_PROTECTED_PATHS.map(p => join(vault, p)), outsideWritesFile(), agentSettingsDir(), ...(hides ? [...vaultWriteProtectedPaths(vault), ...machineDenyPaths()] : [])].map(place)
     return (real, unsure) => {
         const at = normalizeForCompare(real)
-        return kept.some(k => at === k || at.startsWith(`${k}/`)) || findDeniedEntry(entries, real) !== undefined || isShut(real, unsure)
+        return kept.some(k => at === k || at.startsWith(`${k}/`)) || (isOwn && isShutCopy(real, channel, [vault])) || findDeniedEntry(entries, real) !== undefined || isShut(real, unsure)
     }
 }
 
@@ -1291,11 +1295,12 @@ function knownVaultsHere(): string[] {
     return Array.from(new Set([...registered, ...readRunRecords().map(r => r.vault)].filter(v => existsSync(v)).map(realOrResolved)))
 }
 
-/** The arguments of a command that lead outside the vaults it works in, `roots`, each with the real places it may name. */
-function placesOutside(args: string[], roots: string[]): { p: string; places: string[] }[] {
+/** The arguments of a command that lead outside `beside`, by default the vaults it works in, `roots`, each with the real
+ *  places it may name. */
+function placesOutside(args: string[], roots: string[], beside: string[] = roots): { p: string; places: string[] }[] {
     const command = (args[0] ?? '').toLowerCase()
     if (command === 'history') return []
-    const own = roots.map(place)
+    const own = beside.map(place)
     const isIn = (at: string, folder: string) => at === folder || at.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
     const placesOf = (p: string) => {
         const inRoots = roots.flatMap(r => openedFrom(r, p, command))
@@ -1304,6 +1309,18 @@ function placesOutside(args: string[], roots: string[]): { p: string; places: st
         return [...inRoots, ...here].map(leadsTo).filter(real => !own.some(o => isIn(normalizeForCompare(real), o)))
     }
     return pathsIn(args, command).map(p => ({ p, places: placesOf(p) })).filter(o => o.places.length > 0)
+}
+
+/** The vault or the argument of a command that is, or leads to, a copy made for an agent of another vault or, for a daemon,
+ *  for a chat (hiddenFreeCopy.ts). A copy has no settings of its own to say what is hidden in it. The session's vault is the
+ *  one it was started for, not one that the command names. A folder around such a copy is refused as a vault too, because
+ *  a command walks it whole. */
+function shutCopy(args: string[], roots: string[], env: Record<string, string | undefined>, channel: VisibilityChannel): string | undefined {
+    const own = env.BISMUTH_VAULT || findVaultRoot(process.cwd())
+    const isShut = (real: string) => isShutCopy(real, channel, own ? [own] : [])
+    const isAround = (real: string) => (!own || place(real) !== place(own)) && hasShutCopy(real, channel, own ? [own] : [])
+    const isShutRoot = (real: string) => isShut(real) || isAround(real)
+    return roots.find(r => isShutRoot(leadsTo(resolve(r)))) ?? placesOutside(args, roots, []).find(o => o.places.some(isShut))?.p
 }
 
 /**
@@ -1320,7 +1337,7 @@ async function hiddenByOtherVault(args: string[], roots: string[], channel: Visi
     for (const vault of knownVaultsHere()) {
         const top = place(vault)
         if (own.includes(top)) continue
-        const isClosed = await closedPlaceCheck(vault, channel).catch(() => (real: string) => isIn(normalizeForCompare(real), top))
+        const isClosed = await closedPlaceCheck(vault, channel, undefined, false).catch(() => (real: string) => isIn(normalizeForCompare(real), top))
         const hit = outside.find(o => o.places.some(real => isClosed(real)))
         if (hit) return hit.p
     }
@@ -1354,6 +1371,9 @@ async function resolveAndDecide(
             const hit = await ownPlaceClosed(args, root, channel)
             if (hit !== undefined) return { allowed: false, reason: `Refused: "${hit}" leads to files that are off-limits to AI sessions.` }
         }
+        const copy = safe ? undefined : shutCopy(args, roots, env, channel)
+        if (copy !== undefined)
+            return { allowed: false, reason: `Refused: "${copy}" is or leads to a copy of a vault that was made for another agent. Work on the vault itself.` }
         const elsewhere = safe ? undefined : await hiddenByOtherVault(args, roots, channel)
         if (elsewhere !== undefined)
             return { allowed: false, reason: `Refused: "${elsewhere}" is or leads to what another vault on this computer marks off-limits to AI sessions. Do not try to reach it another way.` }
@@ -1378,7 +1398,7 @@ async function resolveAndDecide(
             if (!res.ok) throw new Error(res.reason)
             // a link in the vault to what no command may open: the rules and definitions, and the app's own files,
             // which hold its key and text of hidden notes. In every vault, the list of what the person allowed outside it
-            const kept = [...AGENT_PROTECTED_PATHS.map(p => join(root, p)), outsideWritesFile(), ...(hidesAnything(restricted) ? machineDenyPaths() : [])].map(place)
+            const kept = [...AGENT_PROTECTED_PATHS.map(p => join(root, p)), outsideWritesFile(), agentSettingsDir(), ...(hidesAnything(restricted) ? machineDenyPaths() : [])].map(place)
             const command = (args[0] ?? '').toLowerCase()
             const named = command === 'history' ? [] : pathsIn(args, command)
             const bases = FROM_WORKING_DIR.has(command) ? [root, process.cwd()] : [root]

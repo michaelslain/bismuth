@@ -639,7 +639,7 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
         const fs = o?.filesystem as
             | { denyRead?: string[]; allowWrite?: string[] }
             | undefined
-        expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : []), copiesFolder('chat')])
+        expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : []), copiesFolder('chat', '/vault')])
         expect(fs?.denyRead).toEqual(claudeSandboxDenyRead(entries, '/vault'))
         expect(holds(fs?.denyRead ?? [], '/vault/secret [1].md')).toBe(true)
     })

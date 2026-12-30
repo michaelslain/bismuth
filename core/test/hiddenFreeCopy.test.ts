@@ -2,14 +2,17 @@
 // hidden ones, by any road to them.
 import { afterAll, describe, expect, test } from 'bun:test'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { guardWrites } from '../src/agentWriteGuard'
 import { writeReach } from '../src/agentWriteReach'
 import { bismuthHome } from '../src/bismuthHome'
-import { asideFolder, copiesFolder, COPY_NOTE, dropFromCopies, isInCopy, makeHiddenFreeCopy, readyCopiesFolders, removeHiddenFreeCopy } from '../src/hiddenFreeCopy'
+import { asideFolder, copiesFolder, copiesOf, copiesRoot, copiesShutTo, COPY_NOTE, copySeams, dropFromCopies, isInCopy, makeHiddenFreeCopy, readyCopiesFolders, removeHiddenFreeCopy } from '../src/hiddenFreeCopy'
 import { buildDenyPaths, machineDenyPaths } from '../src/visibility'
 import { makeVault } from './helpers'
 import { sweepTempDirs, tempDir } from './tempDirs'
+import { useOwnTemp } from './support/ownTemp'
+
+useOwnTemp()
 
 const copies: string[] = []
 afterAll(() => {
@@ -99,8 +102,8 @@ describe('a copy without the hidden notes', () => {
     test('is removed only where this process made it, and a link in it keeps what it leads to', async () => {
         const { vault, away } = vaultWith()
         const copy = await copyOf(vault, 'daemon')
-        expect(copy.startsWith(copiesFolder('daemon'))).toBe(true)
-        for (const other of [vault, away, copiesFolder('daemon'), join(copy, 'sub'), tempDir('not-a-copy-')]) expect(removeHiddenFreeCopy(other), other).toBe(false)
+        expect(copy.startsWith(copiesFolder('daemon', vault))).toBe(true)
+        for (const other of [vault, away, copiesFolder('daemon', vault), join(copy, 'sub'), tempDir('not-a-copy-')]) expect(removeHiddenFreeCopy(other), other).toBe(false)
         expect(removeHiddenFreeCopy(copy)).toBe(true)
         expect([existsSync(copy), existsSync(recordOf('daemon', copy)), existsSync(join(away, 'o.md'))]).toEqual([false, false, true])
         expect(isInCopy(copy)).toBe(false)
@@ -136,8 +139,8 @@ describe('which folder is a copy, and of which vault', () => {
     for (const channel of ['chat', 'daemon'] as const) {
         test(`is not said by a link and a file in the copies folder (${channel})`, async () => {
             const { vault } = vaultWith()
-            readyCopiesFolders(channel)
-            const forged = join(copiesFolder(channel), `forged-${channel}`)
+            readyCopiesFolders(channel, vault)
+            const forged = join(copiesFolder(channel, vault), `forged-${channel}`)
             symlinkSync(vault, forged)
             writeFileSync(`${forged}.from`, vault)
             const before = contentsOf(vault)
@@ -156,7 +159,7 @@ describe('which folder is a copy, and of which vault', () => {
             const before = contentsOf(vault)
             dropFromCopies(vault, await buildDenyPaths(vault, channel), channel)
             expect(contentsOf(vault)).toEqual(before)
-            expect([listOf(copiesFolder(channel)).includes(basename(copy)), existsSync(recordOf(channel, copy))]).toEqual([false, false])
+            expect([listOf(copiesFolder(channel, vault)).includes(basename(copy)), existsSync(recordOf(channel, copy))]).toEqual([false, false])
         })
     }
 
@@ -168,14 +171,14 @@ describe('which folder is a copy, and of which vault', () => {
         const before = contentsOf(vault)
         expect(removeHiddenFreeCopy(copy)).toBe(true)
         expect(contentsOf(vault)).toEqual(before)
-        expect(listOf(copiesFolder('daemon'))).not.toContain(basename(copy))
+        expect(listOf(copiesFolder('daemon', vault))).not.toContain(basename(copy))
     })
 
     test('nothing is removed where the copies folder is a link', async () => {
         const { vault } = vaultWith()
         const copy = await copyOf(vault, 'daemon')
         writeFileSync(join(vault, 'sub/b.md'), HIDDEN)
-        const base = copiesFolder('daemon')
+        const base = copiesFolder('daemon', vault)
         const elsewhere = realpathSync(makeVault({ [`${basename(copy)}/sub/b.md`]: 'not of a copy' }))
         renameSync(base, `${base}.aside`)
         symlinkSync(elsewhere, base)
@@ -320,6 +323,135 @@ describe('which folder is a copy, and of which vault', () => {
         expect(existsSync(join(copy, 'open.md'))).toBe(true)
     })
 
+    describe('where a program works in the copy, so that it cannot be moved', () => {
+        // as Windows answers
+        const inUse = async (code: string, work: () => void | Promise<void>) => {
+            const was = { ...copySeams }
+            copySeams.platform = 'win32'
+            copySeams.moveAside = () => { throw Object.assign(new Error('in use'), { code }) }
+            try {
+                await work()
+            } finally {
+                Object.assign(copySeams, was)
+            }
+        }
+
+        test('the hidden notes go and the rest stays, with what the agent wrote', async () => {
+            const { vault } = vaultWith()
+            for (const rel of ['Later/a.md', 'Later/deep/b.md', 'Later/deep/c/d.md']) {
+                mkdirSync(dirname(join(vault, rel)), { recursive: true })
+                writeFileSync(join(vault, rel), 'open')
+            }
+            const copy = await copyOf(vault, 'daemon')
+            writeFileSync(join(copy, 'sub/work.md'), 'written by the agent')
+            // a note in the folder that is hidden whole, and a link in it to one of the person's own folders
+            symlinkSync(join(vault, 'sub'), join(copy, 'Later/deep/way-out'))
+            writeFileSync(join(vault, 'sub/b.md'), HIDDEN)
+            writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Private: hidden\n  Later: hidden\n')
+            const before = contentsOf(vault)
+            for (const code of ['EPERM', 'EACCES', 'EBUSY']) await inUse(code, async () => dropFromCopies(vault, await buildDenyPaths(vault, 'daemon'), 'daemon'))
+            expect(contentsOf(vault)).toEqual(before)
+            for (const rel of ['sub/b.md', 'Later/a.md', 'Later/deep/b.md', 'Later/deep/c/d.md']) expect(existsSync(join(copy, rel)), rel).toBe(false)
+            expect(readFileSync(join(copy, 'sub/work.md'), 'utf8')).toBe('written by the agent')
+            expect([existsSync(join(copy, 'open.md')), existsSync(recordOf('daemon', copy))]).toEqual([true, true])
+        })
+
+        test('a link in it is not followed into the vault', async () => {
+            const { vault } = vaultWith()
+            const copy = await copyOf(vault, 'daemon')
+            writeFileSync(join(vault, 'sub/b.md'), HIDDEN)
+            rmSync(join(copy, 'sub'), { recursive: true })
+            symlinkSync(join(vault, 'sub'), join(copy, 'sub'))
+            const before = contentsOf(vault)
+            await inUse('EPERM', async () => dropFromCopies(vault, await buildDenyPaths(vault, 'daemon'), 'daemon'))
+            expect(contentsOf(vault)).toEqual(before)
+            // it leads to what is hidden by now
+            expect([existsSync(join(copy, 'sub')), existsSync(join(copy, 'open.md'))]).toEqual([false, true])
+        })
+
+        test('one that another failure keeps in place, or another system, is not cleared there', async () => {
+            for (const [code, platform] of [['EIO', 'win32'], ['EACCES', 'linux']] as const) {
+                const { vault } = vaultWith()
+                const copy = await copyOf(vault, 'daemon')
+                writeFileSync(join(vault, 'sub/b.md'), HIDDEN)
+                await inUse(code, async () => {
+                    copySeams.platform = platform
+                    dropFromCopies(vault, await buildDenyPaths(vault, 'daemon'), 'daemon')
+                })
+                expect(existsSync(copy)).toBe(false)
+            }
+        })
+
+        /** A copy where an agent put a folder in the place of a note that is hidden now, with a folder `aa` in it. */
+        const withFolderAtNote = async () => {
+            const { vault } = vaultWith()
+            const copy = await copyOf(vault, 'daemon')
+            const at = join(copy, 'sub/b.md')
+            rmSync(at)
+            mkdirSync(join(at, 'aa/deep'), { recursive: true })
+            for (const rel of ['aa/x.md', 'aa/deep/y.md', 'open.md', '.settings']) writeFileSync(join(at, rel), 'x')
+            writeFileSync(join(vault, 'sub/b.md'), HIDDEN)
+            // what a wrong turn would need to go on in the vault
+            mkdirSync(join(vault, 'aa/deep'), { recursive: true })
+            return { vault, copy, at }
+        }
+
+        test('a folder in the place of a hidden note goes with all it holds', async () => {
+            const { vault, copy, at } = await withFolderAtNote()
+            await inUse('EBUSY', async () => dropFromCopies(vault, await buildDenyPaths(vault, 'daemon'), 'daemon'))
+            expect([existsSync(at), existsSync(join(copy, 'open.md')), existsSync(join(vault, 'aa/deep'))]).toEqual([false, true, true])
+        })
+
+        test('nothing of the vault goes where a script swaps a folder for a link to it at any moment', async () => {
+            for (const swapped of ['sub/b.md/aa', 'sub/b.md', 'sub', '']) {
+                const { vault, copy } = await withFolderAtNote()
+                const before = contentsOf(vault)
+                let isSwapped = false
+                await inUse('EBUSY', async () => {
+                    copySeams.emptied = () => {
+                        if (isSwapped) return
+                        isSwapped = true
+                        renameSync(join(copy, swapped), `${copy}-moved`)
+                        symlinkSync(vault, join(copy, swapped))
+                    }
+                    const entries = await buildDenyPaths(vault, 'daemon')
+                    try {
+                        dropFromCopies(vault, entries, 'daemon')
+                    } catch {
+                        // no session starts beside it
+                    }
+                })
+                expect(isSwapped).toBe(true)
+                expect(contentsOf(vault), swapped).toEqual(before)
+                expect(existsSync(join(vault, 'aa/deep')), swapped).toBe(true)
+                rmSync(`${copy}-moved`, { recursive: true, force: true })
+            }
+        })
+
+        test('a folder that is a link by the time it is entered is not gone into', async () => {
+            const { vault, copy, at } = await withFolderAtNote()
+            const before = contentsOf(vault)
+            await inUse('EBUSY', async () => {
+                const enter = process.chdir
+                process.chdir = dir => {
+                    if (dir === 'sub') {
+                        process.chdir = enter
+                        rmSync(join(copy, 'sub'), { recursive: true })
+                        symlinkSync(join(vault, 'sub'), join(copy, 'sub'))
+                    }
+                    enter.call(process, dir)
+                }
+                try {
+                    dropFromCopies(vault, await buildDenyPaths(vault, 'daemon'), 'daemon')
+                } finally {
+                    process.chdir = enter
+                }
+            })
+            expect(contentsOf(vault)).toEqual(before)
+            expect(existsSync(at)).toBe(false)
+        })
+    })
+
     test('a link round in a circle in the copy costs nothing', async () => {
         const { vault } = vaultWith()
         const copy = await copyOf(vault, 'daemon')
@@ -435,6 +567,66 @@ describe('what an agent did in its copy is not lost', () => {
     }, 60_000)
 })
 
+describe('the folders of the copies', () => {
+    test('each vault has its own for each channel, by whatever road it is named', () => {
+        const [{ vault }, other] = [vaultWith(), vaultWith().vault]
+        const road = join(tempDir('road-'), 'vault')
+        symlinkSync(vault, road)
+        expect(new Set([vault, other].flatMap(v => ['chat', 'daemon'].map(c => copiesFolder(c as 'chat', v)))).size).toBe(4)
+        expect(copiesFolder('chat', road)).toBe(copiesFolder('chat', vault))
+        expect(dirname(copiesFolder('chat', vault))).toBe(copiesRoot())
+    })
+
+    test('a daemon session closes those of the chats of its vault, a chat none of its own', () => {
+        const { vault } = vaultWith()
+        expect(copiesShutTo('chat', vault)).not.toContain(copiesFolder('chat', vault))
+        expect(copiesShutTo('daemon', vault)).toContain(copiesFolder('chat', vault))
+        expect(copiesShutTo('daemon', vault)).not.toContain(copiesFolder('daemon', vault))
+    })
+
+    test('one of a vault that was renamed, or of an earlier build, is closed to every session, one of a known vault is not taken for such', () => {
+        const [{ vault }, other] = [vaultWith(), vaultWith().vault]
+        const old = join(copiesRoot(), 'chat')
+        for (const folder of [old, asideFolder()]) mkdirSync(folder, { recursive: true })
+        readyCopiesFolders('chat', other)
+        for (const channel of ['chat', 'daemon'] as const) expect(copiesShutTo(channel, vault, [other])).not.toContain(copiesFolder('chat', other))
+        const was = copiesFolder('chat', vault)
+        mkdirSync(join(was, 'copy'), { recursive: true })
+        renameSync(vault, `${vault}-new`)
+        for (const channel of ['chat', 'daemon'] as const) {
+            const shut = copiesShutTo(channel, `${vault}-new`, [other])
+            expect(shut).toEqual(expect.arrayContaining([was, old]))
+            expect(shut).not.toContain(asideFolder())
+            expect(shut).not.toContain(copiesFolder(channel, `${vault}-new`))
+        }
+        // one with nothing in it takes no rule
+        rmSync(join(was, 'copy'), { recursive: true })
+        expect(copiesShutTo('chat', `${vault}-new`, [other])).not.toContain(was)
+        rmSync(old, { recursive: true })
+    })
+
+    test('a copy in the folder of an earlier build loses what is hidden', async () => {
+        const { vault } = vaultWith()
+        const copy = await copyOf(vault, 'daemon')
+        const old = join(copiesRoot(), 'daemon', basename(copy))
+        mkdirSync(dirname(old), { recursive: true })
+        renameSync(copy, old)
+        writeFileSync(recordOf('daemon', copy), JSON.stringify({ copy: old, vault }))
+        writeFileSync(join(vault, 'sub/b.md'), HIDDEN)
+        dropFromCopies(vault, await buildDenyPaths(vault, 'daemon'), 'daemon')
+        expect([existsSync(join(old, 'sub/b.md')), existsSync(join(old, 'open.md'))]).toEqual([false, true])
+        rmSync(dirname(old), { recursive: true })
+    })
+
+    test('another vault closes both, and they are there to be closed', () => {
+        const { vault } = vaultWith()
+        const both = [copiesFolder('chat', vault), copiesFolder('daemon', vault)]
+        expect(both.map(p => existsSync(p))).toEqual([false, false])
+        expect(copiesOf(vault)).toEqual(expect.arrayContaining(both))
+        expect(both.map(p => existsSync(p))).toEqual([true, true])
+    })
+})
+
 describe('a copy that is being made', () => {
     test('leaves out a file that goes away meanwhile', async () => {
         const { vault } = vaultWith()
@@ -444,10 +636,10 @@ describe('a copy that is being made', () => {
 
     test('is where no session reads or writes until it is whole', async () => {
         const { vault } = vaultWith()
-        const had = listOf(copiesFolder('daemon'))
+        const had = listOf(copiesFolder('daemon', vault))
         let rooms = 0
         const copy = await copyOf(vault, 'daemon', { copied: () => {
-            expect(listOf(copiesFolder('daemon'))).toEqual(had)
+            expect(listOf(copiesFolder('daemon', vault))).toEqual(had)
             rooms = listOf(asideFolder()).length
         } })
         expect(rooms).toBeGreaterThan(0)
@@ -458,7 +650,7 @@ describe('a copy that is being made', () => {
 
     test('is removed with its record where something fails', async () => {
         const { vault } = vaultWith()
-        const had = () => [listOf(copiesFolder('daemon')), listOf(join(bismuthHome('copies'), 'daemon'))]
+        const had = () => [listOf(copiesFolder('daemon', vault)), listOf(join(bismuthHome('copies'), 'daemon'))]
         const before = had()
         await expect(copyOf(vault, 'daemon', { copied: () => { throw new Error('half-way') } })).rejects.toThrow('half-way')
         expect(had()).toEqual(before)

@@ -1,11 +1,13 @@
 // A note that is hidden stays hidden whichever name, text encoding or vault an agent comes to it by.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { guardOthersSettings, guardSearches, guardWrites } from '../src/agentWriteGuard'
 import { writeReach } from '../src/agentWriteReach'
 import { claudeRules } from '../src/claudeRules'
+import { agentSettingsDir } from '../src/claudeArgs'
+import { copiesFolder, copiesRoot } from '../src/hiddenFreeCopy'
 import { withFileLock } from '../src/files'
 import { moveWithLinks } from '../src/linkFix/moveLinks'
 import { getFileAccess } from '../src/fileAccess'
@@ -16,8 +18,12 @@ import { evaluateStatusBar } from '../src/statusBarEval'
 import { normalizeStatusBar } from '../src/statusBarItems'
 import { gateCliArgs } from '../src/visibilityCliGate'
 import { hiddenBy } from '../src/visibilityFilter'
-import { buildAgentDeny, buildDenyPaths, changedElsewhere, frontmatterVisibility, hasSecondName, hidesAnything, isDeniedPath, isInInnerVault, OTHERS_SHUT, sandboxDenyRead, sandboxDenyWrite, visibilityOfBytes, withOtherVaults, secondNamesOfOthers } from '../src/visibility'
+import { buildAgentDeny, buildDenyPaths, changedElsewhere, claudeSandboxDenyRead, foldedOfOthers, frontmatterVisibility, hasSecondName, hidesAnything, isDeniedPath, isInInnerVault, OTHERS_SHUT, sandboxDenyRead, sandboxDenyWrite, visibilityOfBytes, withOtherVaults, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers } from '../src/visibility'
 import { makeVault, tempDir } from './helpers'
+import { holds, ruled } from './support/agentRules'
+import { useOwnTemp } from './support/ownTemp'
+
+useOwnTemp()
 
 const RULES = 'folderVisibility:\n  Private: hidden\n  Chat: chat-only\n'
 const HIDDEN = '---\nvisibility: hidden\n---\nx'
@@ -558,5 +564,219 @@ describe('locks in a .daemon kept elsewhere, while another vault cannot be read'
         await expect(withFileLock(vault, '.daemon/state/a', async () => 1)).rejects.toThrow()
         writeFileSync(join(away, 'locks/note.md'), 'x')
         await expect(withFileLock(vault, '.daemon/locks/a', async () => 1)).rejects.toThrow()
+    })
+})
+
+describe('the copies of a vault made for its agents', () => {
+    const at = (channel: 'chat' | 'daemon', vault: string) => join(copiesFolder(channel, vault), 'copy/n.md')
+    const others = async (vault: string, channel: 'chat' | 'daemon') => withOtherVaults(await buildDenyPaths(vault, channel), vault, channel)
+
+    test('are closed to the file tools, the rules and the sandbox of a session of another vault, which keeps its own', async () => {
+        const other = vaultWith({ '.settings': RULES, 'Private/s.md': 'x' })
+        for (const vault of [vaultWith(), vaultWith({ '.settings': RULES, 'Private/own.md': 'x' })]) {
+            register(vault, other)
+            for (const channel of ['chat', 'daemon'] as const) {
+                const entries = await others(vault, channel)
+                const denied = sandboxDenyRead(entries, vault)
+                const rules = buildAgentDeny(entries)
+                for (const theirs of ['chat', 'daemon'] as const) {
+                    expect(isDeniedPath(entries, at(theirs, other))).toBe(true)
+                    for (const rel of ['', '/copy/n.md']) expect(ruled(rules, 'Read', copiesFolder(theirs, other) + rel)).toBe(true)
+                    if (hidesAnything(entries)) expect(denied).toContain(copiesFolder(theirs, other))
+                }
+                expect(isDeniedPath(entries, at(channel, vault))).toBe(false)
+                expect(ruled(rules, 'Read', at(channel, vault))).toBe(false)
+                expect(denied).not.toContain(copiesFolder(channel, vault))
+                expect(await changedElsewhere(entries)).toBe(false)
+            }
+        }
+    })
+
+    test('of no vault on the list are closed from the next session on, and change nothing for one that runs', async () => {
+        const other = vaultWith({ '.settings': RULES, 'Private/s.md': 'x' })
+        for (const vault of [vaultWith(), vaultWith({ '.settings': RULES, 'Private/own.md': 'x' })]) {
+            register(vault, other)
+            const file = at('chat', vaultWith())
+            const before = await others(vault, 'chat')
+            shutPlacesOfOthers(before)
+            mkdirSync(dirname(file), { recursive: true })
+            writeFileSync(file, 'x')
+            expect(await changedElsewhere(before)).toBe(false)
+            const after = await others(vault, 'chat')
+            expect([isDeniedPath(before, file), isDeniedPath(after, file)]).toEqual([false, true])
+            for (const shut of [shutPlacesOfOthers(after), foldedOfOthers(after)]) expect(shut).toContain(dirname(dirname(file)))
+            rmSync(dirname(dirname(file)), { recursive: true })
+            expect(await changedElsewhere(after)).toBe(false)
+            // while a note hidden there does
+            writeFileSync(join(other, 'Open/new.md'), HIDDEN)
+            expect(await changedElsewhere(after)).toBe(true)
+            rmSync(join(other, 'Open/new.md'))
+        }
+    })
+
+    test('of no vault on the list do not shut a vault whole that has room for its rules', async () => {
+        const other = vaultWith()
+        const name = 'n'.repeat(200)
+        // just under what fits: the temp folder of a Mac has a longer path
+        const notes = process.platform === 'darwin' ? 50 : 60
+        for (let i = 0; i < notes; i++) for (const file of [`${name}${i}/s.md`, `${name}${i}/open.md`]) {
+            mkdirSync(join(other, dirname(file)), { recursive: true })
+            writeFileSync(join(other, file), file.endsWith('s.md') ? HIDDEN : 'x')
+        }
+        const vault = vaultWith({ '.settings': RULES, 'Private/own.md': 'x' })
+        register(vault, other)
+        const inVault = async () => foldedOfOthers(await others(vault, 'chat')).filter(p => p.startsWith(other)).sort()
+        const before = await inVault()
+        expect(before).not.toContain(other)
+        const folders = Array.from({ length: 250 }, (_, i) => join(copiesRoot(), `chat-${i}`))
+        for (const folder of folders) mkdirSync(join(folder, 'copy'), { recursive: true })
+        expect(await inVault()).toEqual(before)
+        for (const folder of folders) rmSync(folder, { recursive: true })
+    })
+
+    test('stay open where the other vault hides nothing from that kind of session', async () => {
+        const [vault, other] = [vaultWith(), vaultWith({ '.settings': 'folderVisibility:\n  Chat: chat-only\n', 'Chat/c.md': 'x' })]
+        register(vault, other)
+        expect(isDeniedPath(await others(vault, 'chat'), at('chat', other))).toBe(false)
+        expect(isDeniedPath(await others(vault, 'daemon'), at('chat', other))).toBe(true)
+    })
+
+    test('are closed to a command of another vault, and those of its chats to the daemon of the vault', async () => {
+        const other = vaultWith({ '.settings': RULES, 'Private/s.md': 'x' })
+        const vault = vaultWith({ '.settings': RULES, 'Private/own.md': 'x' })
+        register(vault, other)
+        const isAllowed = async (file: string, channel: 'chat' | 'daemon') => {
+            mkdirSync(dirname(file), { recursive: true })
+            writeFileSync(file, 'x')
+            return (await gateCliArgs(['import', 'markdown', file, '--vault', vault], { BISMUTH_VAULT: vault, BISMUTH_AGENT_CHANNEL: channel })).allowed
+        }
+        for (const channel of ['chat', 'daemon'] as const) for (const theirs of ['chat', 'daemon'] as const) expect(await isAllowed(at(theirs, other), channel), `${channel} ${theirs}`).toBe(false)
+        expect(await isAllowed(at('chat', vault), 'daemon')).toBe(false)
+        expect(await isAllowed(at('daemon', vault), 'daemon')).toBe(true)
+        expect(await isAllowed(at('chat', vault), 'chat')).toBe(true)
+    })
+
+    test('are no vault that a command may name, but to a session that may open them', async () => {
+        const other = vaultWith({ '.settings': RULES, 'Private/s.md': 'x' })
+        for (const vault of [vaultWith({ '.settings': RULES, 'Private/own.md': 'x' }), vaultWith()]) {
+            register(vault, other)
+            const isAllowed = async (of: string, theirs: 'chat' | 'daemon', channel: 'chat' | 'daemon', flag: string) => {
+                const copy = dirname(at(theirs, of))
+                mkdirSync(copy, { recursive: true })
+                writeFileSync(join(copy, 'n.md'), 'x')
+                return (await gateCliArgs(['read', 'n.md', flag, copy], { BISMUTH_VAULT: vault, BISMUTH_AGENT_CHANNEL: channel })).allowed
+            }
+            for (const flag of ['--vault', '--dir']) {
+                for (const channel of ['chat', 'daemon'] as const) for (const theirs of ['chat', 'daemon'] as const) expect(await isAllowed(other, theirs, channel, flag), `${flag} ${channel} ${theirs}`).toBe(false)
+                expect(await isAllowed(vault, 'chat', 'daemon', flag)).toBe(false)
+                expect(await isAllowed(vault, 'daemon', 'daemon', flag)).toBe(true)
+                expect(await isAllowed(vault, 'chat', 'chat', flag)).toBe(true)
+            }
+        }
+    })
+
+    test('are not reached through a folder around them that a command names as its vault, which is as before without them', async () => {
+        const other = vaultWith({ '.settings': RULES, 'Private/s.md': 'x' })
+        const vault = vaultWith()
+        register(vault, other)
+        const temp = process.env.TMPDIR
+        process.env.TMPDIR = tempDir('around-copies-')
+        const around = dirname(copiesRoot())
+        const file = at('chat', other)
+        const isAllowed = async (channel: 'chat' | 'daemon', args: string[], own = vault) => (await gateCliArgs(args, { BISMUTH_VAULT: own, BISMUTH_AGENT_CHANNEL: channel })).allowed
+        writeFileSync(join(around, 'plain.md'), 'x')
+        expect(await isAllowed('daemon', ['read', 'plain.md', '--vault', around])).toBe(true)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, 'x')
+        for (const channel of ['chat', 'daemon'] as const)
+            for (const args of [['read', relative(around, file)], ['search', 'x'], ['tree']]) expect(await isAllowed(channel, [...args, '--vault', around]), `${channel} ${args}`).toBe(false)
+        // the vault of the session itself stays open but for the copy
+        expect(await isAllowed('daemon', ['read', relative(around, file)], around)).toBe(false)
+        if (temp === undefined) delete process.env.TMPDIR
+        else process.env.TMPDIR = temp
+    })
+
+    test('are closed also where the rules of their vault cannot be read, or it was renamed', async () => {
+        const [vault, other] = [vaultWith(), vaultWith({ '.settings': RULES, 'Private/s.md': 'x' })]
+        register(vault, other)
+        const old = at('chat', other)
+        mkdirSync(dirname(old), { recursive: true })
+        writeFileSync(join(other, '.settings'), 'folderVisibility: [')
+        expect(isDeniedPath(await others(vault, 'chat'), old)).toBe(true)
+        writeFileSync(join(other, '.settings'), RULES)
+        renameSync(other, `${other}-new`)
+        register(vault, `${other}-new`)
+        expect(isDeniedPath(await others(vault, 'chat'), old)).toBe(true)
+        expect(isDeniedPath(await others(vault, 'chat'), at('chat', `${other}-new`))).toBe(true)
+    })
+
+    test('the rules of the sessions of a vault that hides something are not written, and not read where that is hidden', async () => {
+        const [vault, other] = [vaultWith(), vaultWith({ '.settings': 'folderVisibility:\n  Chat: chat-only\n', 'Chat/c.md': 'x' })]
+        register(vault, other)
+        const file = join(agentSettingsDir(), 'x.json')
+        const write = async (channel: 'chat' | 'daemon') => {
+            const guard = guardOthersSettings(await others(vault, channel)).PreToolUse!.at(-1)!.hooks[0]!
+            const said = await guard({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: file, content: '{}' }, cwd: vault } as never, undefined, { signal: new AbortController().signal })
+            return JSON.stringify(said)
+        }
+        for (const channel of ['chat', 'daemon'] as const) {
+            expect(await write(channel)).toContain('deny')
+            expect((await gateCliArgs(['import', 'markdown', file, '--vault', vault], { BISMUTH_VAULT: vault, BISMUTH_AGENT_CHANNEL: channel })).allowed).toBe(false)
+        }
+        expect(isDeniedPath(await others(vault, 'daemon'), file)).toBe(true)
+        expect(isDeniedPath(await others(vault, 'chat'), file)).toBe(false)
+        expect(existsSync(agentSettingsDir())).toBe(true)
+    })
+
+    test('rules in a file are held where notes hide themselves from the daemon alone, from when there is one', async () => {
+        const [vault, other] = [vaultWith(), vaultWith({ 'c.md': '---\nvisibility: chat-only\n---\nx' })]
+        for (const [session, beside] of [[vault, other], [other, vault]] as const) {
+            register(session, beside)
+            rmSync(agentSettingsDir(), { recursive: true, force: true })
+            const before = await others(session, 'chat')
+            expect(settingsOfOthers(before)).toEqual([])
+            expect(await changedElsewhere(before)).toBe(false)
+            mkdirSync(agentSettingsDir(), { recursive: true })
+            writeFileSync(join(agentSettingsDir(), 'x.json'), '{}')
+            expect(await changedElsewhere(before)).toBe(true)
+            const after = await others(session, 'chat')
+            expect(settingsOfOthers(after)).toContain(agentSettingsDir())
+            const guard = guardOthersSettings(after).PreToolUse!.at(-1)!.hooks[0]!
+            const write = async (file_path: string) => JSON.stringify(await guard({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path, content: '{}' }, cwd: session } as never, undefined, { signal: new AbortController().signal }))
+            expect(await write(join(agentSettingsDir(), 'x.json'))).toContain('deny')
+            expect(await write(join(session, 'Open/o.md'))).toBe('{}')
+            expect(await changedElsewhere(after)).toBe(false)
+        }
+        rmSync(agentSettingsDir(), { recursive: true, force: true })
+    })
+
+    test('the folder of those rules is shut at its real place too, where the home of Bismuth is reached through a link', async () => {
+        const [vault, other] = [vaultWith(), vaultWith({ '.settings': RULES, 'Private/s.md': 'x' })]
+        register(vault, other)
+        const had = process.env.BISMUTH_HOME
+        const real = realpathSync(tempDir('linked-home-'))
+        const link = join(realpathSync(tempDir('home-link-')), 'home')
+        symlinkSync(real, link)
+        process.env.BISMUTH_HOME = link
+        try {
+            const entries = await others(vault, 'chat')
+            for (const home of [link, real]) {
+                expect(shutPlacesOfOthers(entries)).toContain(join(home, 'agent-settings'))
+                expect(settingsOfOthers(entries)).toContain(join(home, 'agent-settings'))
+                expect(isDeniedPath(entries, join(home, 'agent-settings/x.json'))).toBe(true)
+            }
+        } finally {
+            if (had === undefined) delete process.env.BISMUTH_HOME
+            else process.env.BISMUTH_HOME = had
+        }
+    })
+
+    test('the folder of those rules is there before a sandbox closes it, in the only vault too', async () => {
+        const vault = vaultWith({ '.settings': RULES, 'Private/own.md': 'x' })
+        register(vault)
+        rmSync(agentSettingsDir(), { recursive: true, force: true })
+        const denied = claudeSandboxDenyRead(await others(vault, 'chat'), vault)
+        expect(existsSync(agentSettingsDir())).toBe(true)
+        for (const path of [realpathSync(agentSettingsDir()), join(realpathSync(agentSettingsDir()), 'x.json')]) expect(holds(denied, path)).toBe(true)
     })
 })

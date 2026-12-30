@@ -27,7 +27,7 @@ A chat runs a CLI you have installed. Claude Code is the default; any other back
 
 If the chat's agent is not installed, the transcript is replaced by a three-line setup screen: a heading (`<agent> isn't installed`, or `no agent installed` for an `auto` chat with nothing installed), a row of one-click switches to every other installed agent plus `free agent`, and a footnote.
 `free agent` downloads opencode and runs it on free models with no account (about 45 MB, and prompts may be kept); see [opencode providers](opencode-providers.md).
-A vault that restricts notes shows a different screen when the chosen backend cannot enforce the restriction ([visibility](../vault/visibility.md#per-backendper-channel-enforcement)).
+A vault that restricts notes shows a different screen when the chosen backend cannot enforce the restriction ([visibility](../vault/visibility-enforcement.md#per-backendper-channel-enforcement)).
 
 The default for new chats is the `chat.provider` key in `.settings`: `auto` (the default) uses the first installed backend, Claude first, or you can name one. A named backend is never swapped for another.
 
@@ -152,7 +152,7 @@ Opening, closing and a reply growing the popover all animate, in step with the `
 The popover is the chat itself, in a smaller box. The header shows the daemon's crystal and name (`chat` when the daemon is off), then `apply`, `open in chat` and `esc`. Under it are the chat tab's transcript, composer and controls row:
 
 - **Pick the model** from the controls row under the composer (`model // mode`), exactly as in a chat tab.
-- **Watch the agent work.** Tool calls (commands, searches, reads, edits), thinking and permission or question cards appear in the transcript as they happen. A tool call's one-line row reads the agent's own description of the call when it wrote one (`Bash Run the chat tests`), else its argument (a path, a query); expanding the row shows the raw command and its result. An approval card always shows the raw command. When an agent's `bismuth` command would write [outside your vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), a card asks in every permission mode and names the exact place. When it would [change a background process](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), the question also opens as a dialog over the app, whichever tab you are on.
+- **Watch the agent work.** Tool calls (commands, searches, reads, edits), thinking and permission or question cards appear in the transcript as they happen. A tool call's one-line row reads the agent's own description of the call when it wrote one (`Bash Run the chat tests`), else its argument (a path, a query); expanding the row shows the raw command and its result. An approval card always shows the raw command. When an agent's `bismuth` command would write [outside your vault](../vault/visibility-for-agents.md#when-an-agent-wants-to-write-outside-the-vault), a card asks in every permission mode and names the exact place. When it would [change a background process](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), the question also opens as a dialog over the app, whichever tab you are on.
 - **Drag things in.** A file from the sidebar, a tab or a pane mentions it in the chat; a file, image or link from outside the app attaches it. The popover shows the drop cue, an accent typed box, while a drag is over it. Paste, `@` mentions, `[[` links and `/` commands work in the composer.
 - **Pick up where you left off.** Each note keeps its own quick-ask conversation: press `Mod+K` again in the same note (or over the same file in another pane) and the popover reopens on that conversation. A popover you close without sending anything is not kept.
 - **Start over** with the plus icon in the controls row; the history icon opens an older conversation in the same popover.
@@ -298,7 +298,7 @@ The server answers with `ChatFrame` messages, defined in `core/src/chat/frames.t
 | `user-message` | A past user turn, sent only inside a `history` frame or a session replay; carries persisted images as `data:` URLs, and in a Claude chat the `id` the message was sent under |
 | `tool-use` | `{id, name, kind?, input}`; `name` labels the chip and the optional `kind` (`read`, `edit`, `search`, `execute`, from ACP) picks its icon |
 | `tool-result` | `{id, content, isError}` |
-| `permission` | `{id, toolName, input, outside?}`: asks the user to approve or deny. `outside` is `{places, always?}`, with one `{landing, link?, folder?}` per place and the label of the always button, when the agent's `bismuth` command would [write outside the vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) |
+| `permission` | `{id, toolName, input, outside?}`: asks the user to approve or deny. `outside` is `{places, always?}`, with one `{landing, link?, folder?}` per place and the label of the always button, when the agent's `bismuth` command would [write outside the vault](../vault/visibility-for-agents.md#when-an-agent-wants-to-write-outside-the-vault) |
 | `question` | `{id, questions}`: 1 to 4 multiple-choice questions |
 | `result`, `done` | A turn ended (`isError`, `numTurns`, `costUsd`), then fully drained; `done` carries `idle: true` when a reconnect finds no turn running |
 | `subagent` | `{id, agentType, description, status}` with `status` `running`, `done` or `failed`: an upsert keyed by `id`, sent live and inside a `history` frame from the session's log, never in a disk history replay; feeds the subagent list |
@@ -452,7 +452,7 @@ The daemon's ids come from the union of two files: `<vault>/.daemon/session-ids`
 A wrong match would hide your own conversation, so anything undecidable, such as an assistant-first transcript or a user merely discussing crons, counts as yours. The list paginates until it has `limit` sessions of the requested scope.
 
 The CLI's `chat list`, `chat read` and `chat search` (`cli/src/commands/chat.ts`) wrap these routes. `cli/src/http.ts` attaches the per-boot owner token from `~/.bismuth/run/<vault>.json` when it can read it, which is what makes the CLI count as the owner; without it core refuses the request with `401`.
-The separation between your shell and an agent is `BISMUTH_AGENT_CHANNEL`, an environment variable Bismuth sets when it spawns an agent, not a cryptographic boundary. Under an agent channel, `chat` leaves out [the chats hidden from it](../vault/visibility.md#which-past-chats-can-an-agent-search).
+The separation between your shell and an agent is `BISMUTH_AGENT_CHANNEL`, an environment variable Bismuth sets when it spawns an agent, not a cryptographic boundary. Under an agent channel, `chat` leaves out [the chats hidden from it](../vault/visibility-for-agents.md#which-past-chats-can-an-agent-search).
 For a Bismuth-spawned agent, the real stop is the OS-sandbox deny-read on the run-record file.
 
 ### Frontend modules

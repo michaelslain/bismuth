@@ -51,7 +51,7 @@ An action missing `id` or `label` is skipped, and the page keeps its other butto
 
 ## Create a page from the CLI
 
-`bismuth page create` validates the slug, stamps `type` and `createdAt`, serializes `actions` correctly, and refuses to overwrite an existing page or to write where `.daemon/pages` is a link to [notes of yours](../vault/visibility.md#gate-rules-for-agents). Use it instead of hand-writing the nested YAML.
+`bismuth page create` validates the slug, stamps `type` and `createdAt`, serializes `actions` correctly, and refuses to overwrite an existing page or to write where `.daemon/pages` is a link to [notes of yours](../vault/visibility-for-agents.md#gate-rules-for-agents). Use it instead of hand-writing the nested YAML.
 
 ```bash
 bismuth page create reply-drafts --vault ~/vault \
@@ -129,7 +129,7 @@ A page titled `Allow a write outside your vault?`, or `Allow writes to 4 places 
 - **always allow in this folder** also lets later commands write there without asking.
 - **don't allow** does not run the command, and takes back what you allowed on this page before, and a yes you gave the same command for another place. An always you gave elsewhere, such as in the chat, stays.
 
-Only the buttons count, for a no as much as a yes: a reply in your own words, here or by email, changes nothing and is answered with that. The page shows nothing else of its conversation while it waits, nor why a run failed, because an agent could write there too. A page somebody changed has no allow button. [Agent visibility](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) has the rest.
+Only the buttons count, for a no as much as a yes: a reply in your own words, here or by email, changes nothing and is answered with that. The page shows nothing else of its conversation while it waits, nor why a run failed, because an agent could write there too. A page somebody changed has no allow button. [Agent visibility](../vault/visibility-for-agents.md#when-an-agent-wants-to-write-outside-the-vault) has the rest.
 
 ## When an agent asks to change a background process
 

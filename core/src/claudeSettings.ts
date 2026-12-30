@@ -2,8 +2,8 @@
 // What Bismuth has to know of the person's own Claude Code, to hold a session in a vault that hides something
 // without undoing their limits or refusing what Claude Code itself writes.
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { homedir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { bothSpellings, sandboxAllowWrite } from './visibility'
 
@@ -14,6 +14,7 @@ const ALL_SOURCES: readonly SettingSource[] = ['user', 'project', 'local']
 
 export type Settings = {
     permissions?: { deny?: unknown }
+    allowManagedPermissionRulesOnly?: unknown
     sandbox?: { enabled?: unknown; filesystem?: { denyRead?: unknown } }
     env?: Record<string, string>
     autoMemoryDirectory?: unknown
@@ -53,6 +54,34 @@ export function loadedSettings(vaultRoot: string, sources: readonly SettingSourc
         local: join(vaultRoot, '.claude/settings.local.json'),
     }
     return [...managedSettings(managed), ...sources.map(s => settingsAt(files[s]))]
+}
+
+/** Whether the organisation that runs this computer, or the one whose account it is signed in with, has Claude Code take no
+ *  permission rules but its own. What comes with an account is kept in the config folder. */
+export function hasManagedRulesOnly(managed: string = MANAGED_FOLDER): boolean {
+    if (managedSettings(managed).some(s => s.allowManagedPermissionRulesOnly === true)) return true
+    try {
+        return /"allowManagedPermissionRulesOnly"\s*:\s*true/.test(readFileSync(join(claudeConfigDir(), 'remote-settings.json'), 'utf8'))
+    } catch {
+        return false
+    }
+}
+
+/** Whether an organisation has any settings on this computer or for the account it is signed in with. Claude Code then may take
+ *  none of the managed settings that a session is started with. */
+export function hasManagedSettings(managed: string = MANAGED_FOLDER, preferences: string = '/Library/Managed Preferences'): boolean {
+    const inFolder = (folder: string) => {
+        try {
+            return readdirSync(folder).some(n => n.endsWith('.json'))
+        } catch (e) {
+            return (e as NodeJS.ErrnoException).code !== 'ENOENT'
+        }
+    }
+    const profile = 'com.anthropic.claudecode.plist'
+    return (
+        [join(managed, 'managed-settings.json'), join(claudeConfigDir(), 'remote-settings.json'), join(preferences, profile), join(preferences, userInfo().username, profile)].some(p => existsSync(p)) ||
+        inFolder(join(managed, 'managed-settings.d'))
+    )
 }
 
 const texts = (list: unknown): string[] => (Array.isArray(list) ? list.filter(x => typeof x === 'string') : [])

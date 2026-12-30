@@ -3,8 +3,8 @@
 // macOS Claude Code puts the sandbox's rules on the command line of every shell command, and some versions write
 // several for each path, so a vault with hundreds of notes hidden one by one may leave no room for the command.
 // This picks lists that fit there.
-import { claudeHoldsFolders, claudeRepeatsRules } from './claudeSettings'
-import { bothSpellings, buildAgentDeny, claudeSandboxDenyRead, early, bracketsOpen, hidesAnything, SANDBOX_PATTERN, sandboxDenyWrite, type DenyEntry } from './visibility'
+import { claudeHoldsFolders, claudeRepeatsRules, hasManagedSettings } from './claudeSettings'
+import { bothSpellings, buildAgentDeny, claudeSandboxDenyRead, closedFolders, early, bracketsOpen, hidesAnything, SANDBOX_PATTERN, sandboxDenyWrite, type DenyEntry } from './visibility'
 
 export type ClaudeRules = {
     /** `managedSettings.permissions.deny` */
@@ -64,11 +64,12 @@ export function repeatedRulesSize(paths: string[]): number {
 const pathOf = (rule: string): string => rule.slice(rule.indexOf('(') + 1, -1).replace(/^\/\//, '/')
 
 /**
- * The lists for a session in `vaultRoot`. `readOnly` are more paths that its shell may read and not write.
+ * The lists for a session in `vaultRoot`. `readOnly` are more paths that its shell may read and not write,
+ * `closed` more folders that it may not open.
  *
  * Claude Code gives its sandbox the `deny` rules beside the two lists. Where all that is too long for a version that
- * repeats rules, each hidden path is named once, to be read by nothing, and the whole vault is closed to the shell's
- * writes in place of a rule for each path and the folders above it. So a script can neither overwrite a note it
+ * repeats rules, a path that a `Read` rule names is left out of `denyRead`. Where that is too long as well, each hidden
+ * path is named once, to be read by nothing, and the whole vault is closed to the shell's writes in place of a rule for each path and the folders above it. So a script can neither overwrite a note it
  * cannot see nor move its folder to read it. The file tools are kept from a hidden note by their own check
  * (agentWriteReach.ts).
  */
@@ -77,26 +78,34 @@ export function claudeRules(
     vaultRoot: string,
     {
         readOnly = [],
+        closed = [],
         claudeBin,
         platform = process.platform,
         repeats = () => claudeRepeatsRules(claudeBin),
-    }: { readOnly?: string[]; claudeBin?: string; platform?: NodeJS.Platform; repeats?: () => boolean } = {},
+        isManaged = hasManagedSettings,
+    }: { readOnly?: string[]; closed?: string[]; claudeBin?: string; platform?: NodeJS.Platform; repeats?: () => boolean; isManaged?: () => boolean } = {},
 ): ClaudeRules {
-    const deny = buildAgentDeny(entries, platform)
-    const denyRead = claudeSandboxDenyRead(entries, vaultRoot, platform)
+    const more = closedFolders(closed, platform)
+    const deny = [...buildAgentDeny(entries, platform), ...more.deny]
+    const denyRead = [...claudeSandboxDenyRead(entries, vaultRoot, platform), ...more.denyRead]
     const denyWrite = sandboxDenyWrite(entries, vaultRoot, platform, readOnly)
     const all = { deny, denyRead, denyWrite, readOnlyShell: false }
     // no sandbox to fit, only what other vaults hide
     if (!hidesAnything(entries)) return all
-    if (platform !== 'darwin' || repeatedRulesSize([...deny.map(pathOf), ...denyRead, ...denyWrite]) <= ROOM || !repeats()) return all
+    const doesFit = (rules: ClaudeRules) => repeatedRulesSize([...rules.deny.map(pathOf), ...rules.denyRead, ...rules.denyWrite]) <= ROOM
+    if (platform !== 'darwin' || doesFit(all) || !repeats()) return all
 
     const reads = deny.filter(r => r.startsWith('Read('))
-    const named = new Set(reads.map(pathOf))
+    // the sandbox gets no rule with a parenthesis in its path, and none at all where an organisation's settings come first
+    const named = new Set(isManaged() ? [] : reads.map(pathOf).filter(p => !/[()]/.test(p)))
+    const once = { ...all, denyRead: denyRead.filter(p => !named.has(p)) }
+    if (doesFit(once)) return once
+
     const roots = bothSpellings(vaultRoot)
     const inVault = roots.flatMap(r => [r, bracketsOpen(r), early(r), bracketsOpen(r).replace(/[a-z0-9]/i, '[]$&]')]).map(r => `${r}/`)
     return {
         deny: reads,
-        denyRead: denyRead.filter(p => !named.has(p)),
+        denyRead: once.denyRead,
         denyWrite: [...roots.flatMap(r => (SANDBOX_PATTERN.test(r) ? [bracketsOpen(r), `${bracketsOpen(r)}/**/*`] : [r])), ...denyWrite.filter(p => !inVault.some(r => p.startsWith(r)))],
         readOnlyShell: true,
     }

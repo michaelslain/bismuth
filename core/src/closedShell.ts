@@ -12,8 +12,9 @@ import { claudeProjectDirs } from '@bismuth/memory'
 import { buildShellProfile, SANDBOX_EXEC_PATH, setProfileEnv } from './agentBackends/sandboxWrapper'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
+import { copiesRoot } from './hiddenFreeCopy'
 import { loadedSettings, type Settings, type SettingSource } from './claudeSettings'
-import { closedWhole, foldedOfOthers, hidesAnything, leadsTo, OTHERS_SHUT, realOr, sandboxForms, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers, storesOfOthers, vaultsThatHide, type DenyEntry } from './visibility'
+import { closedWhole, foldedOfOthers, hidesAnything, leadsTo, OTHERS_SHUT, realOr, sandboxForms, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers, storesOfOthers, strayCheckOf, vaultsThatHide, type DenyEntry } from './visibility'
 
 type Env = Record<string, string | undefined>
 
@@ -78,7 +79,7 @@ export type LinuxPlaces = {
     kept: string[]
     /** The folder of the scripts. */
     folder: string
-    /** The vaults, the folders of their chats and that of Bismuth that those places are in. */
+    /** The vaults, the folders of their chats, that of Bismuth and that of the vault copies that those places are in. */
     tops: string[]
     /** Files to have in place of others, by the path of the other. */
     instead?: Map<string, string>
@@ -231,15 +232,17 @@ const folderFor = (text: string) => join(realOr(shellHome()), createHash('sha256
 const marker = (entries: DenyEntry[]) => ['1', ...secondNamesOfOthers(entries)].join(' ')
 
 /** The profile for an agent on macOS that is no Claude session and runs whole under it, in a vault that hides nothing:
- *  kept from what the other vaults hide, for `entries` of `withOtherVaults`. Undefined when they hide nothing. */
-export function profileForOthers(entries: DenyEntry[]): { path: string; shut: string[] } | undefined {
+ *  kept from what the other vaults hide, for `entries` of `withOtherVaults`. `key` is the same for one that differs in the
+ *  copies of no vault alone (hiddenFreeCopy.ts). Undefined when they hide nothing. */
+export function profileForOthers(entries: DenyEntry[]): { path: string; key: string; shut: string[] } | undefined {
     const shut = shutPlacesOfOthers(entries)
     const kept = settingsOfOthers(entries)
     if (shut.length + kept.length === 0) return undefined
     const text = buildShellProfile(shut, kept, realOr(shellHome()))
     const path = put(folderFor(text), 'profile.sb', text, 0o600)
     setProfileEnv(path, [`${OTHERS_SHUT}=${marker(entries)}`])
-    return { path, shut }
+    const isStray = strayCheckOf(entries)
+    return { path, key: join(folderFor(buildShellProfile(shut.filter(p => !isStray(p)), kept, realOr(shellHome()))), 'profile.sb'), shut }
 }
 
 export type ClosedShellOptions = {
@@ -308,7 +311,7 @@ export function closedShell(entries: DenyEntry[], vaultRoot: string, { env = pro
         // in a sandbox that a user starts, the files of root are nobody's
         const isRoot = process.getuid?.() === 0
         const instead = new Map(isRoot ? [] : Array.from(sshIncludes(), ([p, text]) => [p, put(folderFor(text), basename(p), text, 0o600)] as const))
-        const places = { shut, kept, folder: home, tops: [...vaultsThatHide(entries).flatMap(v => [v, ...claudeProjectDirs([v, realOr(v)])]), bismuthHome()], instead, isRoot }
+        const places = { shut, kept, folder: home, tops: [...vaultsThatHide(entries).flatMap(v => [v, ...claudeProjectDirs([v, realOr(v)])]), bismuthHome(), copiesRoot()], instead, isRoot }
         const one = () => tried(linuxScript(shell, bwrap!, places))
         const mount = Bun.which('mount', { PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin' })
         if (shut.length <= FEW || !mount) return one()

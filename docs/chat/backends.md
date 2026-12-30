@@ -304,9 +304,9 @@ Only Claude Code and Codex are held to the hidden files on the daemon channel, s
 It degrades to Claude with a logged reason rather than throwing, because the daemon is always on and its crons must keep firing. A Codex run whose profile does not hold at its start degrades the same way (`daemon/src/daemon/codexSession.ts`).
 
 The persona is a per-backend channel too.
-Every daemon backend gets the same persona text (`You are <name>.`, the vault's `identity.md` body, the `AGENT_CLI_NOTE` paragraph that names the `bismuth` CLI as the way into Bismuth, and the advisory deny-list appendix when notes are hidden) through its own channel, declared in `DAEMON_PERSONA_CHANNELS` (`daemon/src/daemon/persona.ts`).
+Every daemon backend gets the same persona text (`You are <name>.`, the vault's `identity.md` body, the `AGENT_CLI_NOTE` paragraph that names the `bismuth` CLI as the way into Bismuth, and when notes are hidden a line that says so without naming them) through its own channel, declared in `DAEMON_PERSONA_CHANNELS` (`daemon/src/daemon/persona.ts`).
 Claude appends it through `systemPrompt: { type: 'preset', preset: 'claude_code', append }`; Codex receives `--config developer_instructions=<persona>` on every `codex exec` call. A backend with no declared channel cannot run as a daemon, and `sendMessage` refuses it.
-The AGENTS.md block (`settings.codex.writeAgentsMd`) is optional and is not the daemon's persona channel. It names the `bismuth` CLI as the way in, and points to `bismuth docs read` for the bases authoring and Obsidian conversion guides.
+The AGENTS.md block (`settings.codex.writeAgentsMd`) is optional and is not the daemon's persona channel. Every agent can read that file, so it holds the daemon's name and personality only as far as a chat may see them. It names the `bismuth` CLI as the way in, and points to `bismuth docs read` for the bases authoring and Obsidian conversion guides.
 
 A Claude daemon session and a Claude chat both reach the CLI from their shell: the spawn env sets `CLAUDE_ENV_FILE` to `~/.bismuth/agent-env.sh`, which puts `~/.bismuth/bin` on the Bash tool's `PATH`, plus `BISMUTH_VAULT` and `BISMUTH_CLI` (`agentShellEnv` in `core/src/agentEnvFile.ts`).
 
@@ -323,7 +323,7 @@ interface VisibilityGateSupport { chat: VisibilityEnforcement; daemon: Visibilit
 `wrapper-macos` means Bismuth wraps the spawned process in an OS-level read-deny sandbox (`agentBackends/sandboxWrapper.ts`), gated on platform and on a `selfSandboxes` precondition: a backend that already applies its own OS sandbox cannot be wrapped in a second one, because Seatbelt profiles do not nest.
 `none` means a restricted vault must refuse that backend on that channel rather than run it unprotected.
 
-The full per-backend, per-channel table (which backends land where, on which platform, by which mechanism, verified or not) lives in [../vault/visibility.md](../vault/visibility.md#per-backendper-channel-enforcement), so there is one place for it to go stale.
+The full per-backend, per-channel table (which backends land where, on which platform, by which mechanism, verified or not) lives in [../vault/visibility.md](../vault/visibility-enforcement.md#per-backendper-channel-enforcement), so there is one place for it to go stale.
 `resolveVisibilityGate` (`core/src/agentBackends/visibilityGate.ts`) is the chokepoint the chat router calls before any backend spawns, and each driver holds its own process through `resolveConfinement` (`core/src/agentBackends/confinement.ts`).
 
 ### Why a capability must be able to be wrong loudly

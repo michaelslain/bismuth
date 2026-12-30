@@ -112,7 +112,7 @@ Channel `chat` hides notes marked `hidden`; channel `daemon` hides `hidden` and 
 | Filtered | `tree`, `templates`, `graph`, `search`, `replace`, `rows`, `row`, `base`, `task`, `card`, `calendar`, `gcal`, `relay`, `note`, `daily`, `map`, `brain`, `checkpoint diff`, `prop check`, `jot`, `comment`, `clip`, `links`, `find`, `ask`, `history`, `chat`, `api`, `serve`, `export`, `summary`, `theme`, `mod`, `image`, `import obsidian`, `daemon changes`, `daemon undo` | Run, with what would show or change a restricted note left out. |
 | Refused | a command nobody has classified | Exit non-zero with a reason. |
 
-Three rules apply on top of the tiers. [Visibility](../vault/visibility.md#what-does-each-filtered-command-leave-out) says what each filtered command leaves out.
+Three rules apply on top of the tiers. [Visibility](../vault/visibility-for-agents.md#what-does-each-filtered-command-leave-out) says what each filtered command leaves out.
 
 
 - The vault's `.settings` file, `settings.yaml` and `.daemon/processes` are off-limits to every command that takes their path for an agent, even in a vault that restricts nothing.
@@ -319,7 +319,7 @@ Reads, hides and deletes the owner's chat history (terminal and in-app sessions)
 | `chat delete` | `<id…>` or `--all [--scope user\|daemon\|all]` | Deletes chats into a trash for 10 minutes, then for good; removes their unprocessed transcript notes at once. `--all` deletes every chat in the scope, `user` when omitted. Prints `{deleted, sessionIds}`. | yes |
 | `chat restore` | `<id…>` | Puts deleted chats back from the trash within those 10 minutes. Prints `{restored}`. | yes |
 
-For an agent, `chat` sees every chat except those hidden from it by level and those that [name or quote a hidden note](../vault/visibility.md#which-past-chats-can-an-agent-search). `chat list` and `chat delete --all` report them in `leftOut` with a `note`. `chat visibility` only tightens a level, and is refused while `agents.lockSettings` is on.
+For an agent, `chat` sees every chat except those hidden from it by level and those that [name or quote a hidden note](../vault/visibility-for-agents.md#which-past-chats-can-an-agent-search). `chat list` and `chat delete --all` report them in `leftOut` with a `note`. `chat visibility` only tightens a level, and is refused while `agents.lockSettings` is on.
 
 ## checkpoint
 
@@ -372,8 +372,8 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 | `daemon logs` | `--vault <dir> [--limit n] [--kind cron\|process\|daemon\|session\|doctor\|page\|button] [--name <name>] [--since <iso>]` | Prints the activity log, newest first. | no |
 | `daemon errored` | `--reason "<what went wrong>" [--session <id>] [--vault <dir>]` | Marks an agent session as errored for a later debugging review. The session id defaults to `CLAUDE_CODE_SESSION_ID`. | no |
 | `daemon errored list` | `[--since <iso>] [--vault <dir>]` | Prints the vault's errored-session marks, oldest first. | no |
-| `daemon changes` | `<run> --vault <dir>` | Prints the run's `RunView` as JSON: files with diffs, and `others`. For an agent, a hidden file is counted in `leftOut`, and one whose text holds something hidden has `withheld: true` and no diff ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)). | no |
-| `daemon undo` | `<run> --vault <dir> [--redo]` | Puts back the run's files, or with `--redo` brings its changes back. Prints `{changed, already, left}`; exits `1` when a file was left. For an agent, files the vault hides stay as they are, are counted in `withheld` with a `note`, and exit `1`; a run that changed a protected file is refused ([rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed)). | no |
+| `daemon changes` | `<run> --vault <dir>` | Prints the run's `RunView` as JSON: files with diffs, and `others`. For an agent, a hidden file is counted in `leftOut`, and one whose text holds something hidden has `withheld: true` and no diff ([rules](../vault/visibility-for-agents.md#agents-and-what-a-daemon-run-changed)). | no |
+| `daemon undo` | `<run> --vault <dir> [--redo]` | Puts back the run's files, or with `--redo` brings its changes back. Prints `{changed, already, left}`; exits `1` when a file was left. For an agent, files the vault hides stay as they are, are counted in `withheld` with a `note`, and exit `1`; a run that changed a protected file is refused ([rules](../vault/visibility-for-agents.md#agents-and-what-a-daemon-run-changed)). | no |
 | `daemon cron templates` | none | Lists the ready-made crons: `id`, `name`, `when`, `does`, `uses`. | no |
 | `daemon cron create` | `<name...> --vault <dir>` or `--template <id> --vault <dir>` | Creates a cron from a template, disabled; with `--template` adds a ready-made cron, switched on. A name with `--template`, or an unknown id, fails listing the ids. | no |
 | `daemon cron delete` | `<name...> --vault <dir>` | Deletes a cron definition. | no |
@@ -392,7 +392,7 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 
 `daemon email` manages the mail account of the [inbox by email](../daemon/email.md) bridge.
 
-`daemon stop` and `daemon restart` call the daemon's service control directly, so they need no server. An agent may run the whole `daemon` group; `changes` and `undo` then answer by the vault's [visibility rules](../vault/visibility.md#agents-and-what-a-daemon-run-changed).
+`daemon stop` and `daemon restart` call the daemon's service control directly, so they need no server. An agent may run the whole `daemon` group; `changes` and `undo` then answer by the vault's [visibility rules](../vault/visibility-for-agents.md#agents-and-what-a-daemon-run-changed).
 
 ## docs
 
@@ -429,7 +429,7 @@ Reads the log of every error the app hit: uncaught errors, errors it caught, and
 | `errors` | `[--since <iso>] [--limit <n>] [--all] [--vault <dir>] [--pretty]` | Prints this vault's entries oldest first, or every vault's with `--all` or outside a vault. | no |
 | `errors clear` | `[--pretty]` | Empties the log, every vault's entries, and prints `{cleared}`. | no |
 
-An agent gets no message text for an entry that names or quotes a hidden note, and in a shell whose sandbox closes the log both commands are refused ([visibility](../vault/visibility.md#what-does-an-agent-read-of-the-error-log)).
+An agent gets no message text for an entry that names or quotes a hidden note, and in a shell whose sandbox closes the log both commands are refused ([visibility](../vault/visibility-for-agents.md#what-does-an-agent-read-of-the-error-log)).
 
 ## export and render
 
@@ -444,7 +444,7 @@ Turns a note, base, sheet or drawing into a file, and reads a PDF's highlights b
 | `ink` | `<file> [--engine auto\|on-device\|ai] [--json] [--vault <dir>]` | Prints what is [written by hand](../vault/ink-text.md#read-one-file-on-demand) in a note, a drawing, or on a PDF or image, by page or line. Ink with no text yet is read now. | no |
 | `highlights migrate` | `<file.pdf> \| --all [--vault <dir>]` | Moves a PDF's sidecar highlights into the PDF. `--all` does every vault PDF whose sidecar has highlights. | no |
 
-`--format` defaults to `md`, or `png` for a `.draw` file. A `.draw` file exports only to `png` or `pdf` and needs no vault. `--theme` defaults to `dark`; any other value fails. `--out` defaults to a name derived from the input (`<file>.png` or `<file>.pdf` for drawings). An agent's `--out` outside the vault, here and in `render`, `render pdf` and `import obsidian`, [asks you first](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), unless it is [a new file in a temp folder](../vault/visibility.md#a-new-file-in-a-temp-folder).
+`--format` defaults to `md`, or `png` for a `.draw` file. A `.draw` file exports only to `png` or `pdf` and needs no vault. `--theme` defaults to `dark`; any other value fails. `--out` defaults to a name derived from the input (`<file>.png` or `<file>.pdf` for drawings). An agent's `--out` outside the vault, here and in `render`, `render pdf` and `import obsidian`, [asks you first](../vault/visibility-for-agents.md#when-an-agent-wants-to-write-outside-the-vault), unless it is [a new file in a temp folder](../vault/visibility-for-agents.md#a-new-file-in-a-temp-folder).
 
 `--mode`, `--cal-start` and `--cal-span` apply to bases. A value outside the listed ones, a date that does not exist or a flag with no value fails the run before anything is written.
 `--no-frontmatter` drops the frontmatter from the output, and `--markdown-syntax` keeps Markdown markers in it.
@@ -570,7 +570,7 @@ Memory holds the facts the `dream` cron distilled from a conversation; `history`
 | `history show` | `<session-id> [--vault <dir>]` | Prints one session turn by turn. | no |
 
 Run by an AI session, `history` leaves out the chats [hidden](../vault/visibility.md#how-do-i-hide-a-past-chat) from that session's channel, and `history show` refuses one.
-In a vault that hides notes it also leaves out each chat that [names or quotes a hidden note](../vault/visibility.md#which-past-chats-can-an-agent-search), and `leftOut` says how many of those fall in the date range.
+In a vault that hides notes it also leaves out each chat that [names or quotes a hidden note](../vault/visibility-for-agents.md#which-past-chats-can-an-agent-search), and `leftOut` says how many of those fall in the date range.
 In a shell that Claude Code sandboxes, the command is refused in such a vault and points the session at the `bismuth_cli` tool, which answers.
 
 A date is `YYYY-MM-DD`, `today` or `yesterday`, in local time. With no date flag and no `--all`, the range is the last 30 days; `--limit` defaults to 10 sessions.
@@ -633,7 +633,7 @@ bismuth import obsidian ~/vaults/notes --dry-run --pretty
 bismuth import obsidian ~/vaults/notes --out ~/vaults/notes-in-bismuth
 ```
 
-An agent never writes a copy over or into a hidden file or folder, and in any vault `import obsidian` is refused to it for a `<folder>` that holds [files the agent may not read](../vault/visibility.md#an-agents-obsidian-import). It brings over no `.settings`, `settings.yaml` or `.daemon/processes` of the source, and lists each under `Needs a decision`. Without `--out` the copy goes beside `<folder>`, which is usually outside the vault, so an agent's import asks you first. Into another vault that Bismuth knows, outside the one it works in, an agent's import is refused unless `--vault` names that vault or the command runs in it, and that vault has its `.settings`.
+An agent never writes a copy over or into a hidden file or folder, and in any vault `import obsidian` is refused to it for a `<folder>` that holds [files the agent may not read](../vault/visibility-for-agents.md#an-agents-obsidian-import). It brings over no `.settings`, `settings.yaml` or `.daemon/processes` of the source, and lists each under `Needs a decision`. Without `--out` the copy goes beside `<folder>`, which is usually outside the vault, so an agent's import asks you first. Into another vault that Bismuth knows, outside the one it works in, an agent's import is refused unless `--vault` names that vault or the command runs in it, and that vault has its `.settings`.
 
 ### import anki
 
@@ -835,7 +835,7 @@ Full-text search and vault-wide find-and-replace. Both share three booleans: `--
 | `links ignore` | `<id> [--json]` | Refuses the fix: the problem leaves the list. | no |
 | `links restore` | `<id> [--json]` | Brings an ignored problem back. | no |
 | `links base` | `[--json]` | Prints the path of the vault's broken and lonely notes base, making it when there is none. | no |
-| `link-writes list` | `[--pretty]` | Lists the places outside the vault where agents may [write](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault). Refused to an agent, like the next two. | no |
+| `link-writes list` | `[--pretty]` | Lists the places outside the vault where agents may [write](../vault/visibility-for-agents.md#when-an-agent-wants-to-write-outside-the-vault). Refused to an agent, like the next two. | no |
 | `link-writes allow` | `<link in the vault \| path outside it>` | Lets agents write to the place that link leads to, or to that folder or file. For a folder in `.daemon` that is a link, such as [`.daemon/crons`](../daemon/crons-and-processes.md#when-the-crons-folder-is-a-link), it lets the daemon write there, also in another folder of the vault, but for the pages and buttons. A path that is not there yet is taken as a file, unless it ends in `/`. | no |
 | `link-writes forget` | `<place>` | Has agents ask again before they write there. The place is a path from `link-writes list`, or one that leads there over a link. | no |
 | `link-writes run` | `<question>` | Runs the command that waits in the [inbox](../daemon/pages.md#when-an-agent-asks-to-write-outside-the-vault) with that question, as it was typed. The daemon calls it after your yes. | no |
@@ -891,7 +891,7 @@ When the plan cannot be determined it returns `{channel, determined: false, reas
 
 When `.settings` has a YAML error or is a list, `settings set`, `folder-icon` and `folder-visibility` exit non-zero, say what to fix, and leave the file as it is.
 
-An agent may run `settings set`, `settings unset`, `folder-visibility` and `folder-icon`, and is refused only [some changes](../vault/visibility.md#what-may-an-agent-change-in-the-settings), such as one that loosens what is hidden. Status-bar approval and trust are covered in [status bar](../settings/status-bar.md).
+An agent may run `settings set`, `settings unset`, `folder-visibility` and `folder-icon`, and is refused only [some changes](../vault/visibility-for-agents.md#what-may-an-agent-change-in-the-settings), such as one that loosens what is hidden. Status-bar approval and trust are covered in [status bar](../settings/status-bar.md).
 
 ## task
 

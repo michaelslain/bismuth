@@ -5,18 +5,19 @@
 // copy and the folder around it, nothing there says what a copy is or of which vault: a record in the machine folder
 // does, and a removal looks at what is there first and follows no link.
 import { randomUUID } from 'node:crypto'
-import { constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync, type BigIntStats } from 'node:fs'
+import { constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, readdir, rmdir, symlink } from 'node:fs/promises'
 import { tmpdir, userInfo } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
-import { bismuthHome } from './bismuthHome'
+import { bismuthHome, vaultCacheKey } from './bismuthHome'
 import { pidAlive } from './daemonState'
 import { AppError } from './error'
+import { standIn, whereStood } from './standIn'
 import { sleepSync } from './tmpFile'
 import {
     AGENT_PROTECTED_PATHS, absDenyPaths, bothSpellings, buildDenyPaths, closedPlaces, holdsHiddenOfOthers, isDeniedPath, normalizeForCompare,
-    unseenForms, type DenyEntry, type VisibilityChannel,
+    realOr, unseenForms, type DenyEntry, type VisibilityChannel,
 } from './visibility'
 
 /** Told to an agent that works in a copy. */
@@ -32,21 +33,112 @@ const isLeftOut = (rel: string): boolean => {
     return names.some(n => LEFT_OUT.has(n)) || names.some((n, i) => n === 'worktrees' && names[i - 1] === '.claude')
 }
 
+const CHANNELS = ['chat', 'daemon'] as const
+
 /** How many files are copied at a time. */
 const POOL = 16
 
-const isWithin = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep)
+const isWithin = (path: string, folder: string, by = sep) => path === folder || path.startsWith(folder.endsWith(by) ? folder : folder + by)
 
-/** The folder that holds the copies for one channel, made if it is not there. One for each person and each channel: a
- *  copy made for a chat holds its chat-only notes, so a daemon session closes that folder. */
-export function copiesFolder(channel: VisibilityChannel): string {
-    return join(realpathSync(tmpdir()), `bismuth-copies-${userInfo().uid}`, channel)
+/** Holds every copy of this person, in the temp folder that all their programs share. */
+export const copiesRoot = (): string => join(realOr(tmpdir()), `bismuth-copies-${userInfo().uid}`)
+
+/** The folder that holds the copies of the vault at `vault` for one channel. One for each vault and each channel: a copy
+ *  made for a chat holds the chat-only notes of its vault, so its daemon and the sessions of other vaults close it. */
+export function copiesFolder(channel: VisibilityChannel, vault: string): string {
+    const real = realOr(resolve(vault))
+    // one vault has one folder, in whatever case its path was typed
+    const id = process.platform === 'linux' ? real : normalizeForCompare(real)
+    return join(copiesRoot(), `${channel}-${vaultCacheKey(id).slice(0, 16)}`)
+}
+
+/** Where an earlier build put the copies of every vault for one channel. */
+const sharedFolder = (channel: VisibilityChannel): string => join(copiesRoot(), channel)
+
+/** The folders of the copies of the vault at `vault` for both channels, for a session of another one to close. They are
+ *  made if they are not there, since a sandbox shuts only what is. */
+export function copiesOf(vault: string): string[] {
+    for (const channel of CHANNELS) readyCopiesFolders(channel, vault)
+    return CHANNELS.map(channel => copiesFolder(channel, vault))
+}
+
+/** Tells a place right in the copies folder that is of none of `vaults`. */
+export function strayCheck(vaults: string[]): (path: string) => boolean {
+    const root = copiesRoot()
+    const known = new Set([asideFolder(), ...vaults.flatMap(v => CHANNELS.map(channel => copiesFolder(channel, v)))])
+    const isRoot = copiesRootCheck()
+    return path => isRoot(dirname(path)) && !known.has(join(root, basename(path)))
+}
+
+/** Tells the copies folder by each of its spellings. */
+function copiesRootCheck(): (path: string) => boolean {
+    const root = copiesRoot()
+    const seen = new Map([[root, true]])
+    return path => {
+        if (basename(path) !== basename(root)) return false
+        const is = seen.get(path) ?? realOr(path) === root
+        seen.set(path, is)
+        return is
+    }
+}
+
+/** Whether something is in `folder`, or that cannot be told. */
+function holdsAny(folder: string): boolean {
+    try {
+        return readdirSync(folder).length > 0
+    } catch (e) {
+        return (e as NodeJS.ErrnoException).code !== 'ENOENT'
+    }
+}
+
+/**
+ * The folders of copies that are of none of `vaults`: those of a vault from before it was renamed, moved or taken off the
+ * list, and of an earlier build. No session works there, and nothing tells what they hold, so each session that starts
+ * closes them.
+ *
+ * One with nothing in it is left out, so that the folders of vaults long gone take no room for rules. A stray that comes, or
+ * gets a copy, while a session runs is no reason to start that again: where its vault hid something the folder is closed
+ * already ({@link copiesOf}), and where the vault is not on the list its notes are as open as the copy.
+ */
+export function strayCopies(vaults: string[]): string[] {
+    const isStray = strayCheck(vaults)
+    const shared = CHANNELS.map(sharedFolder)
+    try {
+        return readdirSync(copiesRoot()).map(name => join(copiesRoot(), name)).filter(p => isStray(p) && (shared.includes(p) || holdsAny(p))).sort()
+    } catch {
+        return []
+    }
+}
+
+/** The folders of copies that a session of the vault at `vault` itself closes, where the others of this computer are
+ *  `others`: the strays, and for a daemon session those of the chats of the vault. */
+export function copiesShutTo(channel: VisibilityChannel, vault: string, others: string[] = []): string[] {
+    if (channel === 'daemon') readyCopiesFolders('chat', vault)
+    return [...(channel === 'daemon' ? [copiesFolder('chat', vault)] : []), ...strayCopies([vault, ...others])]
+}
+
+/** Whether the real place `real` is in the copies, and not in one that a session of one of `vaults` may open. */
+export function isShutCopy(real: string, channel: VisibilityChannel, vaults: string[]): boolean {
+    const isIn = (folder: string) => isWithin(normalizeForCompare(real), normalizeForCompare(folder), '/')
+    const open = channel === 'chat' ? CHANNELS : (['daemon'] as const)
+    return isIn(copiesRoot()) && !vaults.some(v => open.some(c => isIn(copiesFolder(c, v))))
+}
+
+/** Whether the folder at the real place `real` is around a copy that {@link isShutCopy} shuts. */
+export function hasShutCopy(real: string, channel: VisibilityChannel, vaults: string[]): boolean {
+    if (!isWithin(normalizeForCompare(copiesRoot()), normalizeForCompare(real), '/')) return false
+    try {
+        const folders = readdirSync(copiesRoot()).map(name => join(copiesRoot(), name))
+        return folders.some(folder => isShutCopy(folder, channel, vaults) && holdsAny(folder))
+    } catch (e) {
+        return (e as NodeJS.ErrnoException).code !== 'ENOENT'
+    }
 }
 
 /** {@link copiesFolder}, made and seen to be the person's own: on Linux the temp folder is shared, and another user may
  *  have put a link or a folder in its place. None when it is not, so that a sandbox opens nothing for it. */
-export function readyCopiesFolders(channel: VisibilityChannel): string[] {
-    const folder = copiesFolder(channel)
+export function readyCopiesFolders(channel: VisibilityChannel, vault: string): string[] {
+    const folder = copiesFolder(channel, vault)
     try {
         mkdirSync(folder, { recursive: true, mode: 0o700 })
         return [dirname(folder), folder].every(isOwnFolder) ? [folder] : []
@@ -78,7 +170,7 @@ const isInOwnFolders = (copy: string): boolean => [dirname(dirname(copy)), dirna
 const isSoundCopy = (copy: string): boolean => isInOwnFolders(copy) && isOwnFolder(copy)
 
 /** Where a copy of either channel is while something in it is removed. No session reads there. */
-export const asideFolder = (): string => join(dirname(copiesFolder('chat')), 'aside')
+export const asideFolder = (): string => join(copiesRoot(), 'aside')
 
 /** A new folder in {@link asideFolder}. */
 function asideRoom(): string {
@@ -109,7 +201,7 @@ function removeCopy(copy: string): boolean {
     else
         aside(at => {
             try {
-                renameSync(copy, at)
+                copySeams.moveAside(copy, at)
             } catch {
                 // Windows does not move a folder that a program works in
                 rmSync(copy, { recursive: true, force: true })
@@ -261,8 +353,8 @@ export async function makeHiddenFreeCopy(vaultRoot: string, entries: DenyEntry[]
         return { denied: (p: string) => session.denied(p) || fresh.denied(p), holds: (p: string) => session.holds(p) || fresh.holds(p) }
     }
     const before = await hiddenNow()
-    const [base] = readyCopiesFolders(channel)
-    if (!base) throw new AppError('EACCES', `${copiesFolder(channel)} is not a folder of this user, so no copy was made`, 403)
+    const [base] = readyCopiesFolders(channel, vault)
+    if (!base) throw new AppError('EACCES', `${copiesFolder(channel, vault)} is not a folder of this user, so no copy was made`, 403)
     const copy = join(base, `${basename(vault).replace(/[^\w-]+/g, '-')}-${randomUUID()}`)
     const room = asideRoom()
     try {
@@ -302,7 +394,7 @@ async function fillCopy(vault: string, copy: string, before: Hidden, hiddenNow: 
         for (const e of found) {
             const sub = rel ? join(rel, e.name) : e.name
             const path = join(vault, sub)
-            if (isWithin(path, dirname(asideFolder()))) continue
+            if (isWithin(path, copiesRoot())) continue
             if (isLeftOut(sub) || (!e.isSymbolicLink() && before.denied(path))) left = true
             else if (e.isSymbolicLink()) links.push(sub)
             else if (e.isDirectory()) {
@@ -465,9 +557,57 @@ function finishOne(room: string, at: string): void {
 /** The folder that holds the copy of `record`, where a removal did not end. */
 const heldIn = (record: CopyRecord): string | undefined => (record.aside && lstatAt(join(record.aside, 'copy')) ? record.aside : undefined)
 
+/** What Windows answers to a rename of a folder that a program works in. Another system moves one all the same: there an
+ *  agent that takes a right away brings such an answer about. */
+const IN_USE = new Set(['EPERM', 'EACCES', 'EBUSY'])
+
+/** For tests: how a copy is moved out of reach, on which system, and a moment after a folder in it was emptied. */
+export const copySeams = { moveAside: (from: string, to: string): void => renameSync(from, to), platform: process.platform, emptied: (_folder: string): void => {} }
+
+/** Runs `work` in the folder `dir` of the folder `parent`, with this process standing there, so that no script puts another
+ *  in its place meanwhile. Throws where it is another by then, such as one that a link leads to. */
+function inFolder(dir: string, parent: string, work: (here: string) => void): void {
+    const isThere = standIn(dir, here => {
+        if (normalizeForCompare(here) !== normalizeForCompare(join(parent, basename(dir)))) return false
+        work(here)
+        return true
+    })
+    if (!isThere) throw new Error(`${join(parent, basename(dir))} is no folder of the copy`)
+}
+
+/** Removes what is called `name` in the folder `here`, where this process stands. A link goes, and what it leads to stays. */
+function removeHere(name: string, here: string): void {
+    const is = lstatAt(name)
+    if (!is) return
+    if (!is.isDirectory()) return unlinkSync(name)
+    inFolder(name, here, at => {
+        for (const inner of readdirSync('.')) removeHere(inner, at)
+        copySeams.emptied(at)
+    })
+    // the way back went by path, which a script may lead elsewhere meanwhile. From here on it is this folder that is stood in
+    if (normalizeForCompare(whereStood()) !== normalizeForCompare(here)) throw new Error(`${here} was exchanged for another folder`)
+    rmdirSync(name)
+}
+
+/** Removes each of `hidden` from a copy that stays where it is, since a program works in it. Goes no further than a link,
+ *  as {@link takeOne}. Throws where one of them is left. */
+function clearInPlace(copy: string, hidden: string[]): void {
+    const down = (here: string, [name, ...rest]: string[]): void => {
+        const is = name === undefined ? undefined : lstatAt(name)
+        if (!is) return
+        if (rest.length === 0) removeHere(name!, here)
+        else if (is.isDirectory()) inFolder(name!, here, at => down(at, rest))
+        else if (is.isSymbolicLink() && isAbsolute(readlinkSync(name!))) unlinkSync(name!)
+    }
+    const parent = realpathSync.native(dirname(copy))
+    for (const rel of hidden) if (mayHold(copy, rel)) inFolder(copy, parent, here => down(here, rel.split(sep)))
+    if (hidden.some(rel => holdsOwn(copy, rel))) throw new Error('a script puts back what is hidden')
+}
+
 /** Removes from the copy of `record` each of `hidden`, paths in it, with the copy moved to a folder in
  *  {@link asideFolder} that `save` first puts on the record. Where that does not end, the copy stays there with all
- *  that was done in it, out of every session's reach, and the next call goes on with it. */
+ *  that was done in it, out of every session's reach, and the next call goes on with it. One that cannot be moved is
+ *  cleared where it is. */
 function takeOut(record: CopyRecord, hidden: string[], save: (record: CopyRecord) => void): void {
     const { copy, vault } = record
     const before = heldIn(record)
@@ -483,11 +623,13 @@ function takeOut(record: CopyRecord, hidden: string[], save: (record: CopyRecord
     }
     try {
         save({ copy, vault, aside: room })
-        if (!lstatAt(at)) renameSync(copy, at)
+        if (!lstatAt(at)) copySeams.moveAside(copy, at)
     } catch (e) {
         // one that is there already holds the copy
-        if (!before) end()
-        throw e
+        if (before) throw e
+        end()
+        if (copySeams.platform !== 'win32' || !IN_USE.has((e as NodeJS.ErrnoException).code ?? '')) throw e
+        return clearInPlace(copy, hidden)
     }
     // a link that took the copy's place after it was looked at
     if (!isOwnFolder(at)) {
@@ -511,11 +653,11 @@ export function dropFromCopies(vaultRoot: string, entries: DenyEntry[], channel:
     // a vault that is not there has no copy to keep up
     if (!existsSync(vaultRoot)) return
     const vault = realpathSync(vaultRoot)
-    const base = copiesFolder(channel)
+    const places = [copiesFolder(channel, vault), sharedFolder(channel)]
     const hidden = [...absDenyPaths(entries), ...unseenForms(entries)].filter(p => isWithin(p, vault) && p !== vault).map(p => relative(vault, p))
     const kept: unknown[] = []
     for (const name of recordNames(channel)) {
-        const copy = join(base, name)
+        let copy = join(places[0]!, name)
         const failed = (what: string, e: unknown) => {
             console.error(`[visibility] a copy at ${copy} could not be ${what}: ${e instanceof Error ? e.message : String(e)}`)
         }
@@ -528,7 +670,8 @@ export function dropFromCopies(vaultRoot: string, entries: DenyEntry[], channel:
             if (!held) continue
             const record = recordIn(held, name)
             // one in another temp folder is for a process that has that one
-            if (record?.vault !== vault || record.copy !== copy) continue
+            if (record?.vault !== vault || !places.includes(dirname(record.copy))) continue
+            copy = record.copy
             try {
                 const isHeld = heldIn(record) !== undefined
                 if (isHeld || isSoundCopy(copy)) {

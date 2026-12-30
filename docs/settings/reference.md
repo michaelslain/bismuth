@@ -287,16 +287,16 @@ What holds for every agent at work in this vault: chats, terminals, the daemon a
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `fullAuto` | boolean | `false` | Agents do anything without asking you. |
-| `lockSettings` | boolean | `false` | Agents change no setting. Only you turn it off ([what an agent may change](../vault/visibility.md#what-may-an-agent-change-in-the-settings)). |
+| `lockSettings` | boolean | `false` | Agents change no setting. Only you turn it off ([what an agent may change](../vault/visibility-for-agents.md#what-may-an-agent-change-in-the-settings)). |
 
 ```yaml
 agents:
   fullAuto: true
 ```
 
-An agent may change every setting of a vault, except to [show what is hidden, turn `fullAuto` on, turn `daemon.inheritUserMcp` on where something is hidden, or change a locked file](../vault/visibility.md#what-may-an-agent-change-in-the-settings).
+An agent may change every setting of a vault, except to [show what is hidden, turn `fullAuto` on, turn `daemon.inheritUserMcp` on where something is hidden, or change a locked file](../vault/visibility-for-agents.md#what-may-an-agent-change-in-the-settings).
 
-With `agents.fullAuto` off, an agent asks you before a `bismuth` command of its [writes outside the vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) or [changes a background process](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), in its chat or on a page in the inbox. With it on, nothing asks and nothing waits in the inbox, in chats and in runs nobody watches.
+With `agents.fullAuto` off, an agent asks you before a `bismuth` command of its [writes outside the vault](../vault/visibility-for-agents.md#when-an-agent-wants-to-write-outside-the-vault) or [changes a background process](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process), in its chat or on a page in the inbox. With it on, nothing asks and nothing waits in the inbox, in chats and in runs nobody watches.
 
 - **What stays closed:** notes hidden from AI, the settings and process files that only their own commands may write, and the folder Bismuth keeps its own files in (`~/.bismuth`). An agent is refused there without a question to you.
 - **What it leaves alone:** the [permission mode](../chat/overview.md) of a chat. A chat starts in Bypass, and one you switch to Default still shows a prompt for each tool.

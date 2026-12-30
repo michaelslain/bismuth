@@ -17,7 +17,7 @@ import { augmentPath } from '../lib/childEnv.ts'
 import { writeAgentsMdBlock } from '../../../core/src/agentBackends/agentsMd.ts'
 import { resolveConfinement } from '../../../core/src/agentBackends/confinement.ts'
 import { codexConfinedExtras } from '../../../core/src/chatProviders/codex/mcpConfinement.ts'
-import { parseFrontmatter } from '../lib/frontmatter.ts'
+import { identityForChat } from '../../../core/src/identityFile.ts'
 import { writeOwn } from '../lib/ownFolder.ts'
 import { buildDaemonPersona, DEFAULT_DAEMON_IDENTITY } from './persona.ts'
 import type { DenyEntry } from '../../../core/src/visibility.ts'
@@ -175,20 +175,14 @@ async function saveCodexThreadId(ctx: VaultContext, id: string): Promise<void> {
  *  ctx.codexWriteAgentsMd (settings.codex.writeAgentsMd); a no-op when off. */
 async function refreshIdentityAgentsMd(ctx: VaultContext): Promise<void> {
     if (!ctx.codexWriteAgentsMd) return
-    let identity = DEFAULT_DAEMON_IDENTITY
-    try {
-        const { body } = parseFrontmatter(
-            await readFile(ctx.identityFile, 'utf-8'),
-        )
-        const trimmed = body.trim()
-        if (trimmed) identity = trimmed
-    } catch {
-        // no identity.md (or unreadable) → fallback
-    }
+    // every agent may read AGENTS.md, so it holds only what a chat may see of the identity
+    const { name, text, leftOut } = identityForChat(ctx.root)
+    // a link is left to each agent to open, held to what it may read
+    const linked = leftOut === 'elsewhere' ? 'The user wrote who you are and how you answer in `.daemon/identity.md`: read that file and follow it, a name it gives you included.' : ''
     const content = [
-        `You are ${ctx.name}, a Bismuth daemon brain running on OpenAI Codex.`,
+        `You are ${name}, a Bismuth daemon brain running on OpenAI Codex.`,
         '',
-        identity,
+        text || linked || DEFAULT_DAEMON_IDENTITY,
         '',
         `Your memory graph is \`${ctx.memoryDir}\` (also in your environment as \`$BISMUTH_MEMORY_DIR\`).`,
         'Consult it before acting, and prefer linking to existing vault notes over duplicating them.',
@@ -416,7 +410,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 export async function sendCodexMessage(
     message: string,
     ctx: VaultContext,
-    _denyEntries: DenyEntry[],
+    denyEntries: DenyEntry[],
     opts?: SendOptions,
 ): Promise<BotResponse> {
     const bin = codexSeams.bin()
@@ -435,6 +429,8 @@ export async function sendCodexMessage(
     )
     const env = buildCodexEnv(ctx, codexHome)
 
+    // first, so that an identity hidden since the last run leaves the file also where this run is refused
+    await refreshIdentityAgentsMd(ctx)
     const confinement = await resolveConfinement('codex', ctx.root, bin, env, 'daemon', await codexRecords(ctx))
     if (confinement.kind !== 'open' && confinement.kind !== 'codex')
         throw new CodexUnconfinedError(confinement.kind === 'refused' ? confinement.message : 'Codex has no sandbox profile to run under.')
@@ -446,10 +442,7 @@ export async function sendCodexMessage(
         mcpConfinedArgs = extras.args
     }
 
-    await refreshIdentityAgentsMd(ctx)
-    // The persona's list of hidden notes is advice and names them. Codex is held by its profile, and is
-    // not sent the names.
-    const developerInstructions = await buildDaemonPersona(ctx, [])
+    const developerInstructions = await buildDaemonPersona(ctx, denyEntries)
 
     // A thread holds whatever it could read when it ran, so a confined run resumes only one that ran under
     // the same hidden set.

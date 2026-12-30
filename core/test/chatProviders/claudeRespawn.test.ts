@@ -13,6 +13,7 @@ import { trashName } from '../../src/files'
 import { isDeniedPath } from '../../src/visibility'
 import { useTempHome } from '../support/tempHome'
 import { tempDir } from '../tempDirs'
+import { useOwnTemp } from '../support/ownTemp'
 
 type Spawn = {
     options: {
@@ -121,6 +122,8 @@ async function startTurn(c: Awaited<ReturnType<typeof open>>, text: string) {
     })
     await until(() => claude.liveSessionId(c.id) === 'sess-1')
 }
+
+useOwnTemp()
 
 describe('the Claude driver', () => {
     useTempHome()

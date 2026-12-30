@@ -2,14 +2,18 @@
 // and then Claude runs. Both agents are stand-ins: a fake `codex` in a temp folder and a fake SDK query.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { CodexUnconfinedError, codexHomeDir, codexSeams, sendCodexMessage } from '../src/daemon/codexSession.ts'
 import { sendMessage, sessionSeams } from '../src/daemon/session.ts'
 import { vaultPaths, type VaultContext } from '../src/lib/config.ts'
+import { copiesFolder } from '../../core/src/hiddenFreeCopy.ts'
 import { tempDir } from '../../core/test/tempDirs.ts'
 import { useTempHome } from '../../core/test/support/tempHome.ts'
+import { useOwnTemp } from '../../core/test/support/ownTemp.ts'
 
 useTempHome()
+
+useOwnTemp()
 
 const HIDDEN = '---\nvisibility: hidden\n---\nSENTINEL\n'
 
@@ -145,8 +149,12 @@ describe('a daemon on codex in a vault that hides a note', () => {
         await send()
         expect(resumed(calls()[1]!)).toBeUndefined()
 
+        // nor does a copy of a vault that is not on the list, which the next run closes
+        const copy = join(copiesFolder('chat', join(tmp, 'gone')), 'copy')
+        mkdirSync(copy, { recursive: true })
         await send()
         expect(resumed(calls()[2]!)).toBe('t2')
+        expect(profileOf(calls()[2]!)).toContain(dirname(copy))
 
         hide('h2.md')
         await send()

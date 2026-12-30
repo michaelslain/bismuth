@@ -104,7 +104,7 @@ On Windows and Linux, closing the last window quits Bismuth and removes the icon
 
 A jot that is its own note is made by `createNewNote` (`core/src/newNoteFile.ts`), which saved web pages use too. It opens the file only if none has that name, tries the next number otherwise, and removes a file it could not finish writing. `core/src/jotText.ts` holds the text of both forms.
 
-The route is owner-only. An agent uses the command, which refuses when the jot note, or the jot folder, is hidden from it or is a link to a place that is, and [asks you](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault) when the link leads outside the vault.
+The route is owner-only. An agent uses the command, which refuses when the jot note, or the jot folder, is hidden from it or is a link to a place that is, and [asks you](../vault/visibility-for-agents.md#when-an-agent-wants-to-write-outside-the-vault) when the link leads outside the vault.
 
 The shell part is `app/src-tauri/src/menu_bar.rs`: the tray icon, the global shortcut and one hidden window at `/?panel=jot`, whose page is `JotWindow.tsx`. The main window configures it from `.settings` (`useMenuBar.ts`); when that window closes, another window on the same vault takes over and sends the icon as pixels drawn from the crystal model (`crystalIcon.ts`). `JotWindow.tsx` reads the daemon's state each time the panel opens. On macOS the window is a non-activating panel, so it takes keys while another app stays in front.
 

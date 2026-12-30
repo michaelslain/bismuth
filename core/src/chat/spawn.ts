@@ -4,6 +4,7 @@ import {
     type CanUseTool,
     type EffortLevel,
     type HookInput,
+    type Options,
     type PermissionMode,
     type Query,
 } from '@anthropic-ai/claude-agent-sdk'
@@ -19,7 +20,9 @@ import { closedShell } from '../closedShell'
 import { claudeRules, claudeSearchesSkipHidden, READ_ONLY_SHELL_NOTE, type ClaudeRules } from '../claudeRules'
 import { skillsAtStart, skillsFromElsewhere } from '../sessionSkills'
 import { guardOthersSettings, guardSearches, guardSettings, guardWrites, refusalFor, settingsVerdict, type SessionHooks } from '../agentWriteGuard'
-import { dropFromCopies, readyCopiesFolders } from '../hiddenFreeCopy'
+import { withinArgLimit } from '../claudeArgs'
+import { otherVaults } from '../strayLink'
+import { copiesShutTo, dropFromCopies, readyCopiesFolders } from '../hiddenFreeCopy'
 import { askInChat } from '../chatProviders/outsideAsk'
 import {
     sessionAllowWrite,
@@ -100,7 +103,7 @@ export function buildChatSandboxOption(
                     closed: closedByClaudeSettings(cwd, settingSources),
                 }),
                 // where an agent in a worktree of this chat works (hiddenFreeCopy.ts)
-                ...readyCopiesFolders('chat'),
+                ...readyCopiesFolders('chat', cwd),
             ],
         },
         // The app's own port, so `bismuth app …` works from the shell (agentAppAccess.ts).
@@ -135,7 +138,8 @@ export function spawnChatQuery(
     resume?: string,
 ): boolean {
     // Where the file tools may write in a vault that hides something: what its shell may (agentWriteReach.ts).
-    const rules = claudeRules(denyEntries, session.cwd, { claudeBin: session.bin })
+    const closed = hidesAnything(denyEntries) ? copiesShutTo('chat', session.cwd, otherVaults(session.cwd)) : []
+    const rules = claudeRules(denyEntries, session.cwd, { claudeBin: session.bin, closed })
     const shellReach = hidesAnything(denyEntries) ? chatWriteReach(session.cwd, denyEntries) : undefined
     const reach = shellReach && rules.readOnlyShell ? holdHidden(shellReach, denyEntries) : shellReach
     const vault = findVaultRoot(session.cwd) ?? session.cwd
@@ -284,7 +288,7 @@ export function spawnChatQuery(
         const shell = held ? undefined : closedShell(denyEntries, session.cwd, { env: spawnEnv, sources: tierIsLean(tier) ? CLAUDE_TURN_OPTIONS.settingSources : undefined })
         q = query({
             prompt: session.input,
-            options: {
+            options: withinArgLimit<Options>({
                 pathToClaudeCodeExecutable: session.bin,
                 ...claudeSdkSpawnOption(),
                 cwd: session.cwd,
@@ -598,7 +602,7 @@ export function spawnChatQuery(
                     : { hooks: guard }),
                 // Last: it wins over the lean profile's own tools and servers.
                 ...(held ? HELD_TURN_OPTIONS : {}),
-            },
+            }),
         })
     } catch (e) {
         session.sink({

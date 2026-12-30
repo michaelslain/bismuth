@@ -3,6 +3,7 @@ import { linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs
 import { join } from 'node:path'
 import { DEFAULT_DAEMON_IDENTITY } from '../src/daemonIdentity'
 import { chatPersonaNote, PERSONALITY_CHARS, personalityCharsFor, SMALL_WINDOW_PERSONALITY_CHARS } from '../src/chatPersonaNote'
+import { identityForChat } from '../src/identityFile'
 import { tempDir } from './tempDirs'
 
 const ON = 'daemon:\n  enabled: true\n'
@@ -61,11 +62,13 @@ describe('chatPersonaNote', () => {
         for (const window of [131_072, null, undefined]) expect(personalityCharsFor(window)).toBe(PERSONALITY_CHARS)
     })
 
-    describe('a personality hidden from chat stays out, the name stays', () => {
+    describe('an identity hidden from chat gives neither its words nor its name', () => {
         const hiddenOf = (vault: string) => {
             const note = chatPersonaNote(vault)
-            expect(note).toStartWith('You are ')
-            return !note.includes(BODY)
+            const isHidden = !note.includes(BODY)
+            expect(note).toStartWith(isHidden ? 'You are daemon, ' : 'You are ')
+            expect(identityForChat(vault).text).toBe(isHidden ? '' : BODY)
+            return isHidden
         }
 
         test('by its own level or its folder', () => {

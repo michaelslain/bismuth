@@ -12,6 +12,7 @@ import { readChatVisibilityFrom, readVaultSettingsDocSync, SETTINGS_SHAPES } fro
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { bismuthHome } from './bismuthHome'
 import { folderRulesOf } from './folderVisibility'
+import { agentSettingsDir } from './claudeArgs'
 import { COPY_NOTE, isInCopy, makeHiddenFreeCopy, removeHiddenFreeCopy } from './hiddenFreeCopy'
 import { commandPrint, takeOnce } from './outsideWriteStore'
 import { settingsToolVerdict, type SettingsToolVerdict } from './settingsGuard'
@@ -19,7 +20,7 @@ import { processWriteRefusal } from './processWriteGuard'
 import { textAfter } from './toolEdit'
 import {
     absDenyPaths, AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, holdsHiddenOfOthers, hasUnruledOfOthers, holdsUnruledOfOthers, isDeniedPath, isHiddenByOthers, isNoteEntry, leadsTo, normalizeForCompare,
-    unseenForms, vaultsThatHide, type DenyEntry,
+    unseenForms, settingsOfOthers, vaultsThatHide, type DenyEntry,
 } from './visibility'
 import {
     hiddenRefusal, learnCalledSkill, placesByName, toolWriteRefusal, WORKTREE_REFUSAL, worktreeRefusal, writeVerdict, writtenPath, type WriteReach,
@@ -345,13 +346,13 @@ function docWith(root: string, shape: string, text: string): unknown {
 /**
  * `hooks` with a write refused, in every permission mode, that would change what another vault hides from agents: one of its
  * settings file that leaves other rules there than before. All else in such a file may be changed. The scripts that
- * start a session's shell (closedShell.ts) are not written at all. `entries` are of `withOtherVaults`. A check that breaks
- * refuses.
+ * start a session's shell (closedShell.ts) and the rules of a session (claudeArgs.ts) are not written at all. `entries`
+ * are of `withOtherVaults`. A check that breaks refuses.
  */
 export function guardOthersSettings(entries: DenyEntry[], hooks: SessionHooks = {}): SessionHooks {
     const files = vaultsThatHide(entries).flatMap(root => SETTINGS_SHAPES.map(shape => ({ root, shape, path: join(root, shape) })))
-    if (files.length === 0) return hooks
-    const scripts = bothSpellings(bismuthHome('shell')).map(p => normalizeForCompare(p))
+    if (files.length === 0 && settingsOfOthers(entries).length === 0) return hooks
+    const scripts = [bismuthHome('shell'), agentSettingsDir()].flatMap(bothSpellings).map(p => normalizeForCompare(p))
     const isRefused = (tool: string, input: Record<string, unknown>, place: string) => {
         const at = normalizeForCompare(place)
         if (scripts.some(s => at === s || at.startsWith(`${s}/`))) return true

@@ -31,7 +31,10 @@ import {
     type DenyEntry,
     type VisibilityChannel,
 } from '../visibility'
+import { otherVaults } from '../strayLink'
 import { profileForOthers } from '../closedShell'
+import { agentSettingsDir } from '../claudeArgs'
+import { asideFolder, copiesOf, copiesShutTo, copyRecordsDir, strayCheck, strayCopies } from '../hiddenFreeCopy'
 import { BACKENDS, type BackendId } from './catalog'
 import {
     checkSandboxWrapperAvailability,
@@ -333,8 +336,8 @@ async function keptFromOthers(backendId: BackendId, cwd: string): Promise<Confin
     }
     const profile = profileForOthers(others)
     if (!profile) return { kind: 'open' }
-    const { path, shut } = profile
-    if ((await check(path, a => wrapArgv(a, path), shut, cwd)) === 'held') return { kind: 'wrapped', key: path, profilePath: path, elsewhere: true }
+    const { path, key, shut } = profile
+    if ((await check(path, a => wrapArgv(a, path), shut, cwd)) === 'held') return { kind: 'wrapped', key, profilePath: path, elsewhere: true }
     console.warn('[visibility] this agent can read what other vaults hide: the sandbox for it did not start or did not hold')
     return { kind: 'open' }
 }
@@ -391,10 +394,19 @@ export async function resolveConfinement(
         const gate = backend.capabilities.visibilityGate[runs]
         // The rule files under `.daemon` are held by name, which needs the folder to exist.
         await mkdir(join(cwd, '.daemon'), { recursive: true })
+        // Bubblewrap puts a file where a folder it has to close is missing, and nothing could be made in it afterwards.
+        for (const dir of [agentSettingsDir(), copyRecordsDir()]) await mkdir(dir, { recursive: true, mode: 0o700 })
+        // another user of a shared temp folder may hold that name, and then no copy is made there either
+        await mkdir(asideFolder(), { recursive: true, mode: 0o700 }).catch(() => undefined)
         // One list, made from every hidden file. The rules are that list folded, and the check tries all of it.
-        const hidden = Array.from(new Set(plans.flatMap(p => buildSandboxDenyPaths(p.entries, p.vault))))
+        // The copies made for agents are closed too, but for those the run may work in (hiddenFreeCopy.ts).
+        const known = [...plans.flatMap(p => [p.vault, ...otherVaultsOf(p.entries)]), cwd, ...(otherVaults(realOr(cwd)) ?? [])]
+        const copies = [...plans.flatMap(p => (p.vault === cwd ? copiesShutTo(channel, cwd, otherVaults(realOr(cwd))) : copiesOf(p.vault))), ...strayCopies(known)]
+        const hidden = Array.from(new Set([...plans.flatMap(p => buildSandboxDenyPaths(p.entries, p.vault)), ...copies]))
         const whole = await Promise.all(plans.map(p => wholeFolders(p.entries, p.vault, channel)))
         const denyPaths = foldInto(hidden, whole.flat())
+        // a folder of copies of no vault now is closed, and one that comes neither restarts a chat nor ends a thread
+        const isStray = strayCheck(known)
         const secrets = helperSecretPaths(env.HOME || homedir(), env, cwd)
         const tried = Array.from(new Set([...denyPaths, ...hidden, ...secrets]))
         const refuse = (why: string): Confinement => ({
@@ -406,7 +418,7 @@ export async function resolveConfinement(
                 selfSandboxes: backend.capabilities.selfSandboxes,
             })
             if (!ok.available) return refuse(describeSandboxWrapperUnavailable(ok.reason))
-            const profilePath = await materializeSandboxProfile(cwd, denyPaths, env, backendId)
+            const profilePath = await materializeSandboxProfile(cwd, denyPaths, env, backendId, isStray)
             if (!profilePath) return refuse('the hidden files could not be listed')
             const result = await check(profilePath, a => wrapArgv(a, profilePath), tried, cwd)
             if (result === 'slow') return refuse(tooSlow(notes + chats))
@@ -423,15 +435,16 @@ export async function resolveConfinement(
                 )
             // Codex's own sandbox writes only inside the vault and opens no socket or port, so of the
             // rules about other programs it needs just the files it could read a password from.
-            const args = codexConfinementArgs([...denyPaths, ...secrets, ...alsoClosed], vaultWriteProtectedPaths(cwd))
+            const argsFor = (paths: string[]) => codexConfinementArgs([...paths, ...secrets, ...alsoClosed], vaultWriteProtectedPaths(cwd))
+            const args = argsFor(denyPaths)
             if (!codexRulesFit(args))
                 return refuse(`it hides more files than Codex can be told about at once (${denyPaths.length} hidden files and folders). Hide whole folders instead of single files, or use another agent`)
             const short = (parts: string[]) => createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16)
-            const key = `codex:${short(args)}`
+            const key = `codex:${short(argsFor(denyPaths.filter(p => !isStray(p))))}`
             const wrap = (a: string[]) => [
                 bin, 'sandbox', '--permission-profile', 'bismuth', ...args, '--cd', cwd, '--', ...a,
             ]
-            const result = await check(`${key}:${binaryStamp(bin)}`, wrap, [...tried, ...alsoClosed], cwd, env)
+            const result = await check(`codex:${short(args)}:${binaryStamp(bin)}`, wrap, [...tried, ...alsoClosed], cwd, env)
             if (result === 'slow') return refuse(tooSlow(notes + chats))
             if (result === 'failed' && denyPaths.length > CODEX_MANY)
                 return refuse(`Codex's own sandbox doesn't start with this many rules (${denyPaths.length} hidden files and folders). Hide whole folders instead of single files, or use another agent`)
@@ -439,9 +452,9 @@ export async function resolveConfinement(
                 return refuse('Codex did not block every hidden file when it was tested (an update to Codex may fix that)')
             // The MCP servers codex starts are arbitrary programs: they get the vault and a temp of their own.
             const profilePath = checkSandboxWrapperAvailability().available
-                ? await materializeSandboxProfile(cwd, denyPaths, env, backendId)
+                ? await materializeSandboxProfile(cwd, denyPaths, env, backendId, isStray)
                 : null
-            return { kind: 'codex', key, held: short([...hidden].sort()), args, profilePath }
+            return { kind: 'codex', key, held: short(hidden.filter(p => !isStray(p)).sort()), args, profilePath }
         }
         return {
             kind: 'refused',

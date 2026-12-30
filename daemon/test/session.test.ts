@@ -1,4 +1,4 @@
-import { copiesFolder } from '../../core/src/hiddenFreeCopy'
+import { copiesFolder, copiesShutTo } from '../../core/src/hiddenFreeCopy'
 import { test, expect } from 'bun:test'
 import { realpathSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -303,9 +303,15 @@ test('buildQueryOptions: a restricted vault can write to ~/Downloads and nothing
     const entries = [{ rel: 'secret [1].md', abs: '/vault/secret [1].md' }]
     const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, entries)
     const fs = o.sandbox?.filesystem
-    expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : []), copiesFolder('daemon')])
+    expect(fs?.allowWrite).toEqual([join(homedir(), 'Downloads'), ...(process.platform === 'linux' ? ['/vault/.daemon'] : []), copiesFolder('daemon', ctx.root)])
     // beside the vault's own, the worktree copies of chats, which hold their chat-only notes
-    expect(fs?.denyRead).toEqual([...claudeSandboxDenyRead(entries, ctx.root), copiesFolder('chat')])
+    const shut = copiesShutTo('daemon', ctx.root)
+    expect(shut).toContain(copiesFolder('chat', ctx.root))
+    for (const path of claudeSandboxDenyRead(entries, ctx.root)) expect(fs?.denyRead).toContain(path)
+    for (const path of shut.flatMap(folder => [folder, join(folder, 'one'), join(folder, 'one/sub/n.md')])) expect(holds(fs?.denyRead ?? [], path), path).toBe(true)
+    // and nothing else: not the copies of the run's own agents, nor the temp folder
+    for (const path of [copiesFolder('daemon', ctx.root), join(copiesFolder('daemon', ctx.root), 'one/n.md'), join(tmpdir(), 'n.md')]) expect(holds(fs?.denyRead ?? [], path), path).toBe(false)
+    expect(fs?.denyRead).toHaveLength(claudeSandboxDenyRead(entries, ctx.root).length + shut.length * (process.platform === 'darwin' ? 2 : 1))
     expect(holds(fs?.denyRead ?? [], '/vault/secret [1].md')).toBe(true)
 })
 

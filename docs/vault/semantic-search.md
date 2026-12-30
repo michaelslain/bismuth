@@ -89,7 +89,7 @@ For one image on demand, run `bismuth image describe <file> [--force]`. An image
 
 ## What can agents not see?
 
-A hidden or chat-only note, PDF or image never appears in the hits, the `similar:` line or an excerpt for an agent, from the keyword side or the meaning side. Chats follow `chatVisibility`, and an agent gets no chat [that holds something hidden from it](visibility.md#which-past-chats-can-an-agent-search). Denied notes are dropped before the two rankings are fused and before the limit is applied, so a hidden best match does not take a slot. A hidden note used as the `--around` anchor returns nothing. [Visibility controls](visibility.md) explains the levels. You see everything from your own shell.
+A hidden or chat-only note, PDF or image never appears in the hits, the `similar:` line or an excerpt for an agent, from the keyword side or the meaning side. Chats follow `chatVisibility`, and an agent gets no chat [that holds something hidden from it](visibility-for-agents.md#which-past-chats-can-an-agent-search). Denied notes are dropped before the two rankings are fused and before the limit is applied, so a hidden best match does not take a slot. A hidden note used as the `--around` anchor returns nothing. [Visibility controls](visibility.md) explains the levels. You see everything from your own shell.
 
 ## What happens in the background?
 

@@ -36,7 +36,9 @@ import { armSessionTimeout } from './awakeTimeout.ts'
 import { recorderHooks, type HooksForQuery } from './runHooks.ts'
 import { claudeHoldsFolders, closedByClaudeSettings } from '../../../core/src/claudeSettings.ts'
 import { guardOthersSettings, guardSearches, guardSettings, guardWrites } from '../../../core/src/agentWriteGuard.ts'
-import { copiesFolder, dropFromCopies, readyCopiesFolders } from '../../../core/src/hiddenFreeCopy.ts'
+import { withinArgLimit } from '../../../core/src/claudeArgs.ts'
+import { otherVaults } from '../../../core/src/strayLink.ts'
+import { copiesShutTo, dropFromCopies, readyCopiesFolders } from '../../../core/src/hiddenFreeCopy.ts'
 import { holdHidden, writeReach } from '../../../core/src/agentWriteReach.ts'
 import { claudeRules, claudeSearchesSkipHidden, READ_ONLY_SHELL_NOTE } from '../../../core/src/claudeRules.ts'
 import { closedShell } from '../../../core/src/closedShell.ts'
@@ -375,13 +377,11 @@ export function buildQueryOptions(
     // completely ignored and all commands must run sandboxed. Default: true." Conditional on the same
     // guard as everything else here, so an unrestricted vault is unaffected.
     if (hidesAnything(denyEntries)) {
-        const rules = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin, readOnly: vaultWriteProtectedPaths(ctx.root) })
-        // A chat's worktree copy holds its chat-only notes, which are hidden here.
-        const chatCopies = copiesFolder('chat')
-        readyCopiesFolders('chat')
+        // the copies made for its chats hold chat-only notes, which are hidden here
+        const rules = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin, readOnly: vaultWriteProtectedPaths(ctx.root), closed: copiesShutTo('daemon', ctx.root, otherVaults(ctx.root)) })
         dropFromCopies(ctx.root, denyEntries, 'daemon')
         options.managedSettings = {
-            permissions: { deny: [...rules.deny, `Read(/${chatCopies}/**)`] },
+            permissions: { deny: rules.deny },
         }
         if (rules.readOnlyShell && typeof options.systemPrompt === 'object' && 'append' in options.systemPrompt)
             options.systemPrompt = { ...options.systemPrompt, append: `${options.systemPrompt.append}\n\n${READ_ONLY_SHELL_NOTE}` }
@@ -390,7 +390,7 @@ export function buildQueryOptions(
             failIfUnavailable: sandboxFailIfUnavailable(denyEntries),
             allowUnsandboxedCommands: false,
             filesystem: {
-                denyRead: [...rules.denyRead, chatCopies],
+                denyRead: rules.denyRead,
                 // The daemon starts what `.daemon/processes` names outside any sandbox, and other programs
                 // run what the rest of these files name.
                 denyWrite: rules.denyWrite,
@@ -400,7 +400,7 @@ export function buildQueryOptions(
                         closed: closedByClaudeSettings(ctx.root, options.settingSources),
                     }),
                     // where an agent in a worktree of this session works (hiddenFreeCopy.ts)
-                    ...readyCopiesFolders('daemon'),
+                    ...readyCopiesFolders('daemon', ctx.root),
                 ],
             },
         }
@@ -427,7 +427,7 @@ export function buildQueryOptions(
     }
     if (settingsOfOthers(denyEntries).length > 0) options.hooks = guardOthersSettings(denyEntries, options.hooks as HooksForQuery | undefined)
 
-    return options
+    return withinArgLimit(options)
 }
 
 /** Run on Codex, or say why this run has to go to Claude: Codex could not be held to the hidden files. */

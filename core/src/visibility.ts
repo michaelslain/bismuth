@@ -44,7 +44,8 @@ import { ownerTokenDenyPaths } from './ownerToken'
 import { runRecordPath } from './runRegistry'
 import { trashLedgerDir, trashLedgerFile, trashOrigins, type TrashOrigin } from './trashOrigins'
 import { modConsentDir } from './mods/modConsent'
-import { asideFolder, copyRecordsDir } from './hiddenFreeCopy'
+import { hasAgentSettings, readyAgentSettingsDir } from './claudeArgs'
+import { asideFolder, copiesFolder, copiesOf, copyRecordsDir, strayCheck, strayCopies } from './hiddenFreeCopy'
 import { mapWithConcurrency } from './concurrency'
 import { foldCase, nameFoldFor, type NameFold } from './diskNames'
 import { claudeProjectDirs, decodeText, isNoFile, NO_WAIT, NOT_A_FILE, readChatVisibility, restrictedChatFiles } from '@bismuth/memory'
@@ -1412,7 +1413,7 @@ export async function changedElsewhere(entries: DenyEntry[]): Promise<boolean> {
     const others = othersByList.get(entries)
     return (
         (by?.elsewhere.hasChanged() ?? false) ||
-        (others !== undefined && haveOthersChanged(others)) ||
+        (others !== undefined && (haveOthersChanged(others) || (others.kept.length === 0 && hasAgentSettings()))) ||
         ((await by?.outside.hasChanged()) ?? false) ||
         (others !== undefined && (await haveNotesOfOthersChanged(entries, others)))
     )
@@ -1427,9 +1428,23 @@ const rulesOfOthers = (own: string): Map<string, string | undefined> =>
 const haveOthersChanged = ({ own, rules: was }: Others): boolean =>
     Array.from(rulesOfOthers(own)).some(([of, rules]) => rules !== undefined && was.get(of) !== rules)
 
-/** What the vault at `root` closes to a session in the one at the real place `own`. Undefined when that cannot be told. */
+/** What the vault at `root` closes to a session in the one at the real place `own`, and where it hides something also the
+ *  copies made for its agents, which may still hold a note from before it was hidden (hiddenFreeCopy.ts), and the rules of
+ *  its sessions, which name what is hidden. Undefined when that cannot be told. */
 const placesIn = (root: string, own: string, channel: VisibilityChannel): Promise<Places | undefined> =>
-    buildDenyPaths(root, channel).then(theirs => (unnamedByList.has(theirs) ? undefined : besides(theirs, own, realOr(root))), () => undefined)
+    buildDenyPaths(root, channel).then(
+        theirs => {
+            if (unnamedByList.has(theirs)) return undefined
+            const places = besides(theirs, own, realOr(root))
+            return places.paths.length + places.unseen.length > 0 ? withAgentFolders(places, root, own) : places
+        },
+        () => undefined,
+    )
+
+function withAgentFolders(places: Places, root: string, own: string): Places {
+    const more = [...copiesOf(root), ...strayCopies([own, ...(otherVaults(own) ?? [])]), ...bothSpellings(readyAgentSettingsDir())]
+    return { ...places, paths: [...places.paths, ...more], alone: [...places.alone, ...more], folders: [...places.folders, ...more] }
+}
 
 /** Whether `path` or a folder around it is one of `places`. */
 function isUnder(path: string, places: Set<string>): boolean {
@@ -1442,19 +1457,23 @@ function isUnder(path: string, places: Set<string>): boolean {
 /** Whether another vault hides something that `entries` or a shell made for them does not close, or shows a file that it hid, which takes a walk of
  *  each. A vault that cannot be read says nothing of a change. */
 async function haveNotesOfOthersChanged(entries: DenyEntry[], { own, channel, was, shut }: Others): Promise<boolean> {
+    const roots = otherVaults(own) ?? []
+    const isStray = strayCheck([own, ...roots])
     const isOther = async (root: string) => {
         const now = await placesIn(root, own, channel)
         if (!now) return false
         const before = was.get(root)
         if (!before) return true
-        const hidden = new Set(now.paths)
+        // a folder of copies that is of no vault now is closed to the sessions that start, and starts none again (hiddenFreeCopy.ts)
+        const paths = now.paths.filter(p => !isStray(p))
+        const hidden = new Set(paths)
         const top = realOr(root)
         // the shell is told of fewer whole folders than the file tools
-        const alone = now.alone.filter(p => root === top || !isWithin(p, root))
+        const alone = now.alone.filter(p => !isStray(p) && (root === top || !isWithin(p, root)))
         if (shut && alone.some(p => !isUnder(p, shut))) return true
-        return now.paths.some(p => !before.has(p) && !entryOfOthers(entries, p, process.platform)) || Array.from(before).some(p => !hidden.has(p) && existsSync(p))
+        return paths.some(p => !before.has(p) && !entryOfOthers(entries, p, process.platform)) || Array.from(before).some(p => !hidden.has(p) && !isStray(p) && existsSync(p))
     }
-    return (await Promise.all((otherVaults(own) ?? []).map(isOther))).includes(true)
+    return (await Promise.all(roots.map(isOther))).includes(true)
 }
 
 /**
@@ -1472,13 +1491,13 @@ export async function withOtherVaults(entries: DenyEntry[], vault: string, chann
     const rules = rulesOfOthers(own)
     const roots = otherVaults(own)
     if (!roots) throw new VisibilityUndeterminedError('cannot read the list of the vaults on this computer')
-    const keptOpen = [own, ...[...claudeProjectDirs([vault]), homedir(), tmpdir()].flatMap(p => [p, realOr(p)])]
+    const keptOpen = [own, copiesFolder(channel, own), ...[...claudeProjectDirs([vault]), homedir(), tmpdir()].flatMap(p => [p, realOr(p)])]
     const found = await Promise.all(
         roots.map(async root => {
             const top = realOr(root)
             const told = await placesIn(root, own, channel)
             const whole = told ? [] : closedWhole(top, own)
-            const places = told ?? { ...NONE, paths: whole, alone: whole }
+            const places = told ?? withAgentFolders({ ...NONE, paths: whole, alone: whole }, root, own)
             // the list has each path by the link that the vault is known by as well: those follow the real ones
             return { root, top, was: told && new Set(told.paths), places: root === top ? places : { ...places, paths: places.paths.filter(p => !isWithin(p, root)), alone: places.alone.filter(p => !isWithin(p, root)) } }
         }),
@@ -1496,16 +1515,22 @@ export async function withOtherVaults(entries: DenyEntry[], vault: string, chann
         left -= rulesSize(list.ruled)
     }
     let room = process.platform === 'darwin' ? SANDBOX_ROOM_MAC : SANDBOX_ROOM
+    const isStray = strayCheck([own, ...roots])
+    const strays = Array.from(new Set(queue.flatMap(f => f.places.paths.filter(isStray))))
     for (const [n, f] of queue.entries()) {
-        const paths = foldUp(f.places.paths, Math.max(LEAST_OF_ONE, Math.floor(room / (queue.length - n))), keptOpen, f.top)
+        // which folders are closed does not go by the strays, or one that comes would change the rules for the rest. The
+        // first list names them for all
+        const most = Math.max(LEAST_OF_ONE, Math.floor(room / (queue.length - n)))
+        const paths = foldUp(f.places.paths.filter(p => !isStray(p)), most, keptOpen, f.top)
         room = Math.max(0, room - paths.length)
-        lists[n]!.folded = listOf(f, paths)
+        lists[n]!.folded = listOf(f, [...paths, ...(n === 0 ? strays : [])])
     }
     // where the folders are too many as well, the vault that hides the most is shut to the shell as a whole. What it hides
     // outside its folder, such as its chats, stays on the list
     const whole = new Set<number>()
-    while (whole.size < queue.length && rulesSize(lists.flatMap(l => l.folded)) > MOST_BYTES) {
-        const sizes = lists.map((l, n) => (whole.has(n) ? -1 : rulesSize(l.folded)))
+    const sizeOf = (list: DenyEntry[]) => rulesSize(list.filter(e => !isStray(e.abs)))
+    while (whole.size < queue.length && sizeOf(lists.flatMap(l => l.folded)) > MOST_BYTES) {
+        const sizes = lists.map((l, n) => (whole.has(n) ? -1 : sizeOf(l.folded)))
         const n = sizes.indexOf(Math.max(...sizes))
         whole.add(n)
         const { top, places } = queue[n]!
@@ -1517,7 +1542,10 @@ export async function withOtherVaults(entries: DenyEntry[], vault: string, chann
         })
     }
     const hiding = roots.filter(root => lists.some(l => l.root === root) || limitsAgents(rules.get(root)))
-    othersByList.set(entries, { own, channel, lists, rules, hiding, was: new Map(found.map(f => [f.root, f.was])), kept: Array.from(new Set(hiding.flatMap(settingsFilesOf))) })
+    // rules in a file may be those of a daemon, in a vault that hides nothing from a chat
+    const holdsRules = hiding.length > 0 || hasAgentSettings()
+    const kept = holdsRules ? Array.from(new Set([...hiding.flatMap(settingsFilesOf), ...bothSpellings(readyAgentSettingsDir())])) : []
+    othersByList.set(entries, { own, channel, lists, rules, hiding, was: new Map(found.map(f => [f.root, f.was])), kept })
     return entries
 }
 
@@ -1532,8 +1560,8 @@ function settingsFilesOf(root: string): string[] {
     return [...named.flatMap(bothSpellings), ...protectedPlaces(root).filter(p => real.has(leadsTo(p)))]
 }
 
-/** The settings files of each other vault that keeps something from agents, for a list of {@link withOtherVaults}. They say
- *  what is hidden there. A session may read them. */
+/** The settings files of each other vault that keeps something from agents, for a list of {@link withOtherVaults}, which say
+ *  what is hidden there, and the folder with the rules of its sessions (claudeArgs.ts). A session writes neither. */
 export const settingsOfOthers = (entries: DenyEntry[]): string[] => othersByList.get(entries)?.kept ?? []
 
 /** The numbers on the disk of the files with a second name that the other vaults hide, for a list of {@link withOtherVaults}.
@@ -1663,6 +1691,12 @@ function entriesOf(paths: string[], places: Places): DenyEntry[] {
 
 /** The other vaults whose hidden places a list of {@link withOtherVaults} closes. */
 export const otherVaultsOf = (entries: DenyEntry[]): string[] => (othersByList.get(entries)?.lists ?? []).map(l => l.root)
+
+/** Tells a folder of copies that is of no vault of this machine ({@link strayCheck}), for a list of {@link withOtherVaults}. */
+export function strayCheckOf(entries: DenyEntry[]): (path: string) => boolean {
+    const others = othersByList.get(entries)
+    return others ? strayCheck([others.own, ...others.rules.keys()]) : () => false
+}
 
 /** Whether another vault hides what the path `candidate` names, for a list of {@link withOtherVaults}. A relative path
  *  starts in the vault. */
@@ -2968,6 +3002,20 @@ async function chatDenyEntries(
     })
 }
 
+/** Whether each parenthesis in `text` is one of a pair with something in it. */
+function hasPairs(text: string): boolean {
+    let open = 0
+    for (const c of text) {
+        if (c === '(') open++
+        if (c === ')' && --open < 0) return false
+    }
+    return open === 0 && !text.includes('()')
+}
+
+/** `pattern` as a rule takes it: some versions of Claude Code take none with parentheses that are no pairs, or with nothing
+ *  between them. Those become a set of the few characters around them, so that no digit or letter there is closed too. */
+const ruleText = (pattern: string): string => (hasPairs(pattern) ? pattern : pattern.replace(/[()]/g, "['-,]"))
+
 /** `path` as the text a rule names it by, one per Unicode form: the file tools match a rule in one
  *  form against a name the disk may store in the other. Claude Code reads that text as a pattern, for
  *  its file tools and again for the sandbox it gives Bash, and the two do not agree on a backslash
@@ -2999,7 +3047,7 @@ export function buildAgentDeny(entries: DenyEntry[], platform: NodeJS.Platform =
         ...list.flatMap(rulePaths).map(from),
         ...named.flatMap(t => rulePaths(t.folder).map(f => `${from(f)}/${t.names}`)),
     ]
-    const rules = (tool: string, list: string[]) => patterns(list).map(p => `${tool}(${p.startsWith('/') ? '/' : ''}${p})`)
+    const rules = (tool: string, list: string[]) => patterns(list).map(ruleText).map(p => `${tool}(${p.startsWith('/') ? '/' : ''}${p})`)
     return Array.from(new Set([...rules('Read', all), ...rules('Edit', all.filter(p => !empty.has(p))), ...others]))
 }
 
@@ -3538,6 +3586,13 @@ function sandboxRules(paths: string[], entries: DenyEntry[], platform: NodeJS.Pl
     return Array.from(new Set(paths.flatMap(p => (files.has(p) ? [early(p)] : [early(p), `${early(p)}/**/*`]))))
 }
 
+/** What closes the folders `paths` to a Claude session as well: rules for its file tools and paths for its sandbox. On macOS
+ *  they are {@link early} patterns, which take little of the room that a shell command has for them. */
+export const closedFolders = (paths: string[], platform: NodeJS.Platform): { deny: string[]; denyRead: string[] } => ({
+    deny: paths.flatMap(rulePaths).map(p => `Read(/${ruleText(platform === 'darwin' ? early(p) : p)}/**)`),
+    denyRead: sandboxRules(paths, [], platform),
+})
+
 /** `paths`, each one that goes through a link in the vault as something in that link. macOS matches the real place of
  *  a file, which is in the list by itself, so what is below the link holds nothing more. The link stays: without it
  *  no rule would lead to the notes any more. */
@@ -3697,7 +3752,7 @@ export function claudeSandboxDenyRead(
  * files it rewrites, the error log (an error can quote the line it failed on), where each entry of a trash came
  * from (folders the person hid), which mods the person agreed to run, what the last moves changed in the
  * notes that link to them (names out of hidden notes), the names of what the person saved during a run, which vault each
- * copy of one is of (hiddenFreeCopy.ts) and the places outside a vault the person let agents write to. The app reads them; no
+ * copy of one is of (hiddenFreeCopy.ts), the rules of sessions, which name hidden notes (claudeArgs.ts), and the places outside a vault the person let agents write to. The app reads them; no
  * command in the sandboxed shell needs one.
  */
 export function machineDenyPaths(): string[] {
@@ -3719,6 +3774,7 @@ export function machineDenyPaths(): string[] {
             modConsentDir(),
             copyRecordsDir(),
             asideFolder(),
+            readyAgentSettingsDir(),
             outsideWritesFile(),
             `${outsideWritesFile()}.broken`,
         ].flatMap(p => bothSpellings(p)),

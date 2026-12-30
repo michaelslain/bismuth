@@ -131,7 +131,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `gcal/` | Google OAuth credentials, tokens and the sync manifest | Deleting disconnects Google Calendar |
 | `chat/models.json` | The model last used in each chat session | Yes; sessions fall back to their default model |
 | `tmp/` | Pasted files staged for chat | Yes; entries older than 24 hours are pruned at boot |
-| `outside-writes.json` | Where you let agents [write outside a vault](../vault/visibility.md#when-an-agent-wants-to-write-outside-the-vault), per vault, whether you turned on [`agents.fullAuto`](../settings/reference.md#agents) there, and the questions that wait (mode `0600`) | Yes; agents ask again |
+| `outside-writes.json` | Where you let agents [write outside a vault](../vault/visibility-for-agents.md#when-an-agent-wants-to-write-outside-the-vault), per vault, whether you turned on [`agents.fullAuto`](../settings/reference.md#agents) there, and the questions that wait (mode `0600`) | Yes; agents ask again |
 | `moves/` | What recent moves and renames changed in the notes that link to them, one file per vault (mode `0600`), so that [moving back](../vault/wikilinks-tags.md#what-happens-to-links-when-a-note-moves-or-is-renamed) restores those links | Yes; a move back then follows links like any move |
 | `mods-agreed/` | The permissions of each [mod](../guides/mods.md#what-mods-run-in-a-vault-that-hides-notes) you agreed to by switching it on, one file per vault (mode `0600`) | Avoid; the mods that are on at the next look then count as agreed to |
 | `user-writes/` | Which runs are being [recorded](../daemon/run-changes.md#recording) and what you saved meanwhile, one folder per vault (mode `0700`), deleted when the last run ends | Yes while no run is going |
@@ -153,6 +153,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `agents/bin/` | The free agent's binary | Yes; set it up again from the chat setup |
 | `agent-env.sh` | The shell snippet Claude Code sources before every Bash command in a session Bismuth starts (the chat, daemon sessions, `claude` in a terminal tab): it puts `~/.bismuth/bin` on `PATH` and then sources your own `CLAUDE_ENV_FILE`. Core rewrites it whenever it differs | Yes; the next session writes it again |
 | `shell/` | The scripts and sandbox profiles that keep an agent in a vault that hides nothing out of [what another vault hides](../vault/visibility.md#the-shell-of-a-vault-that-hides-nothing). One folder for each set of hidden places | Yes, with no chat open; the next session writes what it needs |
+| `agent-settings/` | The rules of a Claude session in a vault with so many hidden notes that they do not fit on its [command line](../vault/visibility-enforcement.md#claude-code-enforcement) (mode `0600`). They name hidden notes. One unused for 30 days is deleted when the next is written | Yes while no chat or daemon run is open; it is written again |
 | `notifier` | The path of the notification helper inside the installed app | Yes; the app rewrites it on launch |
 | `.daemon-installed`, `.mcp-registrations.json` | Install markers and the MCP registration ledger | Avoid; the install logic reads them |
 

@@ -306,7 +306,8 @@ export function keepProfileFolders(path: string, exited: Promise<unknown>): void
 /** The temp and cache folder each profile opens, by profile path. */
 const profileFolders = new Map<string, string[]>()
 
-/** What each profile stands for, by profile path: its text without what is open only for a first run. */
+/** What each profile stands for, by profile path: its text without what is open only for a first run and what is
+ *  no reason for another key. */
 const profileKeys = new Map<string, string>()
 
 /** The key of the profile at `path`. It is the same before and after an agent's first run, so a chat is
@@ -354,6 +355,8 @@ export async function materializeSandboxProfile(
     env: AgentEnv = process.env,
     /** Whose state the process may write. Without one it may write only the vault and its own temp. */
     backendId?: BackendId,
+    /** Tells those of `denyPaths` that are closed and are no reason for another key: a chat is not restarted for one. */
+    isUnkeyed: (path: string) => boolean = () => false,
 ): Promise<string | null> {
     if (denyPaths.length === 0) return null
     const dir = profileDir(vaultRoot)
@@ -365,14 +368,15 @@ export async function materializeSandboxProfile(
         ...homeWriteProtectedPaths(home, env),
         ...homeLinksInto(home, vaultRoot),
     ]
-    const { reach, env: own } = await resolveReach(backendId, vaultRoot, denied.join('\0'), writeProtected, home, env)
+    const keyed = denied.filter(p => !isUnkeyed(p))
+    const { reach, env: own } = await resolveReach(backendId, vaultRoot, keyed.join('\0'), writeProtected, home, env)
     const files = new Set(denied.filter(isFile))
-    const build = (r: AgentReach) => buildSeatbeltProfile(denied, realOr(dir), { reach: r, writeProtected, files })
+    const build = (r: AgentReach, paths = denied) => buildSeatbeltProfile(paths, realOr(dir), { reach: r, writeProtected, files })
     const profile = build(reach)
     const pathOf = (text: string) =>
         join(dir, `visibility-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.sb`)
     const path = pathOf(profile)
-    profileKeys.set(path, reach.once.length > 0 ? pathOf(build({ ...reach, once: [] })) : path)
+    profileKeys.set(path, reach.once.length > 0 || keyed.length < denied.length ? pathOf(build({ ...reach, once: [] }, keyed)) : path)
     profileFolders.set(path, reach.folders.slice(1))
     profileEnv.set(path, Object.entries(own).map(([k, v]) => `${k}=${v}`))
     // The vault is writable by every agent, so the file is trusted only if its text is this profile.

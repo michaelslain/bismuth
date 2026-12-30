@@ -7,7 +7,9 @@ import { buildShellProfile, SANDBOX_EXEC_PATH } from '../src/agentBackends/sandb
 import { confineArgv, resolveConfinement } from '../src/agentBackends/confinement'
 import { bismuthHome } from '../src/bismuthHome'
 import { holdClineTools } from '../src/chatProviders/acp/clineHub'
-import { closedShell, linuxScript, sshIncludes, type ClosedShellOptions } from '../src/closedShell'
+import { closedShell, linuxScript, profileForOthers, sshIncludes, type ClosedShellOptions } from '../src/closedShell'
+import { agentSettingsDir } from '../src/claudeArgs'
+import { copiesFolder, copiesRoot } from '../src/hiddenFreeCopy'
 import { guardOthersSettings } from '../src/agentWriteGuard'
 import { runRecordPath } from '../src/runRegistry'
 import { buildAgentDeny, buildDenyPaths, changedElsewhere, claudeSandboxDenyRead, settingsOfOthers, shutPlacesOfOthers, withOtherVaults, type VisibilityChannel } from '../src/visibility'
@@ -102,11 +104,35 @@ describe.skipIf(!canRun)('the shell of a session in a vault that hides nothing',
         expect(run(shell, `cat ${vault}/c/*/* "${other}/New/own.md" ${store}`, vault).out).not.toContain('SECRET')
     })
 
+    test('reads no copy made for the agents of another vault, wherever a folder around it is moved, and its own', async () => {
+        const { other, vault } = two()
+        const put = (folder: string, text: string) => {
+            mkdirSync(join(folder, 'copy'), { recursive: true })
+            writeFileSync(join(folder, 'copy/n.md'), text)
+            return join(folder, 'copy/n.md')
+        }
+        const theirs = (['chat', 'daemon'] as const).map(channel => put(copiesFolder(channel, other), 'SECRET'))
+        const own = put(copiesFolder('chat', vault), 'OWN')
+        const shell = (await envFor(vault)).CLAUDE_CODE_SHELL!
+        for (const file of theirs) expect(run(shell, `cat "${file}"`, vault).out).toBe('')
+        run(shell, `mv ${copiesRoot()} ${copiesRoot()}-moved`, vault)
+        expect(existsSync(copiesRoot())).toBe(true)
+        expect(run(shell, `cat ${copiesRoot()}*/*/copy/n.md`, vault).out).toBe('OWN')
+        expect(run(shell, `cat ${own}`, vault).out).toBe('OWN')
+        for (const folder of [...theirs, own].map(f => dirname(dirname(f)))) rmSync(folder, { recursive: true })
+    })
+
     test('holds the settings of a vault that hides from the other channel alone', async () => {
         const { other, vault } = two({}, { '.settings': 'folderVisibility:\n  "Pri vate": chat-only\n', 'Open/own.md': 'x' })
         const shell = (await envFor(vault)).CLAUDE_CODE_SHELL!
         expect(run(shell, `echo > ${other}/.settings`, vault).code).not.toBe(0)
         expect(run(shell, `cat "${other}/Pri vate/it's.md"`, vault).out).toBe('SECRET')
+        // nor the rules its daemon starts with
+        const rules = join(agentSettingsDir(), 'r.json')
+        writeFileSync(rules, 'RULES')
+        run(shell, `echo '{}' > ${rules}; rm -f ${rules}; mv ${agentSettingsDir()} ${agentSettingsDir()}2`, vault)
+        expect(readFileSync(rules, 'utf8')).toBe('RULES')
+        rmSync(rules)
     })
 
     test('shuts each of many hidden notes and not the folder around them, nor a worktree', async () => {
@@ -398,6 +424,19 @@ describe('another agent in a vault that hides nothing', () => {
         const run = (command: string) => Bun.spawnSync(confineArgv(['/bin/sh', '-c', command], c), { cwd: vault }).stdout.toString()
         expect(run(`cat "${other}/Open/own.md" "${other}/Pri vate/it's.md"; cat "${other}/Open/o.md"; echo hi > new.md; cat new.md`)).toBe('OPENhi\n')
         expect(await holdClineTools(c, '/nonexistent/cline')).toEqual({ kind: 'open' })
+    })
+
+    test('has the same key when a copy of no known vault comes, which its profile shuts', async () => {
+        const { vault } = two()
+        const ask = async () => profileForOthers(await withOtherVaults(await buildDenyPaths(vault, 'chat'), vault, 'chat'))!
+        const before = await ask()
+        const folder = copiesFolder('chat', join(vault, 'gone'))
+        mkdirSync(join(folder, 'copy'), { recursive: true })
+        const after = await ask()
+        rmSync(folder, { recursive: true })
+        expect([before.shut.includes(folder), after.shut.includes(folder)]).toEqual([false, true])
+        expect(after.path).not.toBe(before.path)
+        expect(after.key).toBe(before.key)
     })
 
     test('is open where no other vault hides anything', async () => {

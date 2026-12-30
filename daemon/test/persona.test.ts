@@ -52,16 +52,16 @@ test('persona tells the session the bismuth CLI is its way into Bismuth, right a
     })
 })
 
-test('persona appends the advisory deny-list only when there are denied notes', async () => {
+test('persona says that notes are closed only when some are, and never which', async () => {
     await withIdentity(null, async ctx => {
         const none = await buildDaemonPersona(ctx, [])
-        expect(none).not.toContain('off-limits')
+        expect(none).not.toContain('visibility settings')
         const some = await buildDaemonPersona(ctx, [
             { rel: 'secret/a.md' },
             { rel: 'b.md' },
         ] as never)
-        expect(some).toContain('off-limits')
-        expect(some).toContain('- secret/a.md\n- b.md')
+        expect(some).toContain('visibility settings')
+        for (const name of ['secret', 'a.md', 'b.md', '2']) expect(some.slice(none.length)).not.toContain(name)
     })
 })
 
@@ -75,7 +75,7 @@ test('every daemon-capable catalog backend declares a persona channel', () => {
     }
 })
 
-test('persona appends the daemon brain after identity and the restricted list', async () => {
+test('persona appends the daemon brain after identity and the line on closed notes', async () => {
     await withIdentity('Be terse.\n', async ctx => {
         const calls: unknown[] = []
         const c = { ...ctx, root: '/v', memoryDir: '/v/.daemon/memory' } as VaultContext
@@ -84,7 +84,8 @@ test('persona appends the daemon brain after identity and the restricted list', 
             return 'BRAIN BLOCK'
         })
         expect(out.endsWith('\n\nBRAIN BLOCK')).toBe(true)
-        expect(out.indexOf('secret.md')).toBeLessThan(out.indexOf('BRAIN BLOCK'))
+        expect(out).not.toContain('secret.md')
+        expect(out.indexOf('visibility settings')).toBeLessThan(out.indexOf('BRAIN BLOCK'))
         expect(calls).toEqual([{ vaultDir: '/v', memoryDir: '/v/.daemon/memory', channel: 'daemon', waitMs: DAEMON_BRAIN_WAIT_MS }])
     })
 })
