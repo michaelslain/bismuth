@@ -507,7 +507,7 @@ Syncs calendar bases with Google Calendar. The model, sign-in and conflict handl
 | `gcal status` | `[--api <url>]` | Prints whether Google is connected, whether credentials are missing, the account and the timezone. | yes |
 | `gcal connect` | `[--client-id <id> --client-secret <secret>] [--api <url>]` | Stores the credentials when given, starts OAuth, and prints the consent URL. | yes |
 | `gcal sync` | `<basePath> [--api <url>]` | Runs a two-way sync of one base and prints the pulled, pushed, deleted and conflict counts. | yes |
-| `gcal disconnect` | `[--api <url>]` | Revokes the token and wipes local sync state. Event links are not recoverable. | yes |
+| `gcal disconnect` | `[--api <url>]` | Waits for a running sync, then revokes the token and wipes local sync state. After a reconnect the next sync links the events again. | yes |
 | `gcal targets` | none | Lists calendar bases with Google sync enabled, using the scan the auto-sync ticker runs. | no |
 | `gcal health` | `--vault <dir> [<basePath>]` | Prints each base's calendar id, last sync time, linked-event count and whether a sync token is held. | no |
 | `gcal forget` | `<basePath> [--force] --vault <dir>` | Deletes the stored sync state for a calendar path, printing `forgot sync state for <path>` or `no sync state for <path>`. Refuses while that path is still a synced calendar unless `--force` is given. | no |

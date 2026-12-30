@@ -12,6 +12,7 @@ import {
 import type { ConflictPolicy } from '../gcal/sync'
 import { resolveGcalConfig, type LegacyGcalConfig } from '../gcal/config'
 import { gcalAutoSyncEnabled } from '../gcal/manifest'
+import { SyncLocked } from '../gcal/lock'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 
@@ -183,7 +184,12 @@ export default function gcalRoutes(ctx: RouteContext): Record<string, Handler> {
                 message: `Disconnecting Google Calendar is off on this core: ${GCAL_NOT_THE_APP}, so disconnecting here would revoke its refresh token and wipe its sync state.`,
             },
             async (_, __) => {
-                await gcalDisconnect()
+                try {
+                    await gcalDisconnect()
+                } catch (e) {
+                    if (!(e instanceof SyncLocked)) throw e
+                    return error(`${e.message}, so nothing was disconnected; try again when it finishes`, 409)
+                }
                 return ok({ ok: true })
             },
         )),

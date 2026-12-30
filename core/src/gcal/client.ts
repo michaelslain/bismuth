@@ -43,6 +43,7 @@ export interface GEvent {
     location?: string
     colorId?: string
     updated?: string // RFC3339 last-modified
+    created?: string // RFC3339
     recurrence?: string[] // RRULE/RDATE/EXDATE on a recurring master
     recurringEventId?: string // set on a modified/exception INSTANCE of a series
     start?: GEventDateTime
@@ -58,6 +59,7 @@ export interface ListOpts {
     timeMax?: string // RFC3339 (full sync only)
     showDeleted?: boolean // include recently-cancelled events (full sync only)
     syncToken?: string // incremental sync; mutually exclusive with the window params
+    pageSize?: number // events per page, at most 2500
 }
 
 export interface ListResult {
@@ -89,7 +91,7 @@ export async function listEvents(
     let pageToken: string | undefined
     let nextSyncToken: string | undefined
     do {
-        const q = new URLSearchParams({ maxResults: '250' })
+        const q = new URLSearchParams({ maxResults: String(opts.pageSize ?? 250) })
         if (opts.syncToken) {
             q.set('syncToken', opts.syncToken)
         } else {
@@ -203,6 +205,18 @@ export async function getEvent(
     const text = await res.text()
     if (!res.ok) throw new Error(`google calendar get ${res.status}: ${text}`)
     return JSON.parse(text) as GEvent
+}
+
+/** Whether Google holds a deleted event under this id. False for an id it never had. */
+export async function wasDeleted(accessToken: string, calendarId: string, eventId: string): Promise<boolean> {
+    const res = await fetch(eventsUrl(calendarId, eventId), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    const text = await res.text()
+    if (res.status === 404) return false
+    if (res.status === 410) return true
+    if (!res.ok) throw new Error(`google calendar get ${res.status}: ${text}`)
+    return (JSON.parse(text) as GEvent).status === 'cancelled'
 }
 
 /**

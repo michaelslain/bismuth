@@ -34,6 +34,7 @@ import {
     insertEvent,
     patchEvent,
     getEvent,
+    wasDeleted,
     deleteEvent,
     PreconditionFailed,
     SyncTokenExpired,
@@ -202,6 +203,19 @@ function holdsSame(
     )
 }
 
+/** What the row's event would read as from Google, its category aside: equal for an event that says the
+ *  same. Null for a row that cannot be sent as it is. */
+function contentOf(note: Record<string, unknown>, timeZone: string): string | null {
+    try {
+        const fields = eventFieldsOf(note)
+        if (note.recurrence && !fields.recurrence?.type) return null
+        const sent = fromGoogle({ ...toGoogle(fields, timeZone), id: '' } as GEvent)
+        return sent && signature(sent)
+    } catch {
+        return null
+    }
+}
+
 /** Refuse a base that does not read in full: a row that does not parse looks like an event deleted
  *  here, which Phase C would delete on Google, and a base with no readable config may be a file
  *  emptied or half written. */
@@ -333,6 +347,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         showDeleted: true,
     }
     let listed: ListResult
+    let changesOnly = !!bs.syncToken
     if (bs.syncToken) {
         try {
             listed = await listEvents(accessToken, calendarId, {
@@ -341,6 +356,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         } catch (e) {
             if (!(e instanceof SyncTokenExpired)) throw e
             delete bs.syncToken
+            changesOnly = false
             listed = await listEvents(accessToken, calendarId, fullWindow)
         }
     } else {
@@ -402,8 +418,10 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         bs.links[ev.id] = link
         res.relinked++
         if (holdsSame(ev, mapped, toGoogle(fields, timeZone, colorMap))) return
-        res.conflicts++
-        const winner = resolveConflict(
+        // Google's version is the one this row was last pulled from: only the row changed.
+        const onlyHere = !!ev.updated && localUpdatedOf(row.note) === ev.updated
+        if (!onlyHere) res.conflicts++
+        const winner = onlyHere ? 'local' : resolveConflict(
             policy,
             localUpdatedOf(row.note),
             ev.updated ?? '',
@@ -433,7 +451,93 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         return ev
     }
 
+    // SELF-HEAL: a Google event with no link here that still carries the id of a row belongs to it (manifest lost, crashed
+    // mid-sync): it is linked rather than pulled as a duplicate. By row id, since a copy made on Google has the same one.
+    const claimed = new Map<string, GEvent[]>()
+    const claimStamped = (ev: GEvent): boolean => {
+        const bid = readBid(ev)
+        if (!bid || !byBid.has(bid)) return false
+        // One changed day of a series carries the id of the series' row, and is not its event.
+        if (!ev.recurringEventId) claimed.set(bid, [...(claimed.get(bid) ?? []), ev])
+        return true
+    }
+
+    // Which of several events with a row's id is its own: the one the row was inserted as, else the one made first, since
+    // a copy is made later; where Google does not say, one that reads as the row does.
+    const ownOf = (bid: string, row: Row, found: GEvent[]): GEvent => {
+        const inserted = found.find(ev => ev.id === googleEventId(bid))
+        if (inserted || found.length === 1) return inserted ?? found[0]
+        const content = contentOf(row.note, timeZone)
+        const differs = (ev: GEvent) => {
+            const mapped = fromGoogle(ev)
+            return mapped && signature(mapped) === content ? 0 : 1
+        }
+        const made = (ev: GEvent) => Date.parse(ev.created ?? '')
+        return [...found].sort((x, y) => made(x) - made(y) || differs(x) - differs(y))[0]
+    }
+
+    const relinkStamped = async () => {
+        const unlinked = new Set(unlinkedRows().map(r => String(r.note.id)))
+        for (const [bid, found] of claimed) {
+            const row = byBid.get(bid)!
+            if (deleteBids.has(bid)) continue
+            if (unlinked.has(bid)) {
+                const ev = ownOf(bid, row, found)
+                const mapped = fromGoogle(ev)
+                // Content that differs may be a copy's, when the event the row was inserted as was deleted on Google. The
+                // row does not take it: with no link, Phase B brings its own event back.
+                if (
+                    ev.id !== googleEventId(bid) &&
+                    (!mapped || signature(mapped) !== contentOf(row.note, timeZone)) &&
+                    (await wasDeleted(accessToken, calendarId, googleEventId(bid)))
+                )
+                    continue
+                if (mapped) adopt(ev, row, mapped)
+                // No row can hold it (made several days long on Google). Linked all the same, or the row would be pushed
+                // as a second event; with no etag or time, since nothing of it was taken. An event with the id an insert
+                // would use needs no link: Google refuses the insert.
+                else if (ev.id !== googleEventId(bid)) bs.links[ev.id] = { bismuthId: bid, sig: sigOfNote(row.note) }
+                continue
+            }
+            for (const ev of found) {
+                if (!fromGoogle(ev)) continue
+                bs.links[ev.id] = { bismuthId: bid, etag: ev.etag, updated: ev.updated, sig: sigOfNote(row.note) }
+                res.relinked++
+            }
+        }
+    }
+
+    const unlinkedRows = (): Row[] => {
+        const linked = new Set(Object.values(bs.links).map(l => l.bismuthId))
+        return rows.filter(r => {
+            const bid = String(r.note.id ?? '')
+            return bid && !linked.has(bid) && !deleteBids.has(bid)
+        })
+    }
+
+    // An event that carries no id of a row here (stamping it failed) is an unlinked row's when both say
+    // the same: one row each. Returns the events that are no row's.
+    const relinkEqual = (found: Array<{ ev: GEvent; mapped: MappedEvent }>) => {
+        if (!found.length) return found
+        const byContent = new Map<string, Row[]>()
+        for (const row of unlinkedRows()) {
+            const key = contentOf(row.note, timeZone)
+            if (!key) continue
+            const same = byContent.get(key)
+            if (same) same.push(row)
+            else byContent.set(key, [row])
+        }
+        return found.filter(({ ev, mapped }) => {
+            const row = byContent.get(signature(mapped))?.shift()
+            if (!row) return true
+            adopt(ev, row, mapped) // a colour may still differ
+            if (!readBid(ev)) toStamp.push({ gcalId: ev.id, bid: String(row.note.id) })
+            return false
+        })
+    }
+
     // ---- Phase A: reconcile remote → local ----
+    const strangers: Array<{ ev: GEvent; mapped: MappedEvent }> = []
     for (const listed of events) {
         const link = bs.links[listed.id]
         const ev = link ? asOurs(listed, link) : listed
@@ -461,33 +565,12 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             continue
         }
         if (!mapped) {
+            if (!link) claimStamped(ev)
             res.skipped++
             continue
         }
-        // SELF-HEAL: an unlinked Google event that still carries a bismuthId for an existing local
-        // row is a recovered link (manifest lost / crashed mid-sync) — re-attach it rather than
-        // pull it back as a duplicate. Re-link at the current state; later edits reconcile normally.
         if (!link) {
-            const bid = readBid(ev)
-            if (bid && byBid.has(bid)) {
-                const row = byBid.get(bid)!
-                // Only the event this row was inserted as is compared: another one with its stamp
-                // may be a copy made on Google, whose content must not replace the row's.
-                if (ev.id === googleEventId(bid)) adopt(ev, row, mapped)
-                else {
-                    bs.links[ev.id] = {
-                        bismuthId: bid,
-                        etag: ev.etag,
-                        updated: ev.updated,
-                        sig: sigOfNote(row.note),
-                    }
-                    res.relinked++
-                }
-                continue
-            }
-        }
-        if (!link) {
-            addRow(ev, randomUUID(), mapped)
+            if (!claimStamped(ev)) strangers.push({ ev, mapped })
             continue
         }
         const row = byBid.get(link.bismuthId)
@@ -539,16 +622,42 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         // else: only-local or no change → Phase B decides whether to push.
     }
 
+    // Without a sync token the links may be lost, and the listing covers a limited time: a row pulled from an event
+    // outside it has no link, and pushing it would make the event a second time. Look through the whole calendar
+    // first. Nothing else found there is pulled.
+    const outside: typeof strangers = []
+    if (!changesOnly && unlinkedRows().length) {
+        const seen = new Set(events.map(e => e.id))
+        const wanted = new Set(unlinkedRows().map(r => String(r.note.id)))
+        const everything = await listEvents(accessToken, calendarId, { pageSize: 2500 })
+        for (const ev of everything.items) {
+            if (seen.has(ev.id) || bs.links[ev.id] || ev.status === 'cancelled') continue
+            const bid = readBid(ev)
+            // One with another id is a copy of a linked row's event, or another calendar base's.
+            if (bid) {
+                if (wanted.has(bid)) claimStamped(ev)
+                continue
+            }
+            const mapped = fromGoogle(ev)
+            if (mapped) outside.push({ ev, mapped })
+        }
+    }
+    await relinkStamped()
+    // After the stamped ones, so that an event never takes the row of another.
+    for (const { ev, mapped } of relinkEqual(strangers)) addRow(ev, randomUUID(), mapped)
+    relinkEqual(outside)
+
     // ---- Phase B: push local → remote ----
     const bidToEntry = new Map<
         string,
-        { gcalId: string; etag?: string; sig?: string }
+        { gcalId: string; etag?: string; sig?: string; unread?: boolean }
     >()
     for (const [gcalId, link] of Object.entries(bs.links)) {
         bidToEntry.set(link.bismuthId, {
             gcalId,
             etag: link.etag,
             sig: link.sig,
+            unread: !link.etag && !link.updated,
         })
     }
     for (const row of rows) {
@@ -560,6 +669,11 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         // whole batch — count it and move on. The base file + remaining events still sync.
         try {
             if (entry && sigOfNote(row.note) === entry.sig) continue // unchanged (or already pulled-over)
+            // Google holds a version no row can hold. When it holds another, Phase A reads that one.
+            if (entry?.unread) {
+                res.skipped++
+                continue
+            }
             // Sent as it reads, this would be a single event, and would end the series on Google.
             if (row.note.recurrence && !fields.recurrence?.type)
                 throw createError('PARSE_ERROR', 'its recurrence does not read')
@@ -744,6 +858,7 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     // (Only Bismuth-PUSHED events are stamped on insert; without this, a Google-created event
     // would be re-duplicated after a lost manifest.) Best effort — a failure only weakens the
     // self-heal for that event, no correctness loss.
+    const pulledRows = new Map(newRows.map(r => [String(r.note.id), r]))
     for (const { gcalId, bid } of toStamp) {
         const link = bs.links[gcalId]
         if (!link) continue
@@ -757,6 +872,8 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             )
             link.etag = ev.etag
             link.updated = ev.updated // keep current so this stamp-patch isn't re-read as a remote edit
+            const pulledRow = pulledRows.get(bid)
+            if (pulledRow) pulledRow.note.localUpdated = ev.updated // so a lost link still shows which side changed
         } catch {
             /* leave unstamped */
         }

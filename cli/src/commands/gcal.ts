@@ -164,7 +164,7 @@ export const commands: CommandMap = {
 
     'gcal disconnect': {
         summary:
-            'Disconnect Google Calendar: revokes the token and wipes local sync state. Permanent — event links are not recoverable (requires a running server)',
+            'Disconnect Google Calendar: revokes the token and wipes local sync state. Waits for a running sync; after a reconnect the next sync links the events again (requires a running server)',
         usage: '[--api <url>]',
         run: async args =>
             out(

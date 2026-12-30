@@ -1235,7 +1235,8 @@ export const api = {
     gcalSetCredentials: (clientId: string, clientSecret: string) =>
         post('/gcal/credentials', { clientId, clientSecret }).then(() => {}),
     gcalAuthStart: () => postJson<{ url: string }>('/gcal/auth/start', {}),
-    gcalDisconnect: () => post('/gcal/disconnect', {}).then(() => {}),
+    // Not a tracked write: it can wait for a running sync, and a quit must not read it as an unsaved edit.
+    gcalDisconnect: () => postJson('/gcal/disconnect', {}).then(() => {}),
     // Two-way sync (Google ⇄ Bismuth); pass `basePath` to target a specific calendar now
     // (avoids a race with the debounced settings write). Returns counts.
     gcalSync: (basePath?: string) =>

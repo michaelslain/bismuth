@@ -804,6 +804,8 @@ export function createServer(cfg: CoreConfig) {
             // So does a question that waits for the person.
             if (['/outside-write', '/process-change'].includes(url.pathname) && req.method === 'POST' && requestChannel(req) === 'owner') server.timeout(req, 0)
             if (url.pathname === '/ask' && req.method === 'POST') server.timeout(req, 0)
+            // Disconnecting waits for a running sync, and the first one of a large calendar is slow.
+            if (url.pathname === '/gcal/disconnect' && req.method === 'POST' && requestChannel(req) === 'owner') server.timeout(req, 0)
 
             const upgrade = handleUpgrade(req, url, server, wsDeps)
             if (upgrade) return upgrade

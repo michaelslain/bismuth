@@ -20,7 +20,7 @@ import {
 } from './state'
 import { syncEvents, type SyncResult, type ConflictPolicy } from './sync'
 import { clearManifest } from './manifest'
-import { withSyncLock } from './lock'
+import { withSyncLock, withSyncLockWaiting } from './lock'
 
 // Pending authorizations, keyed by the OAuth `state` param, pruned by age. A flow that
 // never returns to the loopback callback simply expires here.
@@ -200,11 +200,29 @@ export function sync(
     return result
 }
 
-/** Disconnect: revoke the refresh token (best effort) and wipe all stored state + manifest. */
-export async function disconnect(): Promise<void> {
-    const s = readGcalState()
-    if (s.refreshToken) await revokeToken(s.refreshToken)
-    accessCache = null
-    clearGcalState()
-    clearManifest()
+/** Disconnect: revoke the refresh token (best effort) and wipe all stored state + manifest. Waits for the syncs already
+ *  asked for here, and for one of another process: a running sync writes its links at its end, and without its token it
+ *  would stop halfway. Throws SyncLocked, with nothing changed, when another process holds the lock past `waitMs`. */
+export function disconnect(waitMs?: number): Promise<void> {
+    const asked = readGcalState().refreshToken
+    // Signed in again while it waited: that connection is not the one to end.
+    const isNewer = () => {
+        const { refreshToken } = readGcalState()
+        return !!refreshToken && refreshToken !== asked
+    }
+    const run = () =>
+        withSyncLockWaiting(
+            async () => {
+                if (isNewer()) return
+                if (asked && readGcalState().refreshToken) await revokeToken(asked)
+                if (isNewer()) return
+                accessCache = null
+                clearGcalState()
+                clearManifest()
+            },
+            { waitMs },
+        )
+    const result = syncChain.then(run, run)
+    syncChain = result.catch(() => {})
+    return result
 }

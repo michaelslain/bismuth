@@ -76,7 +76,8 @@ export function requireOpenManifest(home?: string): void {
 }
 
 /**
- * Read the sync manifest; returns an empty one if absent or unreadable (never throws).
+ * Read the sync manifest; returns an empty one if absent or unreadable, and leaves out damaged
+ * entries (never throws).
  * MIGRATES the old single-base shape ({ links, basePath, syncToken, lastSyncAt }) into the
  * per-base map ({ bases: { [basePath]: { links, syncToken, lastSyncAt } } }) so an existing
  * vault keeps its links + incremental token across the upgrade.
@@ -90,14 +91,30 @@ export function readManifest(home?: string): SyncManifest {
     return m
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** The calendars of a stored state without what is damaged. One with no links reads as never synced. One that lost a link
+ *  also loses its token: only a sync without one looks for the events of rows that have no link. */
+function undamaged(bases: Record<string, unknown>): Record<string, BaseSync> {
+    const out: Record<string, BaseSync> = {}
+    for (const [key, base] of Object.entries(bases)) {
+        if (!isObject(base) || !isObject(base.links)) continue
+        const all = Object.entries(base.links)
+        const good = all.filter(([, l]) => isObject(l) && typeof l.bismuthId === 'string' && l.bismuthId)
+        const kept = { ...base, links: Object.fromEntries(good) } as BaseSync
+        if (good.length < all.length || typeof kept.syncToken !== 'string') delete kept.syncToken
+        out[key] = kept
+    }
+    return out
+}
+
 function readStored(home?: string): SyncManifest {
     try {
         const obj = JSON.parse(
             readFileSync(manifestPath(home), 'utf8'),
         ) as Record<string, unknown>
         if (obj && typeof obj === 'object') {
-            if (obj.bases && typeof obj.bases === 'object')
-                return { bases: obj.bases as Record<string, BaseSync> }
+            if (isObject(obj.bases)) return { bases: undamaged(obj.bases) }
             // Legacy single-base manifest → nest it under its bound base path.
             if (obj.links && typeof obj.links === 'object') {
                 const basePath =
@@ -113,7 +130,7 @@ function readStored(home?: string): SyncManifest {
                             ? obj.lastSyncAt
                             : undefined,
                 }
-                return { bases: basePath ? { [basePath]: entry } : {} }
+                return { bases: undamaged(basePath ? { [basePath]: entry } : {}) }
             }
         }
     } catch {

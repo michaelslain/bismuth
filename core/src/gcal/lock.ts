@@ -5,9 +5,11 @@
 // a stale lock (crashed process / older than STALE_MS) is reclaimed.
 import {
     openSync,
+    readFileSync,
     closeSync,
     writeFileSync,
     unlinkSync,
+    rmSync,
     statSync,
     mkdirSync,
 } from 'node:fs'
@@ -78,5 +80,40 @@ export async function withSyncLock<T>(
         } catch {
             /* */
         }
+    }
+}
+
+/** Whether the process that took the lock is gone (the app quit in the middle of a sync). A lock that names no process yet
+ *  is a live one. */
+function ownerGone(home?: string): boolean {
+    try {
+        const pid = parseInt(readFileSync(lockPath(home), 'utf8'), 10)
+        if (!(pid > 0)) return false
+        process.kill(pid, 0)
+        return false
+    } catch (e) {
+        return (e as NodeJS.ErrnoException).code === 'ESRCH'
+    }
+}
+
+/** {@link withSyncLock} that waits for a sync of another process to end. Throws SyncLocked, with nothing done, when it
+ *  has not ended after `waitMs`. */
+export async function withSyncLockWaiting<T>(
+    fn: () => Promise<T>,
+    { home, waitMs = 60_000, pollMs = 200 }: { home?: string; waitMs?: number; pollMs?: number } = {},
+): Promise<T> {
+    const until = Date.now() + waitMs
+    for (;;) {
+        let ran = false
+        try {
+            return await withSyncLock(() => {
+                ran = true
+                return fn()
+            }, home)
+        } catch (e) {
+            if (ran || !(e instanceof SyncLocked) || Date.now() >= until) throw e
+        }
+        if (ownerGone(home)) rmSync(lockPath(home), { force: true })
+        else await new Promise(r => setTimeout(r, pollMs))
     }
 }

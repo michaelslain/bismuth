@@ -54,6 +54,16 @@ class Google {
     requests = 0
     /** Runs once, after the next listing is answered: what happens while a sync talks to Google. */
     meanwhile?: () => void
+    /** Whether a listing leaves out what lies outside the time it asks for, as Google does. */
+    windowed = false
+    listings = 0
+    private inWindow(ev: Ev, q: URLSearchParams): boolean {
+        if (!this.windowed || q.get('syncToken')) return true
+        const [min, max] = [q.get('timeMin'), q.get('timeMax')]
+        const starts = String(ev.start?.date ?? ev.start?.dateTime)
+        const ends = ev.recurrence ? '9999' : String(ev.end?.date ?? ev.end?.dateTime)
+        return (!min || ends > min) && (!max || starts < max)
+    }
     put(id: string, ev: Ev): Ev {
         const next = {
             ...ev,
@@ -90,7 +100,11 @@ class Google {
         if (method !== 'GET') this.writes++
         if (method === 'GET' && !id) {
             const since = Number(u.searchParams.get('syncToken')?.slice(1) ?? 0)
-            const items = [...this.events.values()].filter(e => e._v > since)
+            this.listings++
+            const gone = u.searchParams.has('syncToken') || u.searchParams.get('showDeleted') === 'true'
+            const items = [...this.events.values()].filter(
+                e => e._v > since && this.inWindow(e, u.searchParams) && (gone || e.status !== 'cancelled'),
+            )
             const out = json({ items, nextSyncToken: `v${this.version}` })
             const run = this.meanwhile
             this.meanwhile = undefined
@@ -612,4 +626,292 @@ test('an event cancelled on Google goes, also when another row uses an anchor in
     expect(text).toContain('category: Work')
     expect(text).toContain('# about b')
     expect(text).not.toContain('title: a')
+})
+
+// ---- A lost or damaged sync state ----
+
+const DAY = 86_400_000
+/** The day `n` days from now: whether an event is in the listed window depends on the real date. */
+const day = (n: number) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10)
+const allDay = (n: number) => ({ start: { date: day(n) }, end: { date: day(n + 1) } })
+const stampOf = (id: string) => g.events.get(id)!.extendedProperties?.private?.bismuthId
+/** The event as this calendar holds it: pulled at the last sync while it was near, and old by now. */
+const seedStamped = (id: string, ev: Ev, n: number) =>
+    g.seed(id, { ...ev, ...allDay(n), extendedProperties: { private: { bismuthId: `row-${id}` } } })
+const rowOf = (id: string, title: string, n: number) => ({ id: `row-${id}`, title, date: day(n) })
+const statePath = () => join(home, '.bismuth', 'gcal', 'sync.json')
+
+for (const [what, damage] of Object.entries({
+    'is missing': () => {},
+    'is cut off': () => writeFileSync(statePath(), '{"bases": {"x'),
+    'holds an entry with no links': () =>
+        writeFileSync(statePath(), JSON.stringify({ bases: { [manifestKey(vault, FILE)]: { syncToken: 'v1' } } })),
+    'holds null for the calendar': () =>
+        writeFileSync(statePath(), JSON.stringify({ bases: { [manifestKey(vault, FILE)]: null } })),
+    'holds links that are no links': () =>
+        writeFileSync(
+            statePath(),
+            JSON.stringify({ bases: { [manifestKey(vault, FILE)]: { syncToken: 'v2', links: { old: null, far: {} } } } }),
+        ),
+}))
+    test(`the sync state ${what}: events made on Google outside the listed time are not doubled`, async () => {
+        g.windowed = true
+        seedStamped('old', { summary: 'Old' }, -400)
+        seedStamped('far', { summary: 'Far' }, 700)
+        write([rowOf('old', 'Old', -400), rowOf('far', 'Far', 700)])
+        writeManifest({ bases: {} }, home)
+        damage()
+        const r = await sync()
+        expect(r).toMatchObject({ pushedNew: 0, pulledNew: 0, relinked: 2, failed: 0, deletedRemote: 0 })
+        expect(g.live()).toHaveLength(2)
+        expect(rows()).toHaveLength(2)
+        expect(Object.keys(links()).sort()).toEqual(['far', 'old'])
+        // found once: the next sync asks for changes only
+        const before = g.listings
+        expect(await sync()).toMatchObject({ pushedNew: 0, pushedUpdate: 0, relinked: 0 })
+        expect(g.listings).toBe(before + 1)
+    })
+
+test('an old event found again takes an edit and a deletion made here', async () => {
+    g.windowed = true
+    seedStamped('a', { summary: 'A' }, -400)
+    seedStamped('b', { summary: 'B' }, -300)
+    write([rowOf('a', 'A', -400), rowOf('b', 'B', -300)])
+    await sync()
+    write([rowOf('a', 'A edited', -400)])
+    await sync()
+    expect(g.live().map(e => [e.id, e.summary])).toEqual([['a', 'A edited']])
+})
+
+test('old events that no row holds stay out, and a new row is still pushed', async () => {
+    g.windowed = true
+    g.seed('old', { summary: 'Never pulled', ...allDay(-400) })
+    write([{ id: 'n1', title: 'New here', date: day(3) }])
+    const r = await sync()
+    expect(r).toMatchObject({ pushedNew: 1, pulledNew: 0, relinked: 0 })
+    expect(rows()).toHaveLength(1)
+})
+
+test('with every row linked the whole calendar is not listed', async () => {
+    g.windowed = true
+    seedStamped('a', { summary: 'A' }, 3)
+    write([rowOf('a', 'A', 3)])
+    await sync()
+    const m = readManifest(home)
+    delete m.bases[manifestKey(vault, FILE)].syncToken
+    writeManifest(m, home)
+    g.listings = 0
+    await sync()
+    expect(g.listings).toBe(1)
+})
+
+for (const [where, n] of [['old', -400], ['near', 3]] as const)
+    test(`a lost state: an ${where} event Google never got the row id of is known by its content`, async () => {
+        g.windowed = true
+        const time = (h: string) => ({ dateTime: `${day(n)}T${h}:00-05:00`, timeZone: 'America/New_York' })
+        g.seed('x', { summary: 'Dentist', location: 'Main St', start: time('09:00'), end: time('10:00') })
+        write([{ id: 'r1', title: 'Dentist', location: 'Main St', date: day(n), startTime: '09:00', endTime: '10:00', category: 'Home' }])
+        const r = await sync()
+        expect(r).toMatchObject({ pushedNew: 0, pulledNew: 0, relinked: 1 })
+        expect(g.live()).toHaveLength(1)
+        expect(rows()).toHaveLength(1)
+        expect(stampOf('x')).toBe('r1') // so the next loss finds it whatever its content
+    })
+
+test('two equal events and two equal rows pair up one to one, a stamped one with its own row', async () => {
+    g.windowed = true
+    g.seed('plain', { summary: 'Gym', ...allDay(-200) })
+    seedStamped('own', { summary: 'Gym' }, -200)
+    write([rowOf('own', 'Gym', -200), { id: 'r2', title: 'Gym', date: day(-200) }])
+    expect(await sync()).toMatchObject({ pushedNew: 0, relinked: 2 })
+    expect(g.live()).toHaveLength(2)
+    expect(Object.fromEntries(Object.entries(links()).map(([k, l]) => [k, l.bismuthId]))).toEqual({
+        own: 'row-own',
+        plain: 'r2',
+    })
+})
+
+for (const n of [-400, 3])
+    test(`a lost state: an event made several days long on Google is not doubled (${n} days)`, async () => {
+        g.windowed = true
+        seedStamped('trip', { summary: 'Trip' }, n)
+        g.change('trip', { end: { date: day(n + 4) } })
+        write([rowOf('trip', 'Trip', n)])
+        await sync()
+        await sync()
+        write([rowOf('trip', 'Trip renamed', n)])
+        await sync()
+        expect(g.live()).toHaveLength(1)
+        expect(g.events.get('trip')).toMatchObject({ summary: 'Trip', end: { date: day(n + 4) } })
+        expect(rows()).toHaveLength(1)
+        write([])
+        await sync()
+        expect(g.live()).toHaveLength(0) // deleted here, so deleted there
+    })
+
+test('of two old events with the id of one row, only one is linked: deleting the row leaves the copy', async () => {
+    g.windowed = true
+    const own = { summary: 'A', ...allDay(-400), extendedProperties: { private: { bismuthId: 'abcde1' } } }
+    g.seed('copy', own)
+    g.seed('abcde1', own)
+    write([{ id: 'abcde1', title: 'A', date: day(-400) }])
+    expect(await sync()).toMatchObject({ pushedNew: 0, relinked: 1 })
+    expect(Object.keys(links())).toEqual(['abcde1'])
+    write([])
+    await sync()
+    expect(g.live().map(e => e.id)).toEqual(['copy'])
+})
+
+for (const [how, first, second] of [
+    ['made later', { created: '2025-02-01T00:00:00Z' }, { created: '2025-01-01T00:00:00Z' }],
+    ['with other content', {}, {}],
+] as const)
+    test(`a copy ${how} on Google of an event made there is not taken for it`, async () => {
+        g.windowed = true
+        const stamp = { extendedProperties: { private: { bismuthId: 'row-e' } } }
+        g.seed('copy', { summary: 'Dentist', ...allDay(-200), ...stamp, ...first })
+        g.seed('e', { summary: 'Dentist', ...allDay(-400), ...stamp, ...second })
+        write([rowOf('e', 'Dentist', -400)])
+        await sync()
+        expect(Object.keys(links())).toEqual(['e'])
+        write([])
+        await sync()
+        expect(g.live().map(e => e.id)).toEqual(['copy'])
+    })
+
+for (const days of [1, 3])
+    test(`a copy next week, ${days} days long, is not taken for the old event a row was pushed as`, async () => {
+        g.windowed = true
+        const stamp = { extendedProperties: { private: { bismuthId: 'abcde1' } } }
+        g.seed('copy', { summary: 'A', start: { date: day(7) }, end: { date: day(7 + days) }, ...stamp })
+        g.seed('abcde1', { summary: 'A', ...allDay(-120), ...stamp })
+        write([{ id: 'abcde1', title: 'A', date: day(-120) }])
+        expect(await sync()).toMatchObject({ pushedNew: 0, pulledNew: 0 })
+        expect(rows()).toMatchObject([{ id: 'abcde1', date: day(-120) }])
+        write([])
+        await sync()
+        expect(g.live().map(e => e.id)).toEqual(['copy'])
+    })
+
+test('a linked row does not take an old copy of its event in a later full listing', async () => {
+    g.windowed = true
+    const stamp = { extendedProperties: { private: { bismuthId: 'abcde1' } } }
+    g.seed('abcde1', { summary: 'Dentist', ...allDay(3), ...stamp })
+    g.seed('copy', { summary: 'Dentist', ...allDay(-200), ...stamp })
+    write([{ id: 'abcde1', title: 'Dentist', date: day(3) }])
+    await sync()
+    const m = readManifest(home)
+    delete m.bases[manifestKey(vault, FILE)].syncToken
+    writeManifest(m, home)
+    write([
+        { id: 'abcde1', title: 'Dentist moved', date: day(3), localUpdated: '2099-01-01T00:00:00.000Z' },
+        { id: 'abcde2', title: 'New', date: day(4) },
+    ])
+    await sync()
+    expect(g.events.get('abcde1')!.summary).toBe('Dentist moved')
+    expect(Object.keys(links()).sort()).toEqual(['abcde1', 'abcde2'])
+    write([])
+    await sync()
+    expect(g.live().map(e => e.id)).toEqual(['copy'])
+})
+
+test('an edit made here without a time is kept when Google did not change', async () => {
+    g.windowed = true
+    g.seed('x', { summary: 'Dentist', ...allDay(3) })
+    await sync()
+    write(rows().map(r => ({ ...r, title: 'Dentist at 5' })))
+    writeManifest({ bases: {} }, home)
+    expect(await sync()).toMatchObject({ conflicts: 0, pushedUpdate: 1, pushedNew: 0 })
+    expect(rows()).toMatchObject([{ title: 'Dentist at 5' }])
+    expect(g.live().map(e => e.summary)).toEqual(['Dentist at 5'])
+})
+
+for (const days of [1, 7])
+    test(`a copy ${days} days long does not replace a row whose own event was deleted on Google`, async () => {
+        g.windowed = true
+        const stamp = { extendedProperties: { private: { bismuthId: 'abcde1' } } }
+        g.seed('abcde1', { summary: 'A', status: 'cancelled', ...allDay(3), ...stamp })
+        g.seed('copy', { summary: 'A copy', start: { date: day(30) }, end: { date: day(30 + days) }, ...stamp })
+        write([{ id: 'abcde1', title: 'A', date: day(3), localUpdated: '2026-01-01T00:00:00.000Z' }])
+        await sync()
+        expect(rows()).toMatchObject([{ id: 'abcde1', title: 'A', date: day(3) }])
+        expect(g.events.get('copy')).toMatchObject({ summary: 'A copy' })
+        expect(Object.keys(links())).toEqual(['abcde1'])
+        write([])
+        await sync()
+        expect(g.live().map(e => e.id)).toEqual(['copy'])
+    })
+
+test('an old event with the id of a row elsewhere is not taken for an equal row', async () => {
+    g.windowed = true
+    seedStamped('theirs', { summary: 'Gym' }, -400)
+    write([{ id: 'mine1', title: 'Gym', date: day(-400) }])
+    await sync()
+    expect(links()).not.toHaveProperty('theirs')
+    write([])
+    await sync()
+    expect(g.live().map(e => e.id)).toEqual(['theirs'])
+})
+
+for (const n of [-400, 3]) {
+    test(`a change made on Google while the state was lost reaches the row (${n} days)`, async () => {
+        g.windowed = true
+        seedStamped('x', { summary: 'X', location: 'New place' }, n)
+        write([{ ...rowOf('x', 'X', n), localUpdated: '2026-01-01T00:00:00.000Z' }])
+        expect(await sync()).toMatchObject({ conflicts: 1, pulledUpdate: 1, pushedNew: 0 })
+        expect(rows()).toMatchObject([{ id: 'row-x', location: 'New place' }])
+        expect(g.live()).toHaveLength(1)
+    })
+    test(`a change made here while the state was lost reaches Google (${n} days)`, async () => {
+        g.windowed = true
+        seedStamped('x', { summary: 'X' }, n)
+        write([{ ...rowOf('x', 'X edited', n), localUpdated: '2099-01-01T00:00:00.000Z' }])
+        expect(await sync()).toMatchObject({ conflicts: 1, pushedUpdate: 1, pushedNew: 0 })
+        expect(g.live().map(e => e.summary)).toEqual(['X edited'])
+    })
+}
+
+test('an event too long for a row that is made one day again syncs again', async () => {
+    g.windowed = true
+    seedStamped('trip', { summary: 'Trip' }, 3)
+    g.change('trip', { end: { date: day(9) } })
+    write([rowOf('trip', 'Trip', 3)])
+    await sync()
+    g.change('trip', { end: { date: day(4) }, summary: 'Trip, short' })
+    await sync()
+    expect(rows()).toMatchObject([{ id: 'row-trip', title: 'Trip, short' }])
+    expect(g.live()).toHaveLength(1)
+})
+
+test('one changed day of a series, which carries the stamp of the series, is not taken for it', async () => {
+    g.windowed = true
+    const stamp = { extendedProperties: { private: { bismuthId: 'row-s' } } }
+    g.seed('s_1', { summary: 'Standup moved', recurringEventId: 's', ...allDay(2), ...stamp })
+    g.seed('s', { summary: 'Standup', recurrence: ['RRULE:FREQ=DAILY'], ...allDay(-400), ...stamp })
+    write([
+        {
+            ...rowOf('s', 'Standup', -400),
+            recurrence: JSON.stringify({ type: 'daily', startDate: day(-400), seriesId: 's' }),
+        },
+    ])
+    await sync()
+    expect(Object.keys(links())).toEqual(['s'])
+    expect(g.live()).toHaveLength(2)
+})
+
+test('a listing of the whole calendar that fails stops the sync before anything is sent', async () => {
+    g.windowed = true
+    seedStamped('old', { summary: 'Old' }, -400)
+    write([rowOf('old', 'Old', -400)])
+    const answer = g.fetch
+    let n = 0
+    globalThis.fetch = (async (input: any, init: any) => {
+        if (/\/events\?/.test(String(input)) && ++n === 2) return new Response('busy', { status: 503 })
+        return answer(input, init)
+    }) as unknown as typeof fetch
+    await expect(sync()).rejects.toThrow('503')
+    expect(g.writes).toBe(0)
+    globalThis.fetch = answer
+    expect(await sync()).toMatchObject({ pushedNew: 0, relinked: 1 })
+    expect(g.live()).toHaveLength(1)
 })

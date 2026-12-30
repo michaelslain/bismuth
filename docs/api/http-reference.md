@@ -746,7 +746,7 @@ The model is in [Google Calendar sync](../gcal/overview.md).
 | `POST /gcal/credentials` | `{clientId, clientSecret}` | `{ok: true}`. `400 missing clientId/clientSecret`. | owner only, app only; none |
 | `POST /gcal/auth/start` | none | `{url}`, the Google consent URL. `400` when credentials are not set. | owner only, app only; none |
 | `GET /gcal/callback` | `?code=&state=` or `?error=` | An HTML page, never JSON. | app only; none |
-| `POST /gcal/disconnect` | none | `{ok: true}` | owner only, app only; none |
+| `POST /gcal/disconnect` | none | `{ok: true}`, after a running sync has ended. `409` when another process keeps syncing. | owner only, app only; none |
 | `POST /gcal/sync` | `{basePath?}` | The sync result with pulled, pushed, deleted and conflict counts. | owner only, app only; invalidates the base |
 
 The sign-in uses authorisation code with PKCE and the single scope `calendar.events`.
