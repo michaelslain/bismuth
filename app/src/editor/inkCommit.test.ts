@@ -35,7 +35,7 @@ import {
     writeDrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
 
-import { closeDrawings, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { findColumns, writeColumns } from '../../../core/src/noteColumns'
 
 function removeDrawBlock(text: string, block: DrawBlock): string {
@@ -2153,6 +2153,75 @@ describe('ink on code', () => {
             }
     })
 
+    test('dragging off a drawing that ended a quoted code leaves the words under it words', () => {
+        const d = [`${F}draw block`, encodeStrokes([ink(5)]), F].join('\n')
+        const quote = `> ${F}\n> code\n${d}\n> words\n\nend`
+        for (const note of [quote, quote.replaceAll('\n', '\r\n'), `${writeColumns([quote, 'right'])}\n\nend`])
+            for (const to of [0, note.split('\n').length]) {
+                const out = planReorder(note, scanNoteInk(note)[0]!, to)
+                expect(scanNoteInk(out).map(b => b.strokes.map(ys))).toEqual([[[5, 7]]])
+                expect(out.replaceAll('\r', '')).toContain(`> code\n\n> words`)
+                expect(readsNoWorse(out, note)).toBe(true)
+            }
+    })
+
+    test('and those under a deeper indented fence of a list item', () => {
+        const d = [`${F}draw block`, encodeStrokes([ink(5)]), F].join('\n')
+        for (const head of [`- a\n  ${F}\n  code`, `- a\n\n    ${F}\n    code`]) {
+            const note = `${head}\n${d}\n      words\n\nend`
+            const out = planReorder(note, scanNoteInk(note)[0]!, 0)
+            expect(scanNoteInk(out)).toHaveLength(1)
+            expect(out).toContain(`code\n  ${F}\n      words`)
+            expect(readsNoWorse(out, note)).toBe(true)
+        }
+    })
+
+    test('a fence that was text under a drawing takes no words into code once it is gone', () => {
+        const d = [`${F}draw block`, encodeStrokes([ink(5)]), F].join('\n')
+        const note = `- a\n${d}\n    ${F}\nwords\n\n  more`
+        for (const text of [note, note.replaceAll('\n', '\r\n')]) {
+            const out = planReorder(text, scanNoteInk(text)[0]!, 0)
+            expect(scanNoteInk(out)).toHaveLength(1)
+            expect(out.replaceAll('\r', '')).toContain(`    ${F}\n    ${F}\nwords`)
+            expect(readsNoWorse(out, text)).toBe(true)
+        }
+    })
+
+    test('a whole code block further down does not stop the words above it staying words', () => {
+        const d = [`${F}draw block`, encodeStrokes([ink(5)]), F].join('\n')
+        const block = (lead: string) => [`${F}js`, 'x', F].map(l => lead + l).join('\n')
+        for (const note of [
+            `> ${F}\n> code\n${d}\n> words\n${block('> ')}\n\nend`,
+            `- a\n  ${F}\n  code\n${d}\n  words\n${block('  ')}\n\nend`,
+        ]) {
+            const out = planReorder(note, scanNoteInk(note)[0]!, 0)
+            expect(scanNoteInk(out)).toHaveLength(1)
+            expect(readsNoWorse(out, note)).toBe(true)
+        }
+    })
+
+    test('the closing line a mend adds keeps Windows line ends, and reaches past a line of words', () => {
+        const d = [`${F}draw block`, encodeStrokes([ink(5)]), F].join('\n')
+        const atEnd = `- a\n${d}\n    ${F}`.replaceAll('\n', '\r\n')
+        expect(planReorder(atEnd, scanNoteInk(atEnd)[0]!, 0)).not.toMatch(/(^|[^\r])\n/)
+        const later = `- a\n${d}\n  text\n    ${F}\n  words\n  more\n\nend`
+        expect(readsNoWorse(planReorder(later, scanNoteInk(later)[0]!, 0), later)).toBe(true)
+    })
+
+    test('the closing line a mend adds goes into no other drawing and no code block', () => {
+        const d = (y: number, lead = '') => [`${F}draw block`, encodeStrokes([ink(y)]), F].map(l => lead + l).join('\n')
+        const two = `- a\n${d(5)}\n  text\n${d(30, '  ')}\n    ${F}`
+        expect(scanNoteInk(planReorder(two, scanNoteInk(two)[0]!, 0)).map(b => b.strokes.map(ys))).toEqual([[[5, 7]], [[30, 32]]])
+        const code = `- a\n${d(5)}\n  text\n  ${F}js\n  [[x]]\n  ${F}\n    ${F}\n\nend`
+        expect(planReorder(code, scanNoteInk(code)[0]!, 0)).toContain(`  ${F}js\n  [[x]]\n  ${F}\n`)
+    })
+
+    test('quoted code rejoins its own closing line', () => {
+        const d = [`${F}draw block`, encodeStrokes([ink(5)]), F].join('\n')
+        const note = `> ${F}\n> code\n${d}\n> more\n> ${F}\n\nend`
+        expect(planReorder(note, scanNoteInk(note)[0]!, 0)).toContain(`> ${F}\n> code\n> more\n> ${F}`)
+    })
+
     test('a closing line that would hide a drawing is not written', () => {
         const d = (y: number, lead = '') => [`${F}draw block`, encodeStrokes([ink(y)]), F].map(l => lead + l).join('\n')
         const above = `- a\n\n    ${F}\n    code\n${d(5)}\n\n    words\n\nend\n\n${d(30)}`
@@ -2168,13 +2237,17 @@ describe('ink on code', () => {
         const fewer = `- a\n\n    ${F}\n    code\n${d(5)}\n    w1\n    w2\n    w3\n    ${F}\n\n    w4\n\n    w5\n\nend`
         const traded = `- a\n\n    ~~~\n    code\n${d(5)}\n${d(30, '    ')}\n    ~~~\n\n    w1\n\nend`
         const stray = `- a\n  - b\n    ${F}\n    code\n${d(5)}\n\n    more\n\nend`
-        for (const [note, to] of [[fewer, 0], [traded, 0], [stray, 2]] as const) {
+        for (const [note, to] of [[fewer, 0], [stray, 2]] as const) {
             const out = planReorder(note, scanNoteInk(note)[0]!, to)
             expect(out.split('\n').length).toBeLessThanOrEqual(note.split('\n').length + 2)
             expect(out.split('\n').filter(l => l.trim() === F || l.trim() === '~~~').length).toBe(
                 note.split('\n').filter(l => l.trim() === F || l.trim() === '~~~').length,
             )
         }
+        // the plain move would put the second drawing inside code, so this one takes its closing lines
+        const both = planReorder(traded, scanNoteInk(traded)[0]!, 0)
+        expect(scanNoteInk(both).map(b => b.strokes.map(ys))).toEqual([[[5, 7]], [[30, 32]]])
+        expect(readsNoWorse(both, traded)).toBe(true)
     })
 
     test('code with its own closing line further down is left to it', () => {

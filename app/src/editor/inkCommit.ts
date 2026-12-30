@@ -116,7 +116,7 @@ import {
     writeDrawBlock,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
-import { closeDrawings, codeEnds, columnsClosingAt, editColumn, openCode, openItemCode, openItemCodeAt, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, codeEnds, columnsClosingAt, editColumn, openCode, openItemCode, openFences, openItemCodeAt, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { readFences } from '../../../core/src/codeFences'
 import { columnText, type ColumnsBlock } from '../../../core/src/noteColumns'
 import { roundStrokes, type Stroke } from '../../../core/src/drawing/model'
@@ -922,20 +922,53 @@ export function planReorder(
     if (item) return closedFirst(item)
 
     const moved = moveFence(text, from, to, afterLine)
-    // A drawing that ended a list item's code leaves that code open over what was under it, a drawing included.
-    // A closing line can itself open code (where the move takes the list item away, or the code has one further
-    // down), so it is written only when a drawing would be lost without it, and only where it saves them all.
-    const drawings = scanNoteInk(text).length
+    // A drawing ends the quote or list item above it. Lifted out, that code is open over what was under it: a
+    // drawing there is lost, and words there read as code.
+    const inkOf = (t: string) => JSON.stringify(scanNoteInk(t).map(b => JSON.stringify(b.strokes)).sort())
+    const ink = inkOf(text)
+    const kept = (t: string) => inkOf(t) === ink
+    const whole = kept(moved)
     const next = lines.slice(to).find(l => !isBlank(l))
-    if (next === undefined || scanNoteInk(moved).length === drawings) return moved
+    if (next === undefined || (whole && readsNoWorse(moved, text))) return moved
+    // The note's lines without its drawings, which are read by their own rules.
+    const drawn = scanNoteInk(text)
+    const words = lines.map((l, n) => (drawn.some(d => n >= d.fromLine - 1 && n < d.toLine) ? 'x' : l.replace(/\r$/, '')))
+    const first = words.slice(to).find(l => /^(?:[ \t]*>)*[ \t]*(?:`{3,}|~{3,})/.test(l))
+    const bare = first !== undefined && /^(?:[ \t]*>)*[ \t]*(?:`{3,}|~{3,})[ \t]*\r?$/.test(first)
+    // What mends it must lose no drawing and read every word: of the note as it was when only words are at
+    // stake, of the plain move when a drawing is.
+    const mends = (t: string) => kept(t) && readsNoWorse(t, whole ? text : moved)
+    // A blank line where the drawing was ends a quote.
+    // Words that joined code whose own closing line is further down are that code's, as written. A fence line with a
+    // name first is another block's opening line, not that closing line.
+    if (whole && bare && openFences(moved) < openFences(text)) return moved
+    const parted = moveFence(text, from, to, afterLine, true)
+    if (mends(parted)) return parted
+    // A list item's code takes a closing line. That can itself open code (where the move takes the list item
+    // away, or the code has one further down), so it too is written only where it mends.
     const lifted = openItemCodeAt(text, from, /^[ \t]*/.exec(next)![0])
-    if (!lifted) return moved
-    const tried = closedFirst(lifted)
-    return scanNoteInk(tried).length === drawings && readsNoWorse(tried, moved) ? tried : moved
+    const tried = lifted && closedFirst(lifted)
+    if (tried && mends(tried)) return tried
+    // A deeper indented fence under the drawing was text, and with the drawing gone it is a list item's and
+    // opens code. Its own closing line right under it keeps the words after it words.
+    // Only a line that was text: a block's own opening line takes no second one.
+    const fenced = readFences(words).code
+    const at = lines.findIndex((l, n) => n >= to && words[n] !== 'x' && !fenced[n] && /^[ \t]*(?:`{3,}|~{3,})/.test(l))
+    if (at !== -1) {
+        const own = [...lines]
+        const cr = lines.some(l => l.endsWith('\r')) ? '\r' : ''
+        const [, lead, run] = /^([ \t]*)(`{3,}|~{3,})/.exec(lines[at]!)!
+        const last = at === lines.length - 1
+        if (last) own[at] += cr
+        own.splice(at + 1, 0, lead! + run! + (last ? '' : cr))
+        const shut = moveFence(own.join('\n'), from, to, afterLine > at ? afterLine + 1 : afterLine)
+        if (mends(shut)) return shut
+    }
+    return moved
 }
 
 /** `text` with the fence on its lines `from` to `to` (0-based, `to` not included) moved under line `afterLine`. */
-function moveFence(text: string, from: number, to: number, afterLine: number): string {
+function moveFence(text: string, from: number, to: number, afterLine: number, parted = false): string {
     const lines = text.split('\n')
     const fence = lines.slice(from, to)
     const rest = [...lines.slice(0, from), ...lines.slice(to)]
@@ -951,6 +984,9 @@ function moveFence(text: string, from: number, to: number, afterLine: number): s
     ) {
         rest.splice(from, 1)
         if (target > from) target -= 1
+    } else if (parted && from > 0 && from < rest.length && !isBlank(rest[from - 1]) && !isBlank(rest[from])) {
+        rest.splice(from, 0, lines.some(l => l.endsWith('\r')) ? '\r' : '')
+        if (target > from) target += 1
     }
 
     target = clamp(target, 0, rest.length)

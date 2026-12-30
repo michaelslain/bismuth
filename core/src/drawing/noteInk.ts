@@ -150,6 +150,9 @@ function reading(text: string): { words: string[]; open: number } {
     return { words, open }
 }
 
+/** How many fences of `text` nothing closes, its columns' own included. */
+export const openFences = (text: string): number => reading(text).open
+
 /** Whether `text` reads with every line of words that `than` has, and no more fences left open. */
 export function readsNoWorse(text: string, than: string): boolean {
     const [mine, theirs] = [reading(text), reading(than)]
