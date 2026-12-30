@@ -2250,6 +2250,55 @@ describe('ink on code', () => {
         expect(readsNoWorse(both, traded)).toBe(true)
     })
 
+    test('a drawing dragged to the end of a note that ends in list code is still found', () => {
+        const d = [`${F}draw block`, encodeStrokes([ink(5)]), F].join('\n')
+        for (const note of [
+            `- a\n${d}\n  ${F}js\nword`,
+            `- a\n${d}\n  ${F}js\n~~~`,
+            `- ${F}\n${d}\n  ${F}\nword\n`,
+            `- ${F}\n${d}\n  ${F}\n> q`,
+        ]) {
+            const out = planReorder(note, scanNoteInk(note)[0]!, note.split('\n').length)
+            expect(scanNoteInk(out).map(b => b.strokes.map(ys))).toEqual([[[5, 7]]])
+            expect(out.trimEnd().endsWith(d)).toBe(true)
+        }
+    })
+
+    test('a move that ends code hiding another drawing still moves', () => {
+        const d = (y: number, open = `${F}draw block`) => [open, encodeStrokes([ink(y)]), F].join('\n')
+        const hidden = `- a\n${d(5)}\n  ${F}js\nword\n\n${d(30)}\n`
+        for (const [note, to] of [
+            [hidden, 0],
+            [hidden, hidden.split('\n').length],
+            [`- a\n${d(5)}\n  ~~~\n${d(30, `${F}draw`)}`, 8],
+        ] as const) {
+            const out = planReorder(note, scanNoteInk(note)[0]!, to)
+            expect(out).not.toBe(note)
+            expect(scanNoteInk(out).map(b => b.strokes.map(ys)).sort()).toEqual([[[30, 32]], [[5, 7]]])
+        }
+    })
+
+    test('uncovering a hidden drawing never turns words into code', () => {
+        const d = (y: number) => [`${F}draw block`, encodeStrokes([ink(y)]), F].join('\n')
+        const note = `- a\n  ${F}\n  code\n${d(5)}\n  - [ ] call [[Bob]]\n  ${F}\n${d(30)}\n  ${F}\n\ntail\n`
+        for (const to of [0, note.split('\n').length]) {
+            const out = planReorder(note, scanNoteInk(note)[0]!, to)
+            expect(out === note || readsNoWorse(out, note)).toBe(true)
+        }
+    })
+
+    test('a note with Windows line ends has them on every line after a move', () => {
+        const d = [`${F}draw block`, encodeStrokes([ink(5)]), F].join('\n')
+        for (const note of [`${d}\n`, `words\n\n${d}\nmore\n`, `- a\n${d}\n  ${F}js\nword`, `${d}\n\n${F}js\nx`]) {
+            const windows = note.replaceAll('\n', '\r\n')
+            for (let to = 0; to <= note.split('\n').length; to++) {
+                const out = planReorder(windows, scanNoteInk(windows)[0]!, to)
+                expect(out).not.toMatch(/(^|[^\r])\n|\r(?!\n)/)
+                expect(out.replaceAll('\r\n', '\n')).toBe(planReorder(note, scanNoteInk(note)[0]!, to))
+            }
+        }
+    })
+
     test('code with its own closing line further down is left to it', () => {
         const note = `- a\n  ${F}\n  one\n${F}draw block\n${encodeStrokes([ink(5)])}\n${F}\n  two\n  ${F}\n`
         expect(planReorder(note, scanNoteInk(note)[0]!, 0)).toContain(`  one\n  two\n  ${F}`)

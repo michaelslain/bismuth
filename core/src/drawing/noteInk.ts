@@ -153,15 +153,23 @@ function reading(text: string): { words: string[]; open: number } {
 /** How many fences of `text` nothing closes, its columns' own included. */
 export const openFences = (text: string): number => reading(text).open
 
+/** Whether every line of `theirs` is in `mine`, counting repeats. */
+function holds(mine: string[], theirs: string[]): boolean {
+    const left = [...mine]
+    return theirs.every(line => {
+        const at = left.indexOf(line)
+        if (at !== -1) left.splice(at, 1)
+        return at !== -1
+    })
+}
+
+/** Whether `text` reads with every line of words that `than` has. */
+export const keepsWords = (text: string, than: string): boolean => holds(reading(text).words, reading(than).words)
+
 /** Whether `text` reads with every line of words that `than` has, and no more fences left open. */
 export function readsNoWorse(text: string, than: string): boolean {
     const [mine, theirs] = [reading(text), reading(than)]
-    const has = theirs.words.every(line => {
-        const at = mine.words.indexOf(line)
-        if (at !== -1) mine.words.splice(at, 1)
-        return at !== -1
-    })
-    return has && mine.open <= theirs.open
+    return holds(mine.words, theirs.words) && mine.open <= theirs.open
 }
 
 /** The marker lines of a note's columns, 1-based, nested blocks included. */

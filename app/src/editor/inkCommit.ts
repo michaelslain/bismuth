@@ -116,7 +116,7 @@ import {
     writeDrawBlock,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
-import { closeDrawings, codeEnds, columnsClosingAt, editColumn, openCode, openItemCode, openFences, openItemCodeAt, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, codeEnds, columnsClosingAt, editColumn, keepsWords, openCode, openItemCode, openFences, openItemCodeAt, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { readFences } from '../../../core/src/codeFences'
 import { columnText, type ColumnsBlock } from '../../../core/src/noteColumns'
 import { roundStrokes, type Stroke } from '../../../core/src/drawing/model'
@@ -889,6 +889,66 @@ export function planReorder(
     block: DrawBlock,
     afterLine: number,
 ): string {
+    // A note with Windows line ends is moved without them and gets them back on every line, the added ones too.
+    const windows = text.includes('\r\n') && !/(^|[^\r])\n/.test(text)
+    const plain = windows ? text.replaceAll('\r\n', '\n') : text
+    let out = movedDrawing(plain, block, afterLine)
+    if (out === plain) return text
+    // A drawing inside code is not found again. Where the move would put one there, the code is read without
+    // the drawing that was lifted out of it; if that loses ink too, nothing moves.
+    if (!keepsInk(out, plain)) out = liftedFirst(plain, block, afterLine)
+    if (out === plain) return text
+    return windows ? out.replaceAll('\n', '\r\n') : out
+}
+
+/** Whether `out` holds every drawing of `text` with its strokes. It may hold more, where moving a drawing ended
+ *  code that hid another one, if every line of words is still words then: that code can take in others. */
+function keepsInk(out: string, text: string): boolean {
+    const inkOf = (t: string) => scanNoteInk(t).map(b => JSON.stringify(b.strokes))
+    const left = inkOf(out)
+    const all = inkOf(text).every(ink => {
+        const at = left.indexOf(ink)
+        if (at !== -1) left.splice(at, 1)
+        return at !== -1
+    })
+    return all && (!left.length || keepsWords(out, text))
+}
+
+/** `planReorder` with the drawing taken out first, so the code it goes after is the code that is there without
+ *  it. `text` when that loses a drawing or turns a line of words into code. */
+function liftedFirst(text: string, block: DrawBlock, afterLine: number): string {
+    const { text: closed, lineOf } = closeDrawings(text)
+    const drawing = scanNoteInk(closed).find(b => b.fromLine === (block.fromLine === 1 ? 1 : lineOf(block.fromLine - 1) + 1))
+    if (!drawing) return text
+    const lines = closed.split('\n')
+    const from = drawing.fromLine - 1
+    const to = Math.min(drawing.toLine, lines.length)
+    let rest = [...lines.slice(0, from), ...lines.slice(to)].join('\n')
+    let target = lineOf(afterLine)
+    target = target <= from ? target : target - (to - from)
+    const code = openCode(rest)
+    if (code && target >= code.from) {
+        rest = code.closed
+        target = code.lineOf(target)
+    }
+    const item = openItemCode(rest, target, /^[ \t]*/.exec(lines[from]!)![0])
+    if (item) {
+        rest = item.closed
+        target = item.lineOf(target)
+    }
+    const all = rest.split('\n')
+    target = clamp(codeEnds(rest)(target), 0, all.length)
+    const fence = lines.slice(from, to)
+    if (target > 0 && !isBlank(all[target - 1]!)) fence.unshift('')
+    if (target < all.length && !isBlank(all[target]!)) fence.push('')
+    all.splice(target, 0, ...fence)
+    let out = all.join('\n')
+    if (text.endsWith('\n') && !out.endsWith('\n')) out += '\n'
+    return keepsInk(out, text) && keepsWords(out, text) ? out : text
+}
+
+/** The move itself, for `planReorder`. */
+function movedDrawing(text: string, block: DrawBlock, afterLine: number): string {
     const lines = text.split('\n')
     const from = block.fromLine - 1
     const to = Math.min(block.toLine, lines.length)
@@ -902,21 +962,21 @@ export function planReorder(
     if (closed !== text) {
         const fromLine = block.fromLine === 1 ? 1 : lineOf(block.fromLine - 1) + 1
         const again = scanNoteInk(closed).find(b => b.fromLine === fromLine)
-        return again ? planReorder(closed, again, lineOf(afterLine)) : text
+        return again ? movedDrawing(closed, again, lineOf(afterLine)) : text
     }
     // Inside code it would be that code.
     const code = openCode(text)
-    if (code && afterLine >= code.from) return planReorder(code.closed, block, code.lineOf(afterLine))
+    if (code && afterLine >= code.from) return movedDrawing(code.closed, block, code.lineOf(afterLine))
     const end = codeEnds(text)(afterLine)
     if (end !== afterLine) {
         // The ink on that code stays with it.
         const ink = scanNoteInk(text).find(b => b.attachedToLine === end)
-        return planReorder(text, block, ink ? ink.toLine : end)
+        return movedDrawing(text, block, ink ? ink.toLine : end)
     }
     // A drawing from a list item stands as far to the right as the code of one, and that code goes on under it.
     const closedFirst = ({ closed, lineOf }: NonNullable<ReturnType<typeof openItemCode>>): string => {
         const by = lineOf(block.fromLine) - block.fromLine
-        return planReorder(closed, { ...block, fromLine: block.fromLine + by, toLine: block.toLine + by }, lineOf(afterLine))
+        return movedDrawing(closed, { ...block, fromLine: block.fromLine + by, toLine: block.toLine + by }, lineOf(afterLine))
     }
     const item = openItemCode(text, afterLine, /^[ \t]*/.exec(lines[from]!)![0])
     if (item) return closedFirst(item)
