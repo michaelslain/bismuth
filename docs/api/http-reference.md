@@ -48,12 +48,14 @@ One gate decides every HTTP request and every WebSocket upgrade, and it refuses 
 | The token | The `X-Bismuth-Token` header | Every route and upgrade |
 | A signature | The `sig` query parameter | `GET /asset`, `GET /epub/resource`, `GET /events`, and the `/terminal`, `/chat` and `/ui` upgrades |
 | The chat key | The `X-Bismuth-Agent-Key` header | `GET /ui/windows`, `POST /ui/command`, `POST /render/pdf`, `POST /search/hybrid`, `POST /ask`, `POST /find-ai` and `POST /agent/settings`, answered on the chat channel |
+| The shell key | The `X-Bismuth-Token` header | Every route and upgrade, answered on the chat or the daemon channel, but for the routes named below |
 | The ask key | The `X-Bismuth-Agent-Key` header | `POST /ask`, `POST /find-ai` and `POST /agent/settings`, answered on the chat channel |
 
 A signature is the hex HMAC-SHA256 of the request's path and query, keyed by the token, so it opens exactly one address. It exists for what a browser requests without headers: an image, a PDF, an event stream and a WebSocket.
 The chat key is the hex HMAC-SHA256 of `agent-app`, keyed by the token. The app hands it to a chat's sandboxed shell, which cannot read the token, so the shell can drive the windows, render PDFs, search and ask, as the chat and with its deny list.
 The ask key is the hex HMAC-SHA256 of `agent-ask`, keyed by the token. An agent that runs whole inside Bismuth's sandbox (opencode, Goose) gets it, so its `bismuth ask` and `bismuth find` reach an AI turn.
-Either key is `401` on any route its row does not name.
+The shell key goes in `X-Bismuth-Token` and starts with `shell-`. The shell of an agent in a vault that hides nothing gets it while [another vault hides something](../vault/visibility.md#the-shell-of-a-vault-that-hides-nothing). It is the owner on the routes that a `bismuth` command asks as the owner (`SHELL_ROUTES` in `core/src/shellKey.ts`), and an agent on every other route. Where the served vault itself hides anything, it is the `daemon` channel on all of them.
+The chat key and the ask key are `401` on any route their row does not name.
 
 Two requests need no credential: `OPTIONS`, and `GET /gcal/callback`, where Google redirects the browser.
 

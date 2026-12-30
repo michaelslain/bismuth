@@ -83,6 +83,8 @@ A server command presents itself as the vault owner when it can. It attaches an 
 The token attaches only when the target host is loopback (`localhost`, `127.0.0.1`, `::1`) and a run record with the same port carries a token.
 In every other case the CLI sends no header, the server refuses the request with `401`, and the CLI prints `the running Bismuth refused the request because the CLI could not find its token — restart Bismuth, or run this command as the same user that started it`.
 
+In the shell of an agent whose vault hides nothing while another one does, the record is one in `~/.bismuth/run-shell`, with the [shell key](../api/http-reference.md#access) in place of the token.
+
 Attaching the token does not check who is asking. The line between a person's shell and a Bismuth-spawned agent is the `BISMUTH_AGENT_CHANNEL` variable plus an OS-sandbox deny-read on the run record, covered in [visibility](../vault/visibility.md).
 
 ## Read the output

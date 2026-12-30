@@ -7,7 +7,7 @@ import { guardOthersSettings, guardSearches, guardWrites } from '../src/agentWri
 import { writeReach } from '../src/agentWriteReach'
 import { claudeRules } from '../src/claudeRules'
 import { agentSettingsDir } from '../src/claudeArgs'
-import { copiesFolder, copiesRoot } from '../src/hiddenFreeCopy'
+import { asideFolder, copiesFolder, copiesRoot } from '../src/hiddenFreeCopy'
 import { withFileLock } from '../src/files'
 import { moveWithLinks } from '../src/linkFix/moveLinks'
 import { getFileAccess } from '../src/fileAccess'
@@ -18,7 +18,8 @@ import { evaluateStatusBar } from '../src/statusBarEval'
 import { normalizeStatusBar } from '../src/statusBarItems'
 import { gateCliArgs } from '../src/visibilityCliGate'
 import { hiddenBy } from '../src/visibilityFilter'
-import { buildAgentDeny, buildDenyPaths, changedElsewhere, claudeSandboxDenyRead, foldedOfOthers, frontmatterVisibility, hasSecondName, hidesAnything, isDeniedPath, isInInnerVault, OTHERS_SHUT, sandboxDenyRead, sandboxDenyWrite, visibilityOfBytes, withOtherVaults, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers } from '../src/visibility'
+import { OTHERS_SHUT } from '../src/shellKey'
+import { buildAgentDeny, buildDenyPaths, changedElsewhere, claudeSandboxDenyRead, foldedOfOthers, frontmatterVisibility, hasSecondName, hidesAnything, isDeniedPath, isInInnerVault, sandboxDenyRead, sandboxDenyWrite, visibilityOfBytes, withOtherVaults, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers } from '../src/visibility'
 import { makeVault, tempDir } from './helpers'
 import { holds, ruled } from './support/agentRules'
 import { useOwnTemp } from './support/ownTemp'
@@ -493,6 +494,79 @@ describe('a path in another vault, named with no link', () => {
         }
     })
 
+    for (const [what, files] of Object.entries<Record<string, string>>({ 'hides nothing': {}, 'hides something': { '.settings': RULES, 'Private/mine.md': 'x' } }))
+        test(`is refused to the tools of a session by a second name outside every vault, from one that ${what}`, async () => {
+            const { other, vault } = two(files)
+            const out = realpathSync(tempDir('out-'))
+            const far = realpathSync(tempDir('far-'))
+            hardLink(join(other, 'Private/s.md'), join(out, 'theirs name.md'))
+            hardLink(join(other, 'Open/k.md'), join(out, 'open.md'))
+            const odd = join(out, 'box [a] {b,c}')
+            mkdirSync(odd)
+            hardLink(join(other, 'Private/s.md'), join(odd, 'lit[1].md'))
+            hardLink(join(other, 'Private/s.md'), join(out, 'the "big" $5.md'))
+            mkdirSync(join(vault, '.git'), { recursive: true })
+            hardLink(join(other, 'Private/s.md'), join(vault, '.git/twice'))
+            if ('Private/mine.md' in files) hardLink(join(vault, 'Private/mine.md'), join(out, 'mine.md'))
+            writeFileSync(join(out, 'once.md'), 'x')
+            writeFileSync(join(far, 'x.md'), 'x')
+            const entries = await withOtherVaults(await buildDenyPaths(vault, 'chat'), vault, 'chat')
+            const own = { vaultRoot: vault, skipsHidden: true }
+            const hooks = 'Private/mine.md' in files ? guardWrites({ ...writeReach(vault, entries), skipsHidden: true }) : guardSearches(entries, own)
+            const isRefused = async (tool_name: string, tool_input: object, cwd = vault) => {
+                const said = await Promise.all(hooks.PreToolUse!.filter(m => !m.matcher || new RegExp(`^(${m.matcher})$`).test(tool_name)).flatMap(m => m.hooks).map(h => h({ tool_name, tool_input, cwd } as never, undefined, {} as never)))
+                return JSON.stringify(said).includes('"deny"')
+            }
+            expect(await isRefused('Read', { file_path: join(out, 'theirs name.md') })).toBe(true)
+            expect(await isRefused('Read', { file_path: join(out, 'open.md') })).toBe(false)
+            expect(await isRefused('Read', { file_path: join(out, 'once.md') })).toBe(false)
+            // a search is refused for the file alone, never for the folder around it
+            expect(await isRefused('Grep', { pattern: 'x', path: join(out, 'theirs name.md') })).toBe(true)
+            expect(await isRefused('Grep', { pattern: 'x', path: out })).toBe(false)
+            expect(await isRefused('Grep', { pattern: 'x', path: vault })).toBe(false)
+            expect(await isRefused('Glob', { pattern: '**/*.md' })).toBe(false)
+            expect(await isRefused('Bash', { command: 'cat */*.md' })).toBe(false)
+            expect(await isRefused('Grep', { pattern: 'x', path: far })).toBe(false)
+            const named = [`cat "${out}/theirs name.md"`, `cat ${out}/theirs\\ name.md`, `cat ${out}/*`, `cd ${out} && head -1 'theirs name.md'`, `cd ${out}; cat t*`, `dd if="${out}/theirs name.md"`, `cat ${out}/{open,theirs\\ name}.md`, `cat ${dirname(out)}/*/theirs?name.md`]
+            for (const command of [`cd "${odd}" && cat 'lit[1].md'`, `cat "${odd}"/lit[1].md`, `cat "${odd}"/l*`]) expect(await isRefused('Bash', { command }), command).toBe(true)
+            expect(await isRefused('Bash', { command: 'cat l*' }, odd)).toBe(true)
+            expect(await isRefused('Bash', { command: `cat "${out}/the \\"big\\" \\$5.md"` })).toBe(true)
+            expect(await isRefused('Read', { file_path: '.git/twice' })).toBe(true)
+            for (const command of named) expect(await isRefused('Bash', { command }), command).toBe(true)
+            for (const command of [`cat ${out}/open.md ${out}/once.md`, `ls ${far}/*`, 'echo theirs name.md', `cat ${out}/o*`, `cat "${out}/*"`]) expect(await isRefused('Bash', { command }), command).toBe(false)
+            // neither a pattern for the whole disk nor a quote with no end holds the session up
+            const from = performance.now()
+            await isRefused('Bash', { command: 'ls /*/*/*/*/*/*/*' })
+            const json = JSON.stringify(Array.from({ length: 2_000 }, (_, i) => ({ id: i, tags: ['a', 'b'], at: { x: 1, y: 2 } })))
+            for (const command of [`curl -d '${json}' x`, `cat > data.json <<'EOF'\n${json}\nEOF`, `echo {${','.repeat(100_000)}`, `echo {${'{a,b}'.repeat(500)}`]) await isRefused('Bash', { command })
+            await isRefused('Bash', { command: `echo "${'\\a'.repeat(5_000)}` })
+            // far more than a slow disk takes, and far less than a look with no end
+            expect(performance.now() - from).toBeLessThan(60_000)
+            if ('Private/mine.md' in files) expect(await isRefused('Read', { file_path: join(out, 'mine.md') })).toBe(true)
+            const ask = hooks.UserPromptSubmit!.at(-1)!.hooks[0]!
+            const isStopped = async (prompt: string) => JSON.stringify(await ask({ prompt, cwd: vault } as never, undefined, {} as never)).includes('block')
+            expect(await isStopped(`see @"${out}/theirs name.md"`)).toBe(true)
+            expect(await isStopped(`see @${out}/open.md`)).toBe(false)
+            expect(secondNamesOfOthers(entries)).toHaveLength(1)
+        }, 90_000)
+
+    test('a session in a folder that another vault hides opens its own notes with two names, and a package shared by two projects is no note', async () => {
+        const outer = vaultWith({ '.settings': 'folderVisibility:\n  Work: hidden\n  Code: hidden\n', 'Work/.settings': '', 'Work/a.md': 'x', 'Code/node_modules/p/i.js': 'x', 'Code/n.md': 'x' })
+        const vault = join(outer, 'Work')
+        register(vault, outer)
+        const project = realpathSync(tempDir('project-'))
+        hardLink(join(vault, 'a.md'), join(vault, 'b.md'))
+        hardLink(join(outer, 'Code/node_modules/p/i.js'), join(project, 'i.js'))
+        hardLink(join(outer, 'Code/n.md'), join(project, 'n.md'))
+        const entries = await withOtherVaults(await buildDenyPaths(vault, 'chat'), vault, 'chat')
+        const hook = guardSearches(entries, { vaultRoot: vault, skipsHidden: true }).PreToolUse![0]!.hooks[0]!
+        const isRefused = async (file_path: string) => JSON.stringify(await hook({ tool_name: 'Read', tool_input: { file_path }, cwd: vault } as never, undefined, {} as never)).includes('"deny"')
+        expect(await isRefused('a.md')).toBe(false)
+        expect(await isRefused(join(project, 'i.js'))).toBe(false)
+        expect(await isRefused(join(project, 'n.md'))).toBe(true)
+        expect(secondNamesOfOthers(entries)).toHaveLength(1)
+    })
+
     test('is refused to a command, as an argument, in one or through a link', async () => {
         const { other, vault } = two()
         const by = join(tempDir('by-'), 'way')
@@ -748,6 +822,28 @@ describe('the copies of a vault made for its agents', () => {
             expect(await changedElsewhere(after)).toBe(false)
         }
         rmSync(agentSettingsDir(), { recursive: true, force: true })
+    })
+
+    test('rules left in a file while nobody hides anything take nothing but their own folder from a shell', async () => {
+        const [vault, other] = [vaultWith(), vaultWith()]
+        register(vault, other)
+        mkdirSync(agentSettingsDir(), { recursive: true })
+        writeFileSync(join(agentSettingsDir(), 'x.json'), '{}')
+        const entries = await others(vault, 'chat')
+        expect(settingsOfOthers(entries)).toContain(agentSettingsDir())
+        expect(shutPlacesOfOthers(entries)).toEqual([])
+        rmSync(agentSettingsDir(), { recursive: true, force: true })
+    })
+
+    test('one that is put aside is shut to a shell of another vault too, and its folder is there to be shut', async () => {
+        const [vault, other] = [vaultWith(), vaultWith({ '.settings': RULES, 'Private/s.md': 'x' })]
+        register(vault, other)
+        rmSync(asideFolder(), { recursive: true, force: true })
+        const entries = await others(vault, 'chat')
+        expect(existsSync(asideFolder())).toBe(true)
+        expect(shutPlacesOfOthers(entries)).toContain(asideFolder())
+        expect(isDeniedPath(entries, join(asideFolder(), 'held/copy/n.md'))).toBe(true)
+        expect(await changedElsewhere(entries)).toBe(false)
     })
 
     test('the folder of those rules is shut at its real place too, where the home of Bismuth is reached through a link', async () => {

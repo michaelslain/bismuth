@@ -15,15 +15,22 @@ import { dirname, join } from 'node:path'
 import { readFolderVisibilityResult } from '../folderVisibility'
 import {
     buildSandboxDenyPaths,
+    foldedOfOthers,
     foldInto,
     helperSecretPaths,
     hiddenCounts,
     hidesAnything,
     unnamedRefusal,
     isVisibleToChannel,
+    leadsTo,
     otherVaultsOf,
     realOr,
     resolveDenyPlan,
+    settingsOfOthers,
+    shutPlacesOfOthers,
+    storesOfOthers,
+    strayCheckOf,
+    vaultsThatHide,
     vaultWriteProtectedPaths,
     visibilityRefusalMessage,
     withOtherVaults,
@@ -32,10 +39,12 @@ import {
     type VisibilityChannel,
 } from '../visibility'
 import { otherVaults } from '../strayLink'
-import { profileForOthers } from '../closedShell'
+import { profileForOthers, shutMarker } from '../closedShell'
+import { OTHERS_SHUT } from '../shellKey'
 import { agentSettingsDir } from '../claudeArgs'
-import { asideFolder, copiesOf, copiesShutTo, copyRecordsDir, strayCheck, strayCopies } from '../hiddenFreeCopy'
+import { copiesOf, copiesShutTo, copyRecordsDir, readyAsideFolder, strayCheck, strayCopies } from '../hiddenFreeCopy'
 import { BACKENDS, type BackendId } from './catalog'
+import { codexWorkspace, type CodexWorkspace } from './codexWorkspace'
 import {
     checkSandboxWrapperAvailability,
     describeSandboxWrapperUnavailable,
@@ -51,8 +60,9 @@ export type Confinement =
     /** `profilePath` is the same hidden set as a Seatbelt profile, for the processes codex starts
      *  outside its own sandbox (its MCP servers). Null where there is no wrapper. `held` names the hidden
      *  set alone: a thread run under another one may hold what is hidden now. A refusal's words are for a
-     *  chat, or for a daemon run whose caller says what happens to it instead. */
-    | { kind: 'codex'; key: string; held?: string; args: string[]; profilePath: string | null }
+     *  chat, or for a daemon run whose caller says what happens to it instead. `elsewhere` as for `wrapped`: what
+     *  codex starts outside its own sandbox stays as the person set it up. `told` goes to the model with it. */
+    | { kind: 'codex'; key: string; held?: string; args: string[]; profilePath: string | null; elsewhere?: true; told?: string }
     | { kind: 'refused'; message: string }
 
 /** Whose hidden files a turn in an empty folder is kept from: it runs for an agent of `channel` that may
@@ -95,11 +105,11 @@ const CODEX_GLOB = /[*?[\]]/
  *  itself, never what is under it, so a folder needs its second rule. */
 function codexRules(path: string): string[] {
     if (!CODEX_GLOB.test(path)) return [path]
-    const glob = path.replace(/[*?[\]]/g, c => `[${c}]`)
+    const glob = path.replace(/[*?[\]{}\\]/g, c => (c === '\\' ? '\\\\' : `[${c}]`))
     return [glob, `${glob}/**`]
 }
 
-type CodexRule = 'none' | 'read'
+type CodexRule = 'none' | 'read' | 'write'
 
 /** Bubblewrap makes a mount point for a rule on a name that is not there: a file, which nothing can then be
  *  made below, so a second rule under it stops the whole sandbox (`Can't mkdir <vault>/.claude: Not a
@@ -142,18 +152,24 @@ export function codexConfinementArgs(
     denyPaths: string[],
     readOnly: string[] = [],
     platform: NodeJS.Platform = process.platform,
+    /** What the person's own settings give the sandbox that this takes the place of. */
+    own: CodexWorkspace = { network: false, writable: [], readOnlyTemp: [] },
 ): string[] {
     const denied = new Set(denyPaths)
     const isDenied = (p: string) => {
         for (let d = p; d !== dirname(d); d = dirname(d)) if (denied.has(d)) return true
         return false
     }
+    // codex keeps these in a folder it may write from being written
+    const kept = own.writable.flatMap(root => ['.git', '.codex', '.agents'].map(name => join(root, name))).filter(p => existsSync(p))
     let rules = new Map<string, CodexRule>([
+        ...own.writable.filter(p => !isDenied(p)).map(p => [p, 'write'] as const),
+        ...kept.filter(p => !isDenied(p)).map(p => [p, 'read'] as const),
         ...Array.from(denied, p => [p, 'none'] as const),
         ...readOnly.filter(p => !isDenied(p)).map(p => [p, 'read'] as const),
     ])
     if (platform === 'linux') rules = mountable(rules)
-    const files = (['none', 'read'] as const).flatMap(rule =>
+    const files = (['none', 'read', 'write'] as const).flatMap(rule =>
         Array.from(rules)
             .filter(([, r]) => r === rule)
             .map(([p]) => p)
@@ -161,11 +177,12 @@ export function codexConfinementArgs(
             .flatMap(codexRules)
             .map(p => `${tomlString(p)}="${rule}"`),
     )
+    files.push(...own.readOnlyTemp.map(name => `${tomlString(name)}="read"`))
     return [
         '--config',
         'default_permissions="bismuth"',
         '--config',
-        `permissions.bismuth={extends=":workspace",filesystem={${files.join(',')}}}`,
+        `permissions.bismuth={extends=":workspace",filesystem={${files.join(',')}}${own.network ? ',network={enabled=true}' : ''}}`,
     ]
 }
 
@@ -326,8 +343,9 @@ function binaryStamp(bin: string): string {
 
 /** For an agent in a vault that hides nothing: a profile that keeps it from what the other vaults of this computer hide and
  *  leaves all else as it is. Open where the system has none for it, since a chat in such a vault works there all the same. */
-async function keptFromOthers(backendId: BackendId, cwd: string): Promise<Confinement> {
+async function keptFromOthers(backendId: BackendId, cwd: string, bin: string, env: AgentEnv): Promise<Confinement> {
     const { visibilityGate, selfSandboxes } = BACKENDS[backendId].capabilities
+    if (backendId === 'codex') return codexKeptFromOthers(cwd, bin, env)
     if (visibilityGate.chat !== 'wrapper-macos' || !checkSandboxWrapperAvailability({ selfSandboxes }).available) return { kind: 'open' }
     const others = await withOtherVaults([], cwd, 'chat').catch(() => undefined)
     if (!others) {
@@ -339,6 +357,63 @@ async function keptFromOthers(backendId: BackendId, cwd: string): Promise<Confin
     const { path, key, shut } = profile
     if ((await check(path, a => wrapArgv(a, path), shut, cwd)) === 'held') return { kind: 'wrapped', key, profilePath: path, elsewhere: true }
     console.warn('[visibility] this agent can read what other vaults hide: the sandbox for it did not start or did not hold')
+    return { kind: 'open' }
+}
+
+/** What a codex that names no closed path to the model leaves out besides, in words of its own. */
+const codexToldInstead = (cwd: string, own: CodexWorkspace): string =>
+    [
+        `The working directory is ${cwd}. Today is ${new Date().toLocaleDateString('en-CA')}, in the timezone ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`,
+        `Commands run in a sandbox. They may read files, but for those that other vaults on this computer hide from AI. They may write in the working directory${own.readOnlyTemp.length > 0 ? '' : ', in the temp folders'}${own.writable.map(p => ` and in ${p}`).join('')}. The network is ${own.network ? 'on' : 'off'}.`,
+        'No approval can be asked for: never send `sandbox_permissions`.',
+    ].join('\n')
+
+/** {@link keptFromOthers} for codex, whose own sandbox takes the places. Hooks, plugins, MCP servers and `notify` run outside
+ *  that one, and stay as the person set them up. */
+async function codexKeptFromOthers(cwd: string, bin: string, env: AgentEnv): Promise<Confinement> {
+    const others = await withOtherVaults([], cwd, 'chat').catch(() => undefined)
+    if (!others) {
+        console.warn('[visibility] this agent can read what other vaults hide: what that is could not be told')
+        return { kind: 'open' }
+    }
+    const isLinux = process.platform === 'linux'
+    // bubblewrap would make a file in place of a missing one, and mounts nothing on a link
+    const there = (paths: string[]) => (isLinux ? Array.from(new Set(paths.map(leadsTo))).filter(p => existsSync(p)) : paths)
+    const all = there(shutPlacesOfOthers(others))
+    const kept = there(settingsOfOthers(others))
+    // the rules of sessions alone, left from a time when something was hidden, are no reason to hold it
+    if (all.length === 0 && vaultsThatHide(others).length === 0) return { kind: 'open' }
+    const isStray = strayCheckOf(others)
+    // codex holds no rule below a folder with such a character in its name
+    const isHoldable = (p: string) => !CODEX_GLOB.test(dirname(p))
+    const asked = codexWorkspace(cwd, env)
+    // and none at all that lets a folder with one be written
+    const own = { ...asked, writable: asked.writable.filter(p => !CODEX_GLOB.test(p)) }
+    if (own.writable.length < asked.writable.length) console.warn('[visibility] Codex may not write in a folder of its writable_roots with [, ], * or ? in its name, while another vault hides something')
+    // codex would tell the model every path it closes, by name, and each one is a hidden note of another vault
+    const quiet = ['include_permissions_instructions=false', 'include_environment_context=false'].flatMap(c => ['--config', c])
+    // where each place by itself is too much, folders are closed in place of many files
+    const folded = foldInto(all, [...there(foldedOfOthers(others)), ...there(storesOfOthers(others))])
+    // and a name that codex does not read as the pattern it is given leaves the rest held
+    const choices = [all, folded, folded.filter(p => !CODEX_GLOB.test(p))].map(paths => paths.filter(isHoldable))
+    for (const shut of choices) {
+        const argsFor = (paths: string[]) => [
+            ...codexConfinementArgs(paths, kept.filter(isHoldable), process.platform, own),
+            '--config',
+            `shell_environment_policy.set.${OTHERS_SHUT}=${tomlString(shutMarker(others))}`,
+            ...quiet,
+        ]
+        const args = argsFor(shut)
+        if (!codexRulesFit(args)) continue
+        const short = (parts: string[]) => createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 16)
+        // a folder of copies of no vault now ends no thread
+        const key = `codex:${short(argsFor(shut.filter(p => !isStray(p))))}`
+        const wrap = (a: string[]) => [bin, 'sandbox', '--permission-profile', 'bismuth', ...args, '--cd', cwd, '--', ...a]
+        if ((await check(`codex:${short(args)}:${binaryStamp(bin)}`, wrap, shut, cwd, env)) !== 'held') continue
+        if (!all.every(isHoldable) || shut === choices[2]) console.warn('[visibility] this agent can read some of what other vaults hide: Codex holds no rule for some names with [, ], * or ?')
+        return { kind: 'codex', key, args, profilePath: null, elsewhere: true, told: codexToldInstead(cwd, own) }
+    }
+    console.warn('[visibility] this agent can read what other vaults hide: the sandbox of Codex did not take the places or did not hold')
     return { kind: 'open' }
 }
 
@@ -388,7 +463,7 @@ export async function resolveConfinement(
             // its sandbox closes what the other vaults here hide too. A held turn has the lists of its vaults
             plans.push({ vault, entries: vault === cwd ? await withOtherVaults(plan.entries, vault, channel) : plan.entries })
         }
-        if (plans.length === 0) return turnHold(cwd) ? { kind: 'open' } : await keptFromOthers(backendId, cwd)
+        if (plans.length === 0) return hold || (backendId === 'codex' && runs !== 'chat') ? { kind: 'open' } : await keptFromOthers(backendId, cwd, bin, env)
         const { notes, chats } = hiddenCounts(plans.flatMap(p => p.entries))
         const backend = BACKENDS[backendId]
         const gate = backend.capabilities.visibilityGate[runs]
@@ -396,8 +471,7 @@ export async function resolveConfinement(
         await mkdir(join(cwd, '.daemon'), { recursive: true })
         // Bubblewrap puts a file where a folder it has to close is missing, and nothing could be made in it afterwards.
         for (const dir of [agentSettingsDir(), copyRecordsDir()]) await mkdir(dir, { recursive: true, mode: 0o700 })
-        // another user of a shared temp folder may hold that name, and then no copy is made there either
-        await mkdir(asideFolder(), { recursive: true, mode: 0o700 }).catch(() => undefined)
+        readyAsideFolder()
         // One list, made from every hidden file. The rules are that list folded, and the check tries all of it.
         // The copies made for agents are closed too, but for those the run may work in (hiddenFreeCopy.ts).
         const known = [...plans.flatMap(p => [p.vault, ...otherVaultsOf(p.entries)]), cwd, ...(otherVaults(realOr(cwd)) ?? [])]

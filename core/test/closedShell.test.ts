@@ -12,6 +12,7 @@ import { agentSettingsDir } from '../src/claudeArgs'
 import { copiesFolder, copiesRoot } from '../src/hiddenFreeCopy'
 import { guardOthersSettings } from '../src/agentWriteGuard'
 import { runRecordPath } from '../src/runRegistry'
+import { OTHERS_SHUT } from '../src/shellKey'
 import { buildAgentDeny, buildDenyPaths, changedElsewhere, claudeSandboxDenyRead, settingsOfOthers, shutPlacesOfOthers, withOtherVaults, type VisibilityChannel } from '../src/visibility'
 import { makeVault, tempDir } from './helpers'
 
@@ -143,6 +144,19 @@ describe.skipIf(!canRun)('the shell of a session in a vault that hides nothing',
         const shell = (await envFor(vault)).CLAUDE_CODE_SHELL!
         expect(run(shell, `cat "${other}/Open/o.md" "${other}/.claude/worktrees/feat/code.ts"`, vault).out).toBe('OPENCODE')
         expect(run(shell, `cat ${other}/Open/h*.md`, vault).out).toBe('')
+    })
+
+    test("shuts the layouts of the graphs, which name a hidden note, and leaves the calendars' sync state", async () => {
+        const { vault } = two()
+        const layouts = process.env.BISMUTH_LAYOUT_CACHE_DIR || bismuthHome('layout-cache')
+        const sync = join(process.env.BISMUTH_GCAL_DIR || bismuthHome('gcal'), 'sync.json')
+        for (const f of [join(layouts, 'names.json'), sync]) {
+            mkdirSync(dirname(f), { recursive: true })
+            writeFileSync(f, 'NAMES')
+        }
+        const shell = (await envFor(vault)).CLAUDE_CODE_SHELL!
+        expect(run(shell, `cat ${layouts}/*`, vault).out).toBe('')
+        expect(run(shell, `cat ${sync}`, vault).out).toBe('NAMES')
     })
 
     test('holds with very many hidden notes, and in a vault that is a worktree of another', async () => {
@@ -344,7 +358,7 @@ test('where folders are too many as well, that sandbox closes the vault whole an
         const entries = await listOf(vault)
         const denyRead = rules
             ? claudeSandboxDenyRead(entries, vault, 'linux')
-            : ((await heldFor(vault, { platform: 'linux', bwrap: '/bin/false' }))!.settings.sandbox!.filesystem as { denyRead: string[] }).denyRead
+            : ((await heldFor(vault, { platform: 'linux', bwrap: null }))!.settings.sandbox!.filesystem as { denyRead: string[] }).denyRead
         const why = `${width} ${rules}`
         expect(isShut(denyRead, join(other, `f7-${'long name '.repeat(width)}/n.md`)), why).toBe(true)
         expect(isShut(denyRead, realpathSync(chat)), why).toBe(true)
@@ -446,6 +460,12 @@ describe('another agent in a vault that hides nothing', () => {
     })
 })
 
+test.skipIf(!canRun)('no settings of the vault can say that its hooks run in the sandbox already', async () => {
+    const { vault } = two()
+    const held = await heldFor(vault)
+    expect(held?.settings.env).toEqual({ ...held?.env, [OTHERS_SHUT]: '', SANDBOX_RUNTIME: '' })
+})
+
 describe('no shell of its own', () => {
     test('where nothing is hidden elsewhere, the vault hides something itself, or no sandbox starts', async () => {
         const { other, vault } = two()
@@ -466,6 +486,8 @@ test('the stores of the other vault are shut, and those of this one are not', as
     expect(shut).toContain(runRecordPath(other))
     expect(shut).not.toContain(runRecordPath(vault))
     expect(shut).not.toContain(bismuthHome('doctor-backups'))
+    // one folder for all vaults, which only the app reads
+    expect(shut).toContain(process.env.BISMUTH_LAYOUT_CACHE_DIR || bismuthHome('layout-cache'))
     expect(shut.filter(p => p.startsWith(vault))).toEqual([])
 })
 

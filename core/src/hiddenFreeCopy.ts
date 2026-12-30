@@ -172,6 +172,16 @@ const isSoundCopy = (copy: string): boolean => isInOwnFolders(copy) && isOwnFold
 /** Where a copy of either channel is while something in it is removed. No session reads there. */
 export const asideFolder = (): string => join(copiesRoot(), 'aside')
 
+/** {@link asideFolder}, made if it is not there: a sandbox shuts only what is. */
+export function readyAsideFolder(): string {
+    try {
+        mkdirSync(asideFolder(), { recursive: true, mode: 0o700 })
+    } catch {
+        // another user of a shared temp folder may hold that name, and then no copy is put there either
+    }
+    return asideFolder()
+}
+
 /** A new folder in {@link asideFolder}. */
 function asideRoom(): string {
     const folder = asideFolder()

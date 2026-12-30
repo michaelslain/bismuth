@@ -2,8 +2,9 @@
 // The shell of a Claude session in a vault that hides nothing itself. Claude Code's own sandbox is off there: it would
 // hold the network and every write to a list, and ask the person about the rest. Its shell is started through this
 // script instead, which keeps what the other vaults of this computer hide shut and leaves all else as it is: no read or
-// write of a hidden place, and no change of the files that decide what is hidden. The shell alone runs in it, so
-// `bismuth_cli`, the hooks and Claude Code itself see the disk as they do without it.
+// write of a hidden place, and no change of the files that decide what is hidden. The hooks of the settings run in it too,
+// since a script can put one in the `.claude` folder of the vault. `bismuth_cli`, the other MCP servers and Claude Code itself
+// see the disk as they do without it.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, chmodSync, constants, existsSync, globSync, mkdirSync, readFileSync, statSync } from 'node:fs'
@@ -14,7 +15,8 @@ import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
 import { copiesRoot } from './hiddenFreeCopy'
 import { loadedSettings, type Settings, type SettingSource } from './claudeSettings'
-import { closedWhole, foldedOfOthers, hidesAnything, leadsTo, OTHERS_SHUT, realOr, sandboxForms, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers, storesOfOthers, strayCheckOf, vaultsThatHide, type DenyEntry } from './visibility'
+import { OTHERS_SHUT } from './shellKey'
+import { closedWhole, foldInto, foldedOfOthers, hidesAnything, leadsTo, realOr, sandboxForms, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers, storesOfOthers, strayCheckOf, vaultsThatHide, type DenyEntry } from './visibility'
 
 type Env = Record<string, string | undefined>
 
@@ -49,6 +51,28 @@ function shellOf(env: Env, platform: NodeJS.Platform): string | undefined {
     // never a script of this module: a sandbox does not start in another one on macOS
     const isOwn = (path: string) => dirname(dirname(realOr(path))) === realOr(bismuthHome('shell'))
     return [env.CLAUDE_CODE_SHELL, env.SHELL, ...found].find((p): p is string => !!p && /^(bash|zsh)$/.test(basename(p)) && !isOwn(p) && canRun(p))
+}
+
+/**
+ * What `CLAUDE_CODE_SHELL_PREFIX` names: Claude Code gives it the text of each command to run, that of its shell, of a hook
+ * and of an MCP server. The first is in a sandbox already, this one or Claude Code's own. A hook, which alone has both of
+ * the other variables, is run in this one from here, by the `/bin/sh` that Claude Code runs one with. A server runs as it
+ * does without this. `theirs` is a prefix that the person's settings name, which then gets each of them in its place.
+ */
+const prefixScript = (shell: string, script: string, theirs?: string) => {
+    // Claude Code takes what follows the last ` -` for arguments
+    const at = theirs?.lastIndexOf(' -') ?? -1
+    const own = theirs && `${at > 0 ? `${quote(theirs.slice(0, at))} ${theirs.slice(at + 1)}` : quote(theirs)} "$1"`
+    const byShell = `exec ${own || `${quote(shell)} -c "$1"`}`
+    const bySh = `exec ${own || '/bin/sh -c "$1"'}`
+    return [
+        '#!/bin/sh',
+        `[ -n "$${OTHERS_SHUT}$SANDBOX_RUNTIME" ] && ${byShell}`,
+        `[ -n "$CLAUDE_CODE_CHILD_SESSION" ] && [ -n "$CLAUDE_PROJECT_DIR" ] && exec ${quote(script)} -c ${quote(bySh)} sh "$1"`,
+        `[ -n "$CLAUDE_CODE_CHILD_SESSION" ] && ${byShell}`,
+        bySh,
+        '',
+    ].join('\n')
 }
 
 /** What `sandbox-exec` is started with. */
@@ -229,7 +253,7 @@ function shellHome(): string {
 const folderFor = (text: string) => join(realOr(shellHome()), createHash('sha256').update(text).digest('hex').slice(0, 16))
 
 /** The value of {@link OTHERS_SHUT}. */
-const marker = (entries: DenyEntry[]) => ['1', ...secondNamesOfOthers(entries)].join(' ')
+export const shutMarker = (entries: DenyEntry[]) => ['1', ...secondNamesOfOthers(entries)].join(' ')
 
 /** The profile for an agent on macOS that is no Claude session and runs whole under it, in a vault that hides nothing:
  *  kept from what the other vaults hide, for `entries` of `withOtherVaults`. `key` is the same for one that differs in the
@@ -240,7 +264,7 @@ export function profileForOthers(entries: DenyEntry[]): { path: string; key: str
     if (shut.length + kept.length === 0) return undefined
     const text = buildShellProfile(shut, kept, realOr(shellHome()))
     const path = put(folderFor(text), 'profile.sb', text, 0o600)
-    setProfileEnv(path, [`${OTHERS_SHUT}=${marker(entries)}`])
+    setProfileEnv(path, [`${OTHERS_SHUT}=${shutMarker(entries)}`])
     const isStray = strayCheckOf(entries)
     return { path, key: join(folderFor(buildShellProfile(shut.filter(p => !isStray(p)), kept, realOr(shellHome()))), 'profile.sb'), shut }
 }
@@ -277,26 +301,42 @@ export function closedShell(entries: DenyEntry[], vaultRoot: string, { env = pro
     if (shut.length + kept.length === 0) return undefined
     const isMac = platform === 'darwin'
     const settings = loadedSettings(vaultRoot, sources)
+    const held = () => shellThatHolds({ entries, shut, kept, settings, env, platform, bwrap })
     if (hasOwnSandbox(settings, sources?.length ?? 3)) {
         const there = (paths: string[]) => sandboxForms(isMac ? paths : paths.filter(p => existsSync(p)))
         // it goes in one argument with the rules of the session, so where that is too much, folders are closed in place of
         // many files, and then those vaults whole
         const fits = (paths: string[]) => Buffer.byteLength(JSON.stringify(paths)) <= MOST_BYTES
         const stores = storesOfOthers(entries)
-        const choices = [shut, [...foldedOfOthers(entries), ...stores]].map(there)
+        const choices = [shut, foldInto(shut, [...foldedOfOthers(entries), ...stores])].map(there)
         const roots = vaultsThatHide(entries).map(realOr)
         const outside = shut.filter(p => !roots.some(r => isWithin(p, r)))
         const places = choices.find(fits) ?? there([...roots.flatMap(r => closedWhole(r, realOr(vaultRoot))), ...outside, ...stores])
-        return { env: {}, settings: { sandbox: { filesystem: { denyRead: places, denyWrite: [...places, ...there(kept)] } } } }
+        // a hook runs outside that sandbox
+        const { CLAUDE_CODE_SHELL: _, ...env } = held()?.vars ?? {}
+        return { env, settings: { ...(Object.keys(env).length > 0 && { env: { ...env, ...UNMARKED } }), sandbox: { filesystem: { denyRead: places, denyWrite: [...places, ...there(kept)] } } } }
     }
+    const { vars } = held() ?? {}
+    return vars && { env: vars, settings: { env: { ...vars, ...UNMARKED } } }
+}
+
+/** What tells {@link prefixScript} that it is in a sandbox, which no settings of the vault may say. */
+const UNMARKED = { [OTHERS_SHUT]: '', SANDBOX_RUNTIME: '' }
+
+type Held = Required<Omit<ClosedShellOptions, 'sources' | 'bwrap'>> & { bwrap: string | null; entries: DenyEntry[]; shut: string[]; kept: string[]; settings: Settings[] }
+
+/** The variables that hold the shell of a session and its hooks. Undefined where no sandbox starts or it does not hold. */
+function shellThatHolds({ entries, shut, kept, settings, env, platform, bwrap }: Held): { vars: Record<string, string> } | undefined {
+    const isMac = platform === 'darwin'
     // started from such a shell itself, which holds all that it starts: there no script can be written
     if (env[OTHERS_SHUT]) return undefined
     if (!isMac && !(platform === 'linux' && bwrap)) return undefined
     // a variable that the settings name wins over the one the session is started with
-    const shell = shellOf({ ...env, ...Object.assign({}, ...settings.map(s => s.env ?? {})) }, platform)
+    const named: Env = { ...env, ...Object.assign({}, ...settings.map(s => s.env ?? {})) }
+    const shell = shellOf(named, platform)
     if (!shell) return undefined
 
-    const start = `#!/bin/sh\nexport ${OTHERS_SHUT}=${quote(marker(entries))}\nunset CLAUDE_CODE_SHELL\n`
+    const start = `#!/bin/sh\nexport ${OTHERS_SHUT}=${quote(shutMarker(entries))}\nunset CLAUDE_CODE_SHELL CLAUDE_CODE_SHELL_PREFIX\n`
     const home = realOr(shellHome())
     /** The script with this text, once it was tried. */
     const tried = (body: string): string | undefined => {
@@ -326,5 +366,6 @@ export function closedShell(entries: DenyEntry[], vaultRoot: string, { env = pro
         console.warn('[visibility] the shell of this session can read what other vaults hide: the sandbox for it did not start or did not hold')
         return undefined
     }
-    return { env: { CLAUDE_CODE_SHELL: script }, settings: { env: { CLAUDE_CODE_SHELL: script } } }
+    const text = prefixScript(shell, script, named.CLAUDE_CODE_SHELL_PREFIX)
+    return { vars: { CLAUDE_CODE_SHELL: script, CLAUDE_CODE_SHELL_PREFIX: put(folderFor(text), 'run', text, 0o700) } }
 }

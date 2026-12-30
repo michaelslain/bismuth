@@ -14,22 +14,22 @@ import { bismuthHome } from '../bismuthHome'
 import {
     mkdirSync,
     readFileSync,
-    writeFileSync,
-    chmodSync,
     rmSync,
     existsSync,
     realpathSync,
 } from 'node:fs'
+import { writeFileAtomicSync } from '../atomicWrite'
 import { createError } from '../error'
-import { closedToThisShell } from '../visibility'
+import { closedToThisShell, leadsTo } from '../visibility'
 import { withSyncLock } from './lock'
 import { claimsLegacySyncKey } from './sync'
+import { withoutWords } from './map'
 
 export interface SyncLink {
     bismuthId: string
     etag?: string
     updated?: string // remote `updated` at last sync (remote-change detection)
-    sig?: string // content signature at last sync (local-change detection)
+    sig?: string // content signature at last sync (local-change detection), without the event's own words
 }
 
 /** The sync state for ONE calendar base ↔ ONE Google calendar. */
@@ -82,6 +82,15 @@ export function requireOpenManifest(home?: string): void {
  * vault keeps its links + incremental token across the upgrade.
  */
 export function readManifest(home?: string): SyncManifest {
+    const m = readStored(home)
+    // the next write of any calendar, or `clearWords`, takes the words of every event out of the file
+    for (const base of Object.values(m.bases))
+        for (const link of Object.values(base?.links ?? {}))
+            if (typeof link?.sig === 'string') link.sig = withoutWords(link.sig)
+    return m
+}
+
+function readStored(home?: string): SyncManifest {
     try {
         const obj = JSON.parse(
             readFileSync(manifestPath(home), 'utf8'),
@@ -188,13 +197,19 @@ export function gcalAutoSyncEnabled(
 /** Persist the manifest (creating the dir 0700, file 0600). */
 export function writeManifest(m: SyncManifest, home?: string): void {
     mkdirSync(gcalDir(home), { recursive: true, mode: 0o700 })
-    const path = manifestPath(home)
-    writeFileSync(path, JSON.stringify(m, null, 2), { mode: 0o600 })
-    try {
-        chmodSync(path, 0o600)
-    } catch {
-        /* best effort */
-    }
+    // whole or not at all: a half would read as never synced. A link stays one, also while what it leads to is missing
+    const path = leadsTo(manifestPath(home))
+    writeFileAtomicSync(path, JSON.stringify(m, null, 2), { mode: 0o600 })
+}
+
+/** Takes the words of the events out of a stored state that holds them ({@link readManifest}), also when nothing syncs.
+ *  Does nothing while a sync runs: that one writes the state itself. */
+export async function clearWords(home?: string): Promise<void> {
+    const holdsWords = () => Object.values(readStored(home).bases).some(b => Object.values(b?.links ?? {}).some(l => typeof l?.sig === 'string' && withoutWords(l.sig) !== l.sig))
+    if (!holdsWords()) return
+    await withSyncLock(async () => {
+        if (holdsWords()) writeManifest(readManifest(home), home)
+    }, home).catch(e => console.warn('[gcal] the sync state still holds the words of events:', e instanceof Error ? e.message : e))
 }
 
 /** Delete the whole manifest (on disconnect). Never throws. */

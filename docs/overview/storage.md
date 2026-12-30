@@ -127,6 +127,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `layout-cache/` | One JSON layout per graph signature, plus a warm-start seed per vault | Yes; layouts recompute |
 | `daemon/` | Machine identity and daemon state | See [daemon storage](../daemon/storage.md) |
 | `run/` | One record per running core: port, vault, pid, the owner token (mode `0600`) and, when a second core serves the same vault, the other live cores under `others` | Yes while no core is running |
+| `run-shell/` | The same records for the shell of an agent in a vault that hides nothing, with a [key of its own](../vault/visibility.md#the-shell-of-a-vault-that-hides-nothing) in place of the owner token | Yes while no core is running |
 | `logs/app-errors.jsonl` | Every error the app hit (uncaught, caught, and backend `5xx` answers), one JSON line each, each stamped with the build that hit it, read by `bismuth errors`; past 512 KB it keeps its newest entries, at most 500 and at most 256 KB | Yes; `bismuth errors clear` empties it |
 | `gcal/` | Google OAuth credentials, tokens and the sync manifest | Deleting disconnects Google Calendar |
 | `chat/models.json` | The model last used in each chat session | Yes; sessions fall back to their default model |

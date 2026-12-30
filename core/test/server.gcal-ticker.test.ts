@@ -106,7 +106,12 @@ test("a server's Google Calendar auto-sync ticker dies with the server, by stop(
             BISMUTH_APP_PATH: undefined,
         })
 
+        const stored = join(gcalHome, 'sync.json')
+        writeFileSync(stored, JSON.stringify({ bases: { b: { links: { g: { bismuthId: 'r', sig: JSON.stringify(['Dentist', '2026-01-01', '', '', '', '', '', '']) } } } } }))
         kept = createServer({ vault: keptVault, port: 0 })
+        // no word of an event stays in a stored state once the app is open
+        for (let i = 0; i < 100 && readFileSync(stored, 'utf8').includes('Dentist'); i++) await sleep(10)
+        expect(readFileSync(stored, 'utf8')).toContain('sha256:')
         const stopped = createServer({ vault: stoppedVault, port: 0 })
         const disposed = createServer({ vault: disposedVault, port: 0 })
         await stopped.stop(true)

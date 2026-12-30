@@ -66,10 +66,10 @@ An agent of `Home` that names a path in `Work` by itself, with no link, is refus
 - `bismuth` commands and `bismuth_cli` refuse it.
 - The file tools of a Claude chat and of the daemon refuse it, and no search of theirs returns it.
 - The sandbox that a vault with hidden notes of its own gives its sessions closes it to the shell and to the other chat backends.
-- In a vault that hides nothing itself, the shell of a Claude chat and of the daemon is kept out of it as well, and so is opencode, Goose, Gemini, a recent Cline or Hermes on macOS. An opencode that does not say its version runs as in a vault with nothing hidden anywhere. [The shell of a vault that hides nothing](#the-shell-of-a-vault-that-hides-nothing) says what that shell can and cannot do.
+- In a vault that hides nothing itself, the shell of a Claude chat and of the daemon is kept out of it as well, and so are a Codex chat, and opencode, Goose, Gemini, a recent Cline or Hermes on macOS. Codex keeps the hooks, plugins, network and folders you gave it. An opencode that does not say its version runs as in a vault with nothing hidden anywhere. [The shell of a vault that hides nothing](#the-shell-of-a-vault-that-hides-nothing) says what that shell can and cannot do.
 - The file tools of a Claude chat and of the daemon refuse a change of another vault's settings that would change what is hidden there, in any permission mode. All else in those settings can be changed.
 - The copies of `Work` that its agents work in, in the temp folder, are closed to the agents of `Home`, and so are copies that were made before a vault was renamed or moved.
-- A second name of a hidden note (a hard link) in a folder outside every vault is refused to a `bismuth` command that is given its path, such as `render`. The Read tool and the shell open it.
+- A second name of a hidden note (a hard link) in a folder outside every vault is refused to a `bismuth` command, a file tool or a shell command of Claude that is given its path. A search or a program that finds the name by itself, as `Grep` or `grep -r` in that folder does, opens it, since a refusal would close the whole folder.
 
 What counts as hidden there:
 
@@ -93,7 +93,7 @@ The shell of a Claude session in a vault that hides nothing, beside another vaul
 - The notes and chats that the other vault hides, with the records of its daemon runs. They can neither be read nor written, moved or linked.
 - The copies of that vault that its agents work in.
 - Writing the settings of that vault, which say what is hidden, and the rules its sessions start with. The agent's file tools can change them, all but what they hide.
-- What Bismuth keeps of that vault outside it: its summaries, page and handwriting texts, search indexes, records of moves and of saves during a run, and app key.
+- What Bismuth keeps of that vault outside it: its summaries, page and handwriting texts, search indexes, records of moves and of saves during a run, and app key. The app's folder of graph layouts, one for all vaults, is closed too. The shell has a key of its own, with which `bismuth` commands reach the app and hold it to the rules of an agent.
 
 The network, your other files, git, and programs and apps the agent starts work as they do with no sandbox. These do not:
 
@@ -104,9 +104,9 @@ The network, your other files, git, and programs and apps the agent starts work 
 
 What holds hidden text among much else stays open to the shell, because closing it would take the rest away too: the git history of the other vault, what else is in its git worktrees, the error log and the doctor's backups.
 
-The sandbox is macOS's own, and `bwrap` (bubblewrap) on Linux. Where none starts, such as on Windows or a Linux without `bwrap`, or where it does not keep a hidden file shut when it is tried, the shell runs as it is (so does a Linux that starts no sandbox inside another, from about 1,000 hidden notes on), and only the file tools and the `bismuth` commands are held. Bismuth's log says so. With Claude Code's own sandbox switched on in your settings, that one closes the hidden places in its place, and what your settings let run outside it does.
+The sandbox is macOS's own, and `bwrap` (bubblewrap) on Linux. Where none starts, such as on Windows or a Linux without `bwrap`, or where it does not keep a hidden file shut when it is tried, the shell runs as it is (so does a Linux that starts no sandbox inside another, from about 1,000 hidden notes on), and only the file tools and the `bismuth` commands are held. Bismuth's log says so. With Claude Code's own sandbox switched on in your settings, that one closes the hidden places to the shell in its place, and what your settings let run outside it does.
 
-An app that the agent opens, a tool server and a Claude Code hook run outside this sandbox, one that the agent wrote in its own vault too. On Linux a command that is still running when you save a hidden note can read that note until it ends, one that locks and unlocks a folder of the notes over and over can open it to another, a folder around the other vault, its chats or the temp folder can be renamed, which puts the notes where Bismuth does not know them, and where the settings of that vault are in a link or in an older `settings.yaml`, a new `.settings` can be put there. Where Bismuth runs as root, as in a container, a command that looks through other processes can read past the sandbox. Hiding is [a boundary for Bismuth's own agents](#what-does-visibility-protect-and-what-does-it-not), not a lock.
+A Claude Code hook that is one command line runs inside this sandbox as well. An app that the agent opens, a tool server, a hook with `args` and an `apiKeyHelper` run outside it, one that the agent wrote in its own vault too. On Linux a command that is still running when you save a hidden note can read that note until it ends, one that locks and unlocks a folder of the notes over and over can open it to another, a folder around the other vault, its chats or the temp folder can be renamed, which puts the notes where Bismuth does not know them, and where the settings of that vault are in a link or in an older `settings.yaml`, a new `.settings` can be put there. Where Bismuth runs as root, as in a container, a command that looks through other processes can read past the sandbox. Hiding is [a boundary for Bismuth's own agents](#what-does-visibility-protect-and-what-does-it-not), not a lock.
 
 ## How does inheritance work?
 

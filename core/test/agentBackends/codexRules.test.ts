@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { join } from 'node:path'
 import { tempDir } from '../helpers'
 import { codexConfinementArgs, resolveConfinement, type Confinement } from '../../src/agentBackends/confinement'
+import { codexWorkspace } from '../../src/agentBackends/codexWorkspace'
 import { useTempHome } from '../support/tempHome'
 
 useTempHome()
@@ -149,6 +150,64 @@ describe('resolveConfinement for codex', () => {
         expect(rulesIn(daemon)).toContain(`"${join(vault, '.settings')}"="read"`)
     })
 
+    onLinux('a chat of a vault that hides nothing is kept from what another vault hides, and from nothing else', async () => {
+        const other = vaultWith({ 'theirs.md': HIDDEN, 'open.md': 'x', '.settings': 'folderVisibility:\n  Private: hidden\n', 'Private/in.md': 'x' })
+        const vault = vaultWith({ 'mine.md': 'x' })
+        const more = realpathSync(tempDir('codex-more-'))
+        writeFileSync(join(machine, 'vaults.json'), JSON.stringify([vault, other]))
+        const home = realpathSync(tempDir('codex-home-'))
+        writeFileSync(join(home, 'config.toml'), `[sandbox_workspace_write]\nnetwork_access = true\nexclude_slash_tmp = true\nwritable_roots = [${JSON.stringify(more)}, ${JSON.stringify(join(other, 'Private'))}]\n`)
+        const c = await resolveConfinement('codex', vault, bwrapCodex(), { ...process.env, CODEX_HOME: home })
+        expect(c.kind === 'codex' && c.elsewhere).toBe(true)
+        const rules = rulesIn(c)
+        expect(rules).toContain(`"${join(other, 'theirs.md')}"="none"`)
+        expect(rules).toContain(`"${join(other, 'Private')}"="none"`)
+        expect(rules).toContain(`"${join(other, '.settings')}"="read"`)
+        expect(rules).not.toContain('open.md')
+        // what the person set for the sandbox this one takes the place of
+        expect(rules).toContain(`"${more}"="write"`)
+        expect(rules).toContain('":slash_tmp"="read"')
+        expect(rules).toContain('network={enabled=true}')
+        expect(rules).not.toContain(`"${join(other, 'Private')}"="write"`)
+        expect(existsSync(join(vault, '.daemon'))).toBe(false)
+        expect(c.kind === 'codex' && c.args.join(' ')).not.toMatch(/hooks|plugins|notify|mcp_servers/)
+    })
+
+    onLinux('a folder that no rule can name leaves the rest closed', async () => {
+        const other = vaultWith({ 'theirs.md': HIDDEN })
+        const vault = vaultWith({ 'mine.md': 'x' })
+        writeFileSync(join(machine, 'vaults.json'), JSON.stringify([vault, other]))
+        const home = realpathSync(tempDir('codex-home-'))
+        writeFileSync(join(home, 'config.toml'), `[sandbox_workspace_write]\nwritable_roots = ["/tmp/proj [old]", "/tmp"]\n`)
+        const rules = rulesIn(await resolveConfinement('codex', vault, bwrapCodex(), { ...process.env, CODEX_HOME: home }))
+        expect(rules).toContain(`"${join(other, 'theirs.md')}"="none"`)
+        expect(rules).toContain('"/tmp"="write"')
+        expect(rules).not.toContain('old')
+    })
+
+    onLinux('a name that codex takes no rule for leaves the rest closed', async () => {
+        const other = vaultWith({ 'theirs.md': HIDDEN, 'q[1].md': HIDDEN })
+        const vault = vaultWith({ 'mine.md': 'x' })
+        writeFileSync(join(machine, 'vaults.json'), JSON.stringify([vault, other]))
+        const bin = join(realpathSync(tempDir('codex-rules-bin-')), 'codex')
+        writeFileSync(bin, `#!/bin/sh\ncase "$*" in *'[[]'*) exit 9;; esac\nexec '${bwrapCodex()}' "$@"\n`)
+        chmodSync(bin, 0o755)
+        const rules = rulesIn(await resolveConfinement('codex', vault, bin))
+        expect(rules).toContain(`"${join(other, 'theirs.md')}"="none"`)
+        expect(rules).not.toContain('q[')
+    })
+
+    onLinux('such a chat starts as it is where no other vault hides anything, or where the sandbox does not hold', async () => {
+        const vault = vaultWith({ 'mine.md': 'x' })
+        writeFileSync(join(machine, 'vaults.json'), JSON.stringify([vault, vaultWith({ 'open.md': 'x' })]))
+        expect((await resolveConfinement('codex', vault, bwrapCodex())).kind).toBe('open')
+        writeFileSync(join(machine, 'vaults.json'), JSON.stringify([vault, vaultWith({ 'theirs.md': HIDDEN })]))
+        const bin = join(realpathSync(tempDir('codex-rules-bin-')), 'codex')
+        writeFileSync(bin, '#!/bin/sh\nexit 9\n')
+        chmodSync(bin, 0o755)
+        expect((await resolveConfinement('codex', vault, bin)).kind).toBe('open')
+    })
+
     onLinux("a daemon's refusal does not speak of a chat", async () => {
         const vault = vaultWith({ 'h.md': HIDDEN })
         const bin = join(realpathSync(tempDir('codex-rules-bin-')), 'codex')
@@ -161,5 +220,16 @@ describe('resolveConfinement for codex', () => {
             expect(c.message).not.toContain('chat')
         }
         expect(readFileSync(join(vault, 'h.md'), 'utf8')).toBe(HIDDEN)
+    })
+})
+
+describe('codexWorkspace', () => {
+    test('takes the settings of a project only when the person trusts it', () => {
+        const vault = vaultWith({ '.codex/config.toml': '[sandbox_workspace_write]\nnetwork_access = true\nwritable_roots = ["../out"]\n' })
+        const home = realpathSync(tempDir('codex-home-'))
+        const env = { CODEX_HOME: home, HOME: home }
+        expect(codexWorkspace(vault, env, home)).toEqual({ network: false, writable: [], readOnlyTemp: [] })
+        writeFileSync(join(home, 'config.toml'), `[projects.${JSON.stringify(vault)}]\ntrust_level = "trusted"\n[sandbox_workspace_write]\nexclude_tmpdir_env_var = true\n`)
+        expect(codexWorkspace(vault, env, home)).toEqual({ network: true, writable: [join(vault, 'out')], readOnlyTemp: [':tmpdir'] })
     })
 })

@@ -15,12 +15,13 @@ import { realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { removeEnvVar, spawnWithCurrentEnv } from './processEnv'
 import { runRegistryDir } from './runRegistry'
+import { isShellKey, isShellRoute } from './shellKey'
 
 /** Which caller a request identifies as, resolved by {@link resolveRequestChannel}. */
 export type RequestChannel = 'owner' | 'chat' | 'daemon'
 
 const TOKEN_HEADER = 'x-bismuth-token'
-const CHANNEL_HEADER = 'x-bismuth-channel'
+export const CHANNEL_HEADER = 'x-bismuth-channel'
 
 /** True when `presented` is `token`, compared in constant time (both are hashed first, so a
  *  different length leaks nothing). An empty `token` matches nothing. */
@@ -125,14 +126,23 @@ export function resolveRequestChannel(
     return channel === 'chat' ? 'chat' : 'daemon'
 }
 
+/** The channel of a request with the key of an agent's shell: the person's own on the few routes of its CLI, `chat` on any
+ *  other, and `daemon` where it says so. */
+export function shellChannel(headers: Pick<Headers, 'get'>, method: string, pathname: string): RequestChannel {
+    const channel = headers.get(CHANNEL_HEADER)
+    if (channel === 'chat' || channel === 'daemon') return channel
+    return isShellRoute(method, pathname) ? 'owner' : 'chat'
+}
+
 /** Set on every GET answered to an agent channel, naming it: the CLI takes an answer without it for one from a
  *  core that filters fewer routes than server/agentRoutes.ts lists. */
 export const FILTERED_HEADER = 'x-bismuth-filtered'
 
 /** The channel a request that already passed the access gate asks as, for code that holds no token: an agent's key
  *  is always chat, and `X-Bismuth-Channel` lowers the owner's credential. */
-export function claimedChannel(headers: Pick<Headers, 'get'>): RequestChannel {
+export function claimedChannel(headers: Pick<Headers, 'get'>, method: string, pathname: string): RequestChannel {
     if (headers.get(AGENT_KEY_HEADER) !== null) return 'chat'
+    if (isShellKey(headers.get(TOKEN_HEADER))) return shellChannel(headers, method, pathname)
     const channel = headers.get(CHANNEL_HEADER)
     return channel === 'chat' || channel === 'daemon' ? channel : 'owner'
 }

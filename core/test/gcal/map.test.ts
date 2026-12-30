@@ -200,6 +200,15 @@ test('signature changes iff a synced field changes', () => {
     ).not.toBe(a)
 })
 
+test('a change of any one field gives another signature', () => {
+    const m = { title: 'X', date: '2026-06-24', startTime: '09:00', endTime: '10:00', location: 'L', description: 'D', category: 'A', recurrence: { type: 'daily', startDate: '2026-06-24', seriesId: 's' } } as Parameters<typeof signature>[0]
+    const changed = { title: 'Y', date: '2026-06-25', startTime: '09:01', endTime: '10:01', location: 'M', description: 'E', category: 'B', recurrence: { type: 'daily', startDate: '2026-06-25', seriesId: 's' } }
+    for (const [field, value] of Object.entries(changed)) {
+        expect(signature({ ...m, [field]: value } as typeof m), field).not.toBe(signature(m))
+        expect(signature({ ...m, [field]: undefined } as unknown as typeof m), field).not.toBe(signature(m))
+    }
+})
+
 test('buildNote mirrors the calendar-base column set with the given id', () => {
     const note = buildNote('bid-1', {
         title: 'X',

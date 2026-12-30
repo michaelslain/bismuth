@@ -144,9 +144,11 @@ export function eventFieldsOf(note: Record<string, unknown>): MappedEvent {
     }
 }
 
-/** A stable content signature of the synced fields (recurrence sans seriesId), to detect local edits. */
+/** A stable content signature of the synced fields (recurrence sans seriesId), to detect local edits. It says nothing of the
+ *  event but its series and whether it had a category, which {@link lastSynced} reads back: the sync state is one file for
+ *  every vault, and a calendar of one of them may be hidden. */
 export function signature(m: MappedEvent): string {
-    return JSON.stringify([
+    return wordless([
         m.title,
         m.date,
         m.startTime ?? '',
@@ -156,6 +158,26 @@ export function signature(m: MappedEvent): string {
         recurrenceSignature(m.recurrence),
         m.category ?? '',
     ])
+}
+
+/** The fields as a signature: a hash of all of them, then the series and a mark for a category in the places they have in `fields`. */
+const wordless = (fields: string[]): string =>
+    JSON.stringify([HASHED + createHash('sha256').update(JSON.stringify(fields)).digest('hex'), '', '', '', '', '', fields[6] ?? '', fields[7] ? CATEGORY : ''])
+
+const HASHED = 'sha256:'
+const CATEGORY = 'set'
+
+/** A stored signature as {@link signature} writes it now. One that holds the fields themselves becomes the very signature
+ *  those fields have, so an event that did not change still reads as unchanged; anything else stays as it is. */
+export function withoutWords(sig: string): string {
+    try {
+        const s = JSON.parse(sig) as unknown
+        if (!Array.isArray(s) || s.length === 0 || !s.every(f => typeof f === 'string')) return sig
+        const isHashed = s.length === 8 && /^sha256:[0-9a-f]{64}$/.test(s[0]) && s.slice(1, 6).every(f => f === '')
+        return isHashed ? sig : wordless(s)
+    } catch {
+        return sig
+    }
 }
 
 /** YYYY-MM-DD one day after `date` (Google all-day `end.date` is exclusive). */
@@ -197,13 +219,13 @@ export function toGoogle(
 
 /** What of the last synced state is read back from its signature: the series it had, and what a patch
  *  has to remove by name. */
-export function lastSynced(sig: string | undefined): { repeated: boolean; category: string; recurrence?: Recurrence } {
+export function lastSynced(sig: string | undefined): { repeated: boolean; hadCategory: boolean; recurrence?: Recurrence } {
     try {
         const s = JSON.parse(sig ?? '') as unknown[]
         const recurrence = recurrenceOfSignature(String(s[6] ?? ''))
-        return { repeated: !!s[6], category: String(s[7] ?? ''), recurrence }
+        return { repeated: !!s[6], hadCategory: !!s[7], recurrence }
     } catch {
-        return { repeated: false, category: '' }
+        return { repeated: false, hadCategory: false }
     }
 }
 
@@ -225,6 +247,6 @@ export function toGooglePatch(
     body.end = { ...unused, ...(body.end as object) }
     const last = lastSynced(lastSig)
     if (!m.recurrence && last.repeated) body.recurrence = []
-    if (body.colorId === undefined && last.category) body.colorId = null
+    if (body.colorId === undefined && last.hadCategory) body.colorId = null
     return body
 }

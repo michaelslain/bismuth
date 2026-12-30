@@ -256,6 +256,8 @@ interface CodexExecArgsInput {
     /** Codex's own permission profile denying the vault's hidden files (confinement.ts), in place of
      *  `--sandbox workspace-write`: the two set the same thing, so only one is ever passed. */
     confinementArgs?: string[]
+    /** What the model is told of that profile, in place of codex's own words for it. */
+    confinementTold?: string
     /** In a vault with hidden files: the `--config` args that wrap or disable every MCP server and
      *  the `notify` program (mcpConfinement.ts). They replace `mcpServers`, which they carry. */
     mcpConfinedArgs?: string[]
@@ -294,13 +296,11 @@ export function buildCodexExecArgs(a: CodexExecArgsInput): string[] {
     args.push('--config', 'approval_policy="never"')
     // The instructions every backend shares (chatInstructions.ts), on every call, new and resume:
     // codex exec has no system-prompt flag, and `developer_instructions` is the string key it reads.
-    if (!a.leanBase)
-        args.push(
-            '--config',
-            `developer_instructions=${tomlString(
-                chatInstructions(a.cwd, a.lineRefNote, personalityCharsFor(a.window)),
-            )}`,
-        )
+    const told = [
+        ...(a.leanBase ? [] : [chatInstructions(a.cwd, a.lineRefNote, personalityCharsFor(a.window))]),
+        ...(a.confinementTold ? [a.confinementTold] : []),
+    ]
+    if (told.length > 0) args.push('--config', `developer_instructions=${tomlString(told.join('\n\n'))}`)
     if (a.threadId) args.push('resume', a.threadId)
     for (const p of a.imagePaths) args.push('--image', p)
     return args
@@ -584,7 +584,7 @@ async function runTurn(
 
     const mcpServers = oneTurn ? [] : buildMcpServers(s.cwd)
     let mcpConfinedArgs: string[] | undefined
-    if (confinement.kind === 'codex') {
+    if (confinement.kind === 'codex' && !confinement.elsewhere) {
         // What codex starts outside its sandbox runs behind the same hidden set, or not at all.
         const extras = await codexConfinedExtras({
             bin: s.bin,
@@ -633,6 +633,7 @@ async function runTurn(
         leanArgs,
         leanBase,
         confinementArgs: confinement.kind === 'codex' ? confinement.args : undefined,
+        confinementTold: confinement.kind === 'codex' ? confinement.told : undefined,
         mcpConfinedArgs,
     })
 

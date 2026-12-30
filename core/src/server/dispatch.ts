@@ -23,7 +23,7 @@ export async function dispatchRoute(
         return withCors(error('not found', 404), req)
     }
 
-    const channel = req.method === 'GET' ? claimedChannel(req.headers) : 'owner'
+    const channel = req.method === 'GET' ? claimedChannel(req.headers, req.method, url.pathname) : 'owner'
     const refused = await refuseAgentGet(cfg.vault, url.pathname, channel)
     if (refused) return withCors(refused, req)
 

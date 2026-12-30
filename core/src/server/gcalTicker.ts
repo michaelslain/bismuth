@@ -3,7 +3,7 @@
 import type { AppConfig } from '../settings'
 import { status as gcalStatus, sync as gcalSync } from '../gcal'
 import { listGcalSyncTargets } from '../gcal/discover'
-import { gcalAutoSyncEnabled } from '../gcal/manifest'
+import { clearWords, gcalAutoSyncEnabled } from '../gcal/manifest'
 import { beginLongUserWrite } from '../daemonRuns/userWrites'
 import { gcalConnectionArgs, legacyGcalConfig } from '../routes/gcal'
 import type { CoreConfig } from '../server'
@@ -48,6 +48,7 @@ export function startGcalTicker(
     // must never sync unattended. See gcalAutoSyncEnabled (core/src/gcal/manifest.ts).
     let gcalAutoSyncAt = 0
     let gcalAutoSyncRunning = false
+    if (gcalAutoSyncEnabled()) void clearWords()
     const gcalTicker = gcalAutoSyncEnabled()
         ? setInterval(() => {
               if (gcalAutoSyncRunning || !gcalStatus().connected) return

@@ -122,7 +122,7 @@ export function handleUpgrade(
 ): Response | undefined {
     const { cfg, effectiveMemoryDir } = deps
     // The sockets are the person's alone: a shell, a chat and a window (agentRoutes.ts lists them as owner).
-    if (SOCKETS.has(url.pathname) && claimedChannel(req.headers) !== 'owner')
+    if (SOCKETS.has(url.pathname) && claimedChannel(req.headers, req.method, url.pathname) !== 'owner')
         return withCors(error('forbidden', 403), req)
     // Terminal WebSocket upgrade.
     if (req.method === 'GET' && url.pathname === '/terminal') {

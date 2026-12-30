@@ -12,10 +12,12 @@
 // One rule governs the cleanup below: a record is only ever DELETED on proof its owner is dead.
 // See the block comment above readRunRecords.
 import { bismuthHome } from './bismuthHome'
-import { join, resolve } from 'node:path'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { mkdirSync, readdirSync, realpathSync, unlinkSync } from 'node:fs'
+import { readPlainSync } from '../../memory/src/plainFile'
 import { writeFileAtomicSync } from './atomicWrite'
 import { pidAlive } from './daemonState'
+import { OTHERS_SHUT, shellKey } from './shellKey'
 import { isTempPath } from './tempPath'
 
 /** One running-core record: which port serves which vault (+ pid, for future liveness checks).
@@ -39,6 +41,10 @@ export function runRegistryDir(): string {
     return process.env.BISMUTH_RUN_DIR || bismuthHome('run')
 }
 
+/** Beside {@link runRegistryDir}: the same records with a key for the shell of an agent in place of each token
+ *  (shellKey.ts). Such a shell is kept from the other folder. */
+export const shellRegistryDir = (): string => (process.env.BISMUTH_RUN_DIR ? `${process.env.BISMUTH_RUN_DIR}-shell` : bismuthHome('run-shell'))
+
 /** Stable per-vault filename (base64url of the absolute vault path), so relaunching the same vault
  *  overwrites its own record rather than piling up stale ones. */
 export function runKey(vault: string): string {
@@ -52,24 +58,33 @@ export function runRecordPath(vault: string): string {
     return join(runRegistryDir(), `${runKey(vault)}.json`)
 }
 
+/** Path of this vault's record for the shells of agents. */
+export const shellRecordPath = (vault: string): string => join(shellRegistryDir(), `${runKey(vault)}.json`)
+
+/** `rec` as the shells of agents get it. */
+const forShells = (rec: RunRecord): RunRecord => {
+    const keyed = <T extends { token?: string }>(r: T): T => (r.token === undefined ? r : { ...r, token: shellKey(r.token) })
+    return { ...keyed(rec), ...(rec.others && { others: rec.others.map(keyed) }) }
+}
+
 let cleanupVault: string | null = null
 let cleanupInstalled = false
-/** The live record this core's write replaced: another core already serving the same vault. */
-let replacedRecord: RunRecord | null = null
+/** The live record this core's write replaced, by its file: another core already serving the same vault. */
+const replacedRecords = new Map<string, RunRecord | null>()
 
 /** The raw text of `file`, or null when it cannot be read. */
 function readText(file: string): string | null {
     try {
-        return readFileSync(file, 'utf8')
+        return readPlainSync(file)
     } catch {
         return null
     }
 }
 
-/** The record on disk for `vault`, or null when missing or unreadable. */
-function readRunRecordFile(vault: string): RunRecord | null {
+/** The record in `file`, or null when missing or unreadable. */
+function readRunRecordFile(file: string): RunRecord | null {
     try {
-        const rec = JSON.parse(readFileSync(runRecordPath(vault), 'utf8')) as RunRecord
+        const rec = JSON.parse(readPlainSync(file)) as RunRecord
         return rec && typeof rec.pid === 'number' && typeof rec.port === 'number' ? rec : null
     } catch {
         return null
@@ -100,12 +115,17 @@ function promoteLiveOther(rec: RunRecord): RunRecord | null {
  *  remembers it: on exit it puts that record back when its core is still alive, so the app that
  *  keeps running stays reachable. */
 export function writeRunRecord(rec: RunRecord): void {
+    // each by itself: a core that the shell of an agent starts can write the second alone
+    writeRecordTo(runRecordPath(rec.vault), rec)
+    writeRecordTo(shellRecordPath(rec.vault), forShells(rec))
+}
+
+function writeRecordTo(file: string, rec: RunRecord): void {
     try {
-        const dir = runRegistryDir()
-        mkdirSync(dir, { recursive: true })
-        const file = runRecordPath(rec.vault)
-        const prior = readRunRecordFile(rec.vault)
-        replacedRecord = prior && prior.pid !== rec.pid && pidAlive(prior.pid) ? prior : null
+        mkdirSync(dirname(file), { recursive: true })
+        const prior = readRunRecordFile(file)
+        const replacedRecord = prior && prior.pid !== rec.pid && pidAlive(prior.pid) ? prior : null
+        replacedRecords.set(file, replacedRecord)
         const others = [
             ...(replacedRecord
                 ? [{ port: prior!.port, pid: prior!.pid, token: prior!.token }]
@@ -130,8 +150,9 @@ export function writeRunRecord(rec: RunRecord): void {
         if (!cleanupInstalled) {
             cleanupInstalled = true
             const clean = () => {
-                if (cleanupVault)
-                    releaseRunRecord(cleanupVault, process.pid, replacedRecord)
+                if (!cleanupVault) return
+                for (const at of [runRecordPath(cleanupVault), shellRecordPath(cleanupVault)])
+                    releaseRecordAt(at, process.pid, replacedRecords.get(at) ?? null)
             }
             process.on('exit', clean)
             for (const sig of ['SIGINT', 'SIGTERM'] as const)
@@ -169,16 +190,17 @@ export function releaseRunRecord(
     pid: number,
     previous: RunRecord | null = null,
 ): void {
-    const text = readText(runRecordPath(vault))
-    const current = readRunRecordFile(vault)
+    releaseRecordAt(runRecordPath(vault), pid, previous)
+    releaseRecordAt(shellRecordPath(vault), pid, previous && forShells(previous))
+}
+
+function releaseRecordAt(file: string, pid: number, previous: RunRecord | null): void {
+    const text = readText(file)
+    const current = readRunRecordFile(file)
     if (current && current.pid !== pid) return
     if (previous && previous.pid !== pid && pidAlive(previous.pid)) {
         try {
-            writeFileAtomicSync(
-                runRecordPath(vault),
-                JSON.stringify(previous, null, 2),
-                { mode: 0o600 },
-            )
+            writeFileAtomicSync(file, JSON.stringify(previous, null, 2), { mode: 0o600 })
             return
         } catch {
             /* fall through to delete our own */
@@ -187,10 +209,10 @@ export function releaseRunRecord(
     if (current) {
         const next = promoteLiveOther(current)
         // A record another core rewrote since the read is newer: it is left as written.
-        if (next && readText(runRecordPath(vault)) !== text) return
+        if (next && readText(file) !== text) return
         if (next) {
             try {
-                writeFileAtomicSync(runRecordPath(vault), JSON.stringify(next, null, 2), {
+                writeFileAtomicSync(file, JSON.stringify(next, null, 2), {
                     mode: 0o600,
                 })
                 return
@@ -198,13 +220,18 @@ export function releaseRunRecord(
                 /* fall through to delete */
             }
         }
-        deleteRunRecord(vault)
+        deleteRecordAt(file)
     }
 }
 
 export function deleteRunRecord(vault: string): void {
+    deleteRecordAt(runRecordPath(vault))
+    deleteRecordAt(shellRecordPath(vault))
+}
+
+function deleteRecordAt(file: string): void {
     try {
-        unlinkSync(runRecordPath(vault))
+        unlinkSync(file)
     } catch {
         /* already gone */
     }
@@ -231,8 +258,8 @@ export function deleteRunRecord(vault: string): void {
 // the seconds, so a capped drain made each of ~165 successive CLI calls pay the full multi-second
 // stall instead of one call paying it once. unlinkSync is the cheap part; let it finish.
 
-/** True when the registry folder exists but this process may not list it (EPERM or EACCES): the OS
- *  sandbox a restricted vault's agent shell runs in denies the whole folder, because each record
+/** True when the registry folder exists but this process may not list it (EPERM or EACCES), and that for the shells of
+ *  agents gives it no record either: the OS sandbox a restricted vault's agent shell runs in denies the whole folder, because each record
  *  carries an owner token (visibility.ts's `buildSandboxDenyPaths`). {@link readRunRecords} still
  *  returns `[]` there, so a caller that must tell "denied" from "no core running" asks this. */
 export function runRegistryBlocked(): boolean {
@@ -240,16 +267,34 @@ export function runRegistryBlocked(): boolean {
         readdirSync(runRegistryDir())
         return false
     } catch (e) {
+        // that shell runs all that a command needs besides the app, so only the app can be missing
+        if (process.env[OTHERS_SHUT] || readRecordsIn(shellRegistryDir()).length > 0) return false
         const code = (e as { code?: string })?.code
         return code === 'EPERM' || code === 'EACCES'
     }
 }
 
-/** All current, LIVE records. A record whose pid is dead is filtered out AND unlinked from disk;
+/** Whether this process may be a shell of an agent, for which the folder of the tokens is shut: it cannot be listed, or
+ *  looks empty. */
+function isKeptFromTokens(): boolean {
+    if (process.env[OTHERS_SHUT] || process.env.SANDBOX_RUNTIME) return true
+    try {
+        readdirSync(runRegistryDir())
+        return false
+    } catch (e) {
+        return ['EPERM', 'EACCES'].includes((e as { code?: string })?.code ?? '')
+    }
+}
+
+/** All current, LIVE records: with the owner tokens, or with the keys for the shell of an agent in such a shell. A record whose pid is dead is filtered out AND unlinked from disk;
  *  everything else is returned as-is (including temp-path vaults — a live core is a live core).
  *  Tolerant: a missing dir or a malformed file is skipped, never thrown. */
 export function readRunRecords(): RunRecord[] {
-    const dir = runRegistryDir()
+    const found = readRecordsIn(runRegistryDir())
+    return found.length > 0 || !isKeptFromTokens() ? found : readRecordsIn(shellRegistryDir())
+}
+
+function readRecordsIn(dir: string): RunRecord[] {
     let names: string[]
     try {
         names = readdirSync(dir).filter(n => n.endsWith('.json'))

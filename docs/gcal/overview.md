@@ -179,7 +179,7 @@ Everything durable sits outside the vault in `~/.bismuth/gcal/`, or the director
 | File | Contents |
 |---|---|
 | `state.json` (mode `0600`) | client ID and secret, refresh token, account, time zone, connect time |
-| `sync.json` (mode `0600`) | per calendar: last sync time, Google calendar ID, sync token, and links from a Google event ID to `{bismuthId, etag, updated, sig}` |
+| `sync.json` (mode `0600`) | per calendar: last sync time, Google calendar ID, sync token, and links from a Google event ID to `{bismuthId, etag, updated, sig}`. `sig` is a hash of the event, with its series and whether it has a category; no title, place or description is in the file |
 | `sync.lock` | a cross-process advisory lock taken with an exclusive create |
 
 The manifest key is `<realpath of the vault>::<base path>`, so a copy of a vault gets its own empty entry and never shares links with the original. An entry written before keys were namespaced is claimed, by moving it to the namespaced key, only when `BISMUTH_APP_PATH` is set, which the installed app's sidecar does. The links are kept out of the base file so rewriting the file never touches them.

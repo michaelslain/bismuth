@@ -11,17 +11,23 @@ import {
     writeFileSync,
     readFileSync,
     statSync,
+    lstatSync,
+    renameSync,
+    symlinkSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { syncEvents } from '../../src/gcal/sync'
 import { parseBaseFile } from '../../src/bases/parse'
 import { reassemble } from '../../src/bases/rowOps'
 import {
+    clearWords,
     readManifest,
     writeManifest,
     manifestKey,
     type SyncManifest,
 } from '../../src/gcal/manifest'
+import { eventFieldsOf } from '../../src/gcal/map'
+import { recurrenceSignature } from '../../src/gcal/recurrence'
 import type { Row } from '../../src/bases/types'
 
 const realFetch = globalThis.fetch
@@ -763,4 +769,90 @@ test('an app edit made while the sync talks to Google is kept, and the pulled ch
     expect(next.pushedNew).toBe(1)
     expect(next.pushedUpdate).toBe(1)
     expect(g.events.get('g-b').summary).toBe('Beta (app)')
+})
+
+// ---- the sync state holds no words of an event ----
+const manifestText = () => readFileSync(join(home, '.bismuth', 'gcal', 'sync.json'), 'utf8')
+
+/** Puts the state back as it was written with the events' own words in it. */
+function withWords() {
+    const m = JSON.parse(manifestText()) as SyncManifest
+    const rows = new Map(readRows().map(n => [String(n.id), n]))
+    for (const link of Object.values(m.bases[manifestKey(vault, 'cal.md')].links)) {
+        const f = eventFieldsOf(rows.get(link.bismuthId)!)
+        link.sig = JSON.stringify([f.title, f.date, f.startTime ?? '', f.endTime ?? '', f.location ?? '', f.description ?? '', recurrenceSignature(f.recurrence), f.category ?? ''])
+    }
+    writeFileSync(join(home, '.bismuth', 'gcal', 'sync.json'), JSON.stringify(m))
+}
+
+const DAILY = { type: 'daily', startDate: '2026-06-24', seriesId: 's1' }
+const wordy = [
+    { id: 'aaaa1', title: 'Dentist', date: '2026-06-24', startTime: '14:00', endTime: '15:00', location: 'Elm street', description: 'bring the letter', category: 'Health', localUpdated: at(1) },
+    { id: 'aaaa2', title: 'Pills', date: '2026-06-24', recurrence: DAILY, localUpdated: at(1) },
+    { id: 'aaaa3', title: 'Lunch', date: '2026-06-25', localUpdated: at(1) },
+]
+const WORDS = ['Dentist', 'Elm street', 'bring the letter', 'Health', 'Pills', 'Lunch']
+
+test('the sync state holds none of the words of an event', async () => {
+    writeBase(wordy)
+    expect((await run()).pushedNew).toBe(3)
+    for (const word of WORDS) expect(manifestText()).not.toContain(word)
+})
+
+test('a state with the words in it reads as in sync: nothing is pushed, pulled, doubled or deleted, and the words are gone', async () => {
+    writeBase(wordy)
+    await run()
+    withWords()
+    for (const word of WORDS) expect(manifestText()).toContain(word)
+    const rows = readRows()
+    const events = structuredClone(Array.from(g.events.values()))
+    const calls = { ...g.calls }
+    expect(await run()).toMatchObject({ pulledNew: 0, pulledUpdate: 0, pushedNew: 0, pushedUpdate: 0, deletedLocal: 0, deletedRemote: 0, conflicts: 0, failed: 0, relinked: 0 })
+    expect(g.calls).toEqual({ ...calls, list: calls.list + 1 })
+    expect(Array.from(g.events.values())).toEqual(events)
+    expect(readRows()).toEqual(rows)
+    for (const word of WORDS) expect(manifestText()).not.toContain(word)
+})
+
+test('the words also leave a state that nothing syncs, and nothing else in it changes', async () => {
+    writeBase(wordy)
+    await run()
+    const hashed = manifestText()
+    withWords()
+    await clearWords(home)
+    expect(JSON.parse(manifestText())).toEqual(JSON.parse(hashed))
+    // written whole beside the old one, which a program that has it open still reads, and where a link leads
+    const file = join(home, '.bismuth', 'gcal', 'sync.json')
+    renameSync(file, join(home, 'far.json'))
+    symlinkSync(join(home, 'far.json'), file)
+    const before = statSync(file).ino
+    writeManifest(readManifest(home), home)
+    expect(statSync(file).ino).not.toBe(before)
+    expect(lstatSync(file).isSymbolicLink()).toBe(true)
+    // a disk that is not there now, with the state on it
+    const kept = readManifest(home)
+    renameSync(join(home, 'far.json'), join(home, 'away.json'))
+    writeManifest(kept, home)
+    expect(lstatSync(file).isSymbolicLink()).toBe(true)
+    expect(readManifest(home)).toEqual(kept)
+    const at = statSync(join(home, '.bismuth', 'gcal', 'sync.json')).ino
+    await clearWords(home)
+    expect(statSync(join(home, '.bismuth', 'gcal', 'sync.json')).ino).toBe(at)
+    expect(statSync(join(home, '.bismuth', 'gcal', 'sync.json')).mode & 0o777).toBe(0o600)
+})
+
+test('a state with the words in it still tells an edit here from one on Google, a deletion and a series that ended', async () => {
+    writeBase([...wordy, { id: 'aaaa4', title: 'Gone', date: '2026-06-26', localUpdated: at(1) }])
+    await run()
+    withWords()
+    g.touch('aaaa1', { summary: 'Dentist moved' })
+    writeBase(
+        readRows()
+            .filter(n => n.id !== 'aaaa4')
+            .map(n => (n.id === 'aaaa2' ? { ...n, recurrence: undefined, localUpdated: at(900) } : n)),
+    )
+    expect(await run()).toMatchObject({ pulledUpdate: 1, pushedUpdate: 1, deletedRemote: 1, deletedLocal: 0, pulledNew: 0, pushedNew: 0, conflicts: 0 })
+    expect(readRows().map(n => n.title).sort()).toEqual(['Dentist moved', 'Lunch', 'Pills'])
+    expect(g.events.get('aaaa2').recurrence).toEqual([])
+    expect(g.events.has('aaaa4')).toBe(false)
 })

@@ -81,6 +81,7 @@ import { hasShutCopy, isShutCopy } from './hiddenFreeCopy'
 import { outsideWritesFile } from './outsideWriteStore'
 import { vaultPlace, type WriteRoot } from './outsideWrite'
 import { readRunRecords } from './runRegistry'
+import { OTHERS_SHUT } from './shellKey'
 import { findVaultRoot } from './findVaultRoot'
 import {
     absDenyPaths,
@@ -95,7 +96,6 @@ import {
     isNoteEntry,
     isVisibleToChat,
     isVisibleToDaemon,
-    OTHERS_SHUT,
     isWorktreeEntry,
     leadsTo,
     machineDenyPaths,

@@ -12,6 +12,8 @@
 //      the request is the `chat` channel whatever it asks for. The ask key (`agentAskKey`), sent in
 //      the same header by an agent that runs whole inside the sandbox, is served only on ASK_ROUTES
 //      and AGENT_SETTINGS_ROUTES.
+//   4. the key of an agent's shell (shellKey.ts), in the header of the token. It is served on every
+//      route, as the person on those its CLI needs and as an agent on any other.
 //
 // `OPTIONS` preflight and `GET /gcal/callback` (Google redirects the browser there; it carries its
 // own state) need no credential. A request whose `Origin` is outside the allow-list, or whose `Host`
@@ -19,6 +21,7 @@
 import { createHmac } from 'node:crypto'
 import { AGENT_KEY_HEADER, AGENT_ROUTES, AGENT_SETTINGS_ROUTES, agentAppKey, agentAskKey, ASK_ROUTES, tokenMatches } from '../ownerToken'
 import { error, withCors } from '../routes/context'
+import { shellKey } from '../shellKey'
 import { SIGNATURE_PARAM, signaturePayload } from '../urlSignature'
 
 /** `http(s)://localhost|127.0.0.1|[::1]` on any port, the Tauri webview's origins. */
@@ -50,9 +53,11 @@ export function credentialOf(
     req: Request,
     url: URL,
     token: string,
-): 'token' | 'signature' | 'agent' | undefined {
+): 'token' | 'shell' | 'signature' | 'agent' | undefined {
     if (!token) return undefined
-    if (tokenMatches(req.headers.get('x-bismuth-token'), token)) return 'token'
+    const presented = req.headers.get('x-bismuth-token')
+    if (tokenMatches(presented, token)) return 'token'
+    if (tokenMatches(presented, shellKey(token))) return 'shell'
     const agentKey = req.headers.get(AGENT_KEY_HEADER)
     if (agentKey !== null) {
         const route = `${req.method} ${url.pathname}`

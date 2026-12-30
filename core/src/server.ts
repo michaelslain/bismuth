@@ -26,7 +26,7 @@ import { opencodeClient } from './chatProviders/opencode/opencode'
 import { writeRunRecord } from './runRegistry'
 import { registerAgentAppAccess, unregisterAgentAppAccess } from './agentAppAccess'
 import { pruneTmpFiles } from './tmpFiles'
-import { mintOwnerToken, resolveRequestChannel, type RequestChannel } from './ownerToken'
+import { CHANNEL_HEADER, mintOwnerToken, resolveRequestChannel, shellChannel, type RequestChannel } from './ownerToken'
 import { credentialOf, refuseAccess } from './server/access'
 import {
     reconcileSettings,
@@ -51,7 +51,7 @@ import { recordNotifierPath } from './notifierPointer'
 import { syncOpenAtLogin } from './openAtLogin'
 import { error, withCors, type Handler, type RouteContext } from './routes/context'
 import { readDeniedIn, vaultRealRel, writeDeniedPath } from './readDenied'
-import { fileRestrictedNow, hasSecondName, inTrash, isInInnerVault, textRestricted } from './visibility'
+import { buildDenyPaths, fileRestrictedNow, hasSecondName, hidesAnything, inTrash, isInInnerVault, textRestricted } from './visibility'
 import { folderRestricted } from './visibilityFilter'
 import { isOwnerWriteArea, normalizeVaultRel } from './writeGate'
 import { default as agentsRoutes } from './routes/agents'
@@ -127,6 +127,9 @@ const SELF_WRITE_GRACE_MS = 150_000
 registerAiTranscriber(() => import('./aiTranscribe'))
 
 export { cliArg } from './server/cliArg'
+
+/** Whether the vault keeps anything from an agent, or that cannot be told. */
+const mayHide = (vault: string): Promise<boolean> => buildDenyPaths(vault, 'daemon').then(hidesAnything, () => true)
 
 export function createServer(cfg: CoreConfig) {
     // Backend runtime config (.settings merged over defaults). Seeded synchronously
@@ -480,9 +483,11 @@ export function createServer(cfg: CoreConfig) {
         cfg.ownerToken || process.env.BISMUTH_OWNER_TOKEN || mintOwnerToken()
 
     function requestChannel(req: Request): RequestChannel {
-        const credential = credentialOf(req, new URL(req.url), ownerToken)
+        const url = new URL(req.url)
+        const credential = credentialOf(req, url, ownerToken)
         // The agent app key is a chat's shell: always the chat channel, never raised (access.ts).
         if (credential === 'agent') return 'chat'
+        if (credential === 'shell') return shellChannel(req.headers, req.method, url.pathname)
         return resolveRequestChannel(req.headers, ownerToken, credential === 'signature')
     }
 
@@ -784,6 +789,9 @@ export function createServer(cfg: CoreConfig) {
             const refused = refuseAccess(req, url, ownerToken)
             if (refused) return refused
             if (req.method === 'OPTIONS') return withCors(new Response(null), req)
+            // The key of an agent's shell is for a vault that hides nothing. Where this one does, the shell may be one of
+            // another vault or of a chat from before, so it sees what every agent may.
+            if (credentialOf(req, url, ownerToken) === 'shell' && (await mayHide(cfg.vault))) req.headers.set(CHANNEL_HEADER, 'daemon')
             // A mod's `bismuth.fetch` never reaches a Bismuth core, whatever address led here.
             if (req.headers.has(MOD_FETCH_HEADER))
                 return withCors(error('a mod cannot fetch from the app itself', 403), req)
