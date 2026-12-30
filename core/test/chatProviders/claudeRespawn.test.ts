@@ -2,13 +2,15 @@
 // a fake that records what each spawn was given and what it read, and a stand-in `claude` sits on
 // PATH, so no real one runs.
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import * as sdk from '@anthropic-ai/claude-agent-sdk'
 import * as claude from '../../src/chat'
 import { sessions } from '../../src/chat/registry'
 import * as router from '../../src/chatProviders'
 import type { ChatFrame } from '../../src/chat'
+import { trashName } from '../../src/files'
+import { isDeniedPath } from '../../src/visibility'
 import { useTempHome } from '../support/tempHome'
 import { tempDir } from '../tempDirs'
 
@@ -176,6 +178,87 @@ describe('the Claude driver', () => {
             rmSync(join(vault, 'N'))
             if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
             else process.env.BISMUTH_DAEMON_DIR = prior
+        }
+    })
+
+    test('a hidden note that is deleted, or moved, is closed at its new place from the next message, and another one respawns nothing', async () => {
+        const put = (rel: string, text = 'x') => {
+            mkdirSync(join(vault, dirname(rel)), { recursive: true })
+            writeFileSync(join(vault, rel), text)
+        }
+        const [ruled, own] = ['1700000000000-s.md', '1700000000001-own.md'].map(n => `.trash/${n}`) as [string, string]
+        try {
+            put('.settings', 'folderVisibility:\n  Private: hidden\n')
+            for (const rel of ['Private/s.md', 'Open/o.md']) put(rel)
+            mkdirSync(join(vault, '.trash'))
+            put('Open/own.md', '---\nvisibility: hidden\n---\nx')
+            const c = await open()
+            const say = async (text: string) => {
+                await claude.sendMessage(c.id, text, vault, c.sink)
+                return spawns.length
+            }
+            const go = (from: string, to: string) => {
+                renameSync(join(vault, from), join(vault, to))
+                claude.followHiddenNotes(vault, [from])
+            }
+            expect(await say('one')).toBe(1)
+            go('Open/o.md', 'Open/p.md')
+            claude.followHiddenNotes(vault, ['Open/p.md', 'Private/s.md'])
+            claude.followHiddenNotes(vault, [])
+            expect(await say('two')).toBe(1)
+            go('Private/s.md', ruled)
+            expect(await say('three')).toBe(2)
+            expect(isDeniedPath(sessions.get(c.id)!.deniedEntries, ruled)).toBe(true)
+            go('Open/own.md', own)
+            expect(await say('four')).toBe(3)
+            expect(isDeniedPath(sessions.get(c.id)!.deniedEntries, own)).toBe(true)
+            // one made since, with its folder
+            put('Private/new.md')
+            go('Private/new.md', '.trash/1700000000002-new.md')
+            expect(await say('five')).toBe(4)
+            put('Private/new2.md')
+            go('Private', '.trash/1700000000003-Private')
+            expect(await say('six')).toBe(5)
+            expect(isDeniedPath(sessions.get(c.id)!.deniedEntries, '.trash/1700000000003-Private/new2.md')).toBe(true)
+            claude.followHiddenNotes(vault, ['Private', 'Private/new2.md'])
+            // the files that an editor makes for a moment, a link to nothing, and settings that are half written
+            put('Private/last.md')
+            symlinkSync('nothing', join(vault, 'Private/dead.md'))
+            claude.invalidateChatVisibility()
+            expect(await say('seven')).toBe(6)
+            claude.followHiddenNotes(vault, ['Private/4913', 'Private/last.md~'])
+            claude.followHiddenNotes(vault, [])
+            const settings = readFileSync(join(vault, '.settings'), 'utf8')
+            put('.settings', `${settings}x: [`)
+            claude.followHiddenNotes(vault, ['Open/none.md'])
+            put('.settings', settings)
+            expect(await say('eight')).toBe(6)
+            // another folder by the same name, and a change of unknown extent
+            renameSync(join(vault, 'Private'), join(vault, 'Gone'))
+            mkdirSync(join(vault, 'Private'))
+            claude.followHiddenNotes(vault, ['Private', 'Gone'])
+            expect(await say('nine')).toBe(7)
+            put('Private/a.md')
+            claude.invalidateChatVisibility()
+            expect(await say('ten')).toBe(8)
+            rmSync(join(vault, 'Private/a.md'))
+            claude.followHiddenNotes(vault, [])
+            expect(await say('eleven')).toBe(9)
+            // one whose name the trash cuts
+            const long = `${'\u3042'.repeat(75)}.md`
+            put(`Private/${long}`)
+            go(`Private/${long}`, `.trash/1700000000004-${trashName(long)}`)
+            expect(await say('long')).toBe(10)
+            // a file in the place of a folder on the way
+            put('Private/sub/b.md')
+            claude.invalidateChatVisibility()
+            expect(await say('twelve')).toBe(11)
+            rmSync(join(vault, 'Private/sub'), { recursive: true })
+            put('Private/sub')
+            claude.followHiddenNotes(vault, ['Private'])
+            expect(await say('thirteen')).toBe(12)
+        } finally {
+            for (const rel of ['.settings', 'Private', 'Open', 'Gone', '.trash']) rmSync(join(vault, rel), { recursive: true, force: true })
         }
     })
 

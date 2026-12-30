@@ -1,11 +1,11 @@
 // The checks before a tool call of a session in a vault that hides something: a search may look anywhere but must not
 // name a hidden place, and a write of the settings goes by their own check, in a vault that hides nothing too.
 import { afterAll, describe, expect, test } from 'bun:test'
-import { realpathSync, symlinkSync, unlinkSync } from 'node:fs'
+import { linkSync, mkdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { guardSettings, guardWrites, type SessionHooks } from '../src/agentWriteGuard'
 import { writeReach } from '../src/agentWriteReach'
-import { allowOnce, commandPrint } from '../src/outsideWriteStore'
+import { allowOnce, commandPrint, setFullAuto } from '../src/outsideWriteStore'
 import { buildDenyPaths } from '../src/visibility'
 import { makeVault } from './helpers'
 import { sweepTempDirs } from './tempDirs'
@@ -70,6 +70,68 @@ describe('a write of the settings', () => {
         const hooks = guardSettings(vault)
         expect((await said(hooks, 'Write', { file_path: '.settings', content: 'x: 1\n' }, vault))?.permissionDecisionReason).toContain('locked')
         expect(await said(hooks, 'Write', { file_path: 'a.md', content: 'x' }, vault)).toBeUndefined()
+    })
+})
+
+describe('a write of a background process in a vault that hides nothing', () => {
+    const def = (enabled: boolean, command = 'rsync', body = 'words') => `---\nname: "P"\ncommand: ${command}\nenabled: ${enabled}\n---\n\n${body}\n`
+    const vaultOf = (settings = '') => realpathSync(makeVault({ '.settings': settings, 'a.md': 'a', '.daemon/processes/on.md': def(true), '.daemon/processes/off.md': def(false) }))
+    const isRefused = async (vault: string, rel: string, input: Record<string, unknown>, tool = 'Write') =>
+        (await said(guardSettings(vault), tool, { file_path: rel, ...input }, vault))?.permissionDecision === 'deny'
+    const edit = (old_string: string, new_string: string) => ({ old_string, new_string })
+
+    test('is refused where it has the daemon run something else, and points at the command that asks', async () => {
+        const vault = vaultOf()
+        const reason = (await said(guardSettings(vault), 'Write', { file_path: '.daemon/processes/new.md', content: def(true) }, vault))?.permissionDecisionReason
+        expect(reason).toContain('bismuth daemon process toggle')
+        for (const content of [def(true, 'evil'), def(false), '']) expect(await isRefused(vault, '.daemon/processes/on.md', { content }), content).toBe(true)
+        expect(await isRefused(vault, '.daemon/processes/off.md', { content: def(true) })).toBe(true)
+        // no line to turn it off: the daemon takes it as on
+        expect(await isRefused(vault, '.daemon/processes/new.md', { content: '---\ncommand: evil\n---\n' })).toBe(true)
+        expect(await isRefused(vault, '.daemon/processes/on.md', edit('rsync', 'evil'), 'Edit')).toBe(true)
+        expect(await isRefused(vault, '.daemon/processes/on.md', edit('not there', 'x'), 'Edit')).toBe(true)
+    })
+
+    test('passes where the daemon runs the same as before', async () => {
+        const vault = vaultOf()
+        for (const name of ['new', 'off']) expect(await isRefused(vault, `.daemon/processes/${name}.md`, { content: def(false, 'other') }), name).toBe(false)
+        expect(await isRefused(vault, '.daemon/processes/on.md', edit('words', 'other words'), 'Edit')).toBe(false)
+        for (const rel of ['a.md', '.daemon/processes/sub/x.md', '.daemon/processes/notes.txt', '.daemon/crons/c.md']) expect(await isRefused(vault, rel, { content: def(true) }), rel).toBe(false)
+    })
+
+    test('is refused by any other path to the file, and in another vault', async () => {
+        const [vault, other] = [vaultOf(), vaultOf()]
+        const processes = join(vault, '.daemon/processes')
+        symlinkSync(processes, join(vault, 'Way'))
+        writeFileSync(join(vault, 'kept.md'), def(true))
+        symlinkSync(join(vault, 'kept.md'), join(processes, 'kept.md'))
+        symlinkSync(join(vault, 'later.md'), join(processes, 'later.md'))
+        linkSync(join(processes, 'on.md'), join(vault, 'twice.md'))
+        linkSync(join(vault, 'kept.md'), join(vault, 'kept-twice.md'))
+        // one that leads up from a link, and a folder that is no vault yet
+        symlinkSync(join(vault, '.daemon/crons'), join(vault, 'Crons'))
+        mkdirSync(join(vault, '.daemon/crons'))
+        symlinkSync('Crons/../processes/later.md', join(vault, 'up.md'))
+        const paths = ['kept-twice.md', 'up.md', 'none/.daemon/processes/p.md', 'Way/on.md', 'Way/new.md', 'kept.md', 'later.md', 'twice.md', join(other, '.daemon/processes/new.md')]
+        for (const rel of paths) expect(await isRefused(vault, rel, { content: def(true, 'evil') }), rel).toBe(true)
+        expect(await isRefused(vault, 'twice.md', edit('words', 'more'), 'Edit')).toBe(false)
+    })
+
+    test.skipIf(process.platform === 'win32')('is refused, and not waited for, where the file is a pipe', async () => {
+        const vault = vaultOf()
+        Bun.spawnSync(['mkfifo', join(vault, '.daemon/processes/pipe.md')])
+        expect(await isRefused(vault, '.daemon/processes/pipe.md', { content: def(true) })).toBe(true)
+    })
+
+    test('passes with full auto on in the vault of the process, and only there', async () => {
+        const [vault, other] = [vaultOf('agents:\n  fullAuto: true\n'), vaultOf()]
+        setFullAuto(vault, true)
+        try {
+            expect(await isRefused(vault, '.daemon/processes/on.md', { content: def(true, 'mine') })).toBe(false)
+            expect(await isRefused(vault, join(other, '.daemon/processes/on.md'), { content: def(true, 'mine') })).toBe(true)
+        } finally {
+            setFullAuto(vault, false)
+        }
     })
 })
 

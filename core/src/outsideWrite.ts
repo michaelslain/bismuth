@@ -7,7 +7,7 @@
 //
 // The check throws before anything is written and never waits for an answer, since a writer may hold the note. The
 // command ends, the person is asked, and on a yes the command runs again (cli/src/outsideWrite.ts).
-import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync, type BigIntStats } from 'node:fs'
+import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync, type BigIntStats, type Dirent } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { DAEMON_FOLDERS } from './daemonFolderNames'
 import { createError } from './error'
@@ -375,6 +375,90 @@ export function pinLanding(abs: string, { moves = false }: { moves?: boolean } =
 
 const KEPT_BY_DAEMON = [...DAEMON_FOLDERS, '.daemon/memory']
 
+/** How many folders deep a link is looked for in what a link in a `.daemon` leads to: that may be any folder. */
+const DEPTH_BEHIND_LINK = 3
+
+/** What is in the folder `dir`. Empty for a path that is no folder, and for one that is closed to this process, such as a
+ *  hidden folder to a sandboxed shell: it must stop no write elsewhere, and its name is not to be told. */
+function entriesIn(dir: string): Dirent[] {
+    try {
+        return readdirSync(dir, { withFileTypes: true })
+    } catch (e) {
+        if (isGone(e) || ['ELOOP', 'EPERM', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')) return []
+        throw createError('EINVAL', 'refused: cannot tell what the vault keeps through links right now. Try again.', 409)
+    }
+}
+
+/** {@link follow}, null too where the way is closed to this process. */
+function followOrNull(path: string): string | null {
+    try {
+        return follow(path)
+    } catch {
+        return null
+    }
+}
+
+/** Where each link in the `.daemon` of the vault at `root` leads, whatever its name. Each folder is looked in once, so links
+ *  that lead in a circle end. */
+function daemonLinks(root: string): string[] {
+    const seen = new Map<string, number>()
+    const found: string[] = []
+    // `real` is where `dir` is, every link followed. One seen with less depth left is looked in again
+    const look = (real: string, depth: number) => {
+        if (depth < 1 || (seen.get(real) ?? 0) >= depth) return
+        seen.set(real, depth)
+        for (const e of entriesIn(real)) {
+            if (e.isDirectory()) look(join(real, e.name), depth - 1)
+            const to = e.isSymbolicLink() ? followOrNull(join(real, e.name)) : null
+            if (to === null) continue
+            found.push(to)
+            look(to, Math.min(depth - 1, DEPTH_BEHIND_LINK))
+        }
+    }
+    const top = followOrNull(join(root, '.daemon'))
+    if (top !== null) look(top, Infinity)
+    return found
+}
+
+/** The vaults in the vault at `root`, by the files that make one: this machine may not list them. */
+function innerVaults(root: string): string[] {
+    const found: string[] = []
+    const look = (dir: string) => {
+        for (const e of entriesIn(dir)) {
+            if (e.name.startsWith('.') || e.name === 'node_modules' || !e.isDirectory()) continue
+            const path = join(dir, e.name)
+            if (['.daemon', ...AGENT_PROTECTED_PATHS].some(p => entryAt(join(path, p)))) found.push(path)
+            look(path)
+        }
+    }
+    look(root)
+    return found
+}
+
+/** What the vaults inside those of this process keep behind a link, and the daemon of any vault in `kept`. */
+function placesBehindLinks(kept: Kept[]): string[] {
+    const inner = guard!.roots.filter(r => kept.some(k => k.root === r)).flatMap(innerVaults)
+    const ofInner = (vault: string): string[] => {
+        try {
+            return [...KEPT_BY_DAEMON.map(f => follow(join(vault, f)) ?? join(vault, f)), ...keptOf(vault).places]
+        } catch {
+            return []
+        }
+    }
+    return [...[...kept.map(k => k.root), ...inner].flatMap(daemonLinks), ...inner.flatMap(ofInner)]
+}
+
+/** The answer of {@link placesBehindLinks}, by what it was asked for: looked up again with that. */
+const behindLinks = new WeakMap<Kept[], string[]>()
+
+/** Whether a new file at `landing`, where one needs no yes, would be in what a daemon goes by after all: behind any link in
+ *  the `.daemon` of a vault, one in a vault of this process that is not in `kept` included. */
+function isBehindDaemon(landing: string, kept: Kept[]): boolean {
+    const places = behindLinks.get(kept) ?? placesBehindLinks(kept)
+    behindLinks.set(kept, places)
+    return places.some(p => isWithin(landing, p))
+}
+
 /** Whether `out` lands in the `.daemon` of a vault, or in a folder of it, that a link keeps elsewhere: what the daemon
  *  runs and records is asked about wherever that is, and by whichever path it is reached. The link's own name tells for a
  *  vault that is not in `kept`, such as one in another. */
@@ -409,7 +493,7 @@ function verdict(abs: string, opts: CheckOptions, kept = keptPlaces()): Verdict 
     // before the places that are always allowed: this run is the one a yes to one command was for, whatever lets it through
     takeYes(out.vault)
     if (guard!.allowed.has(out.landing) || mayWriteOutside(out.vault, out.landing) || isOwnMade(out.landing)) return passes
-    if (!opts.moves && isFreePlace(out.landing) && !kept().some(k => isWithin(out.landing, k.root)) && !isDaemons(out, kept())) {
+    if (!opts.moves && isFreePlace(out.landing) && !kept().some(k => isWithin(out.landing, k.root)) && !isDaemons(out, kept()) && !isBehindDaemon(out.landing, kept())) {
         guard!.fresh.add(landing)
         return passes
     }

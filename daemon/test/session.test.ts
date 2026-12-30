@@ -226,7 +226,7 @@ test('buildQueryOptions: a vault that hides nothing gets rules for what another 
         const { permissions } = o.managedSettings as { permissions: { deny: string[] } }
         expect(ruled(permissions.deny, 'Read', join(other, 's.md'))).toBe(true)
         expect([o.sandbox, o.disallowedTools]).toEqual([undefined, undefined])
-        expect(o.hooks?.PreToolUse?.map(m => m.matcher)).toEqual(['Grep|Glob|Read|Write|Edit|MultiEdit|NotebookEdit|NotebookRead', 'Write|Edit|MultiEdit', 'Write|Edit|MultiEdit|NotebookEdit'])
+        expect(o.hooks?.PreToolUse?.map(m => m.matcher)).toEqual(['Grep|Glob|Read|Write|Edit|MultiEdit|NotebookEdit|NotebookRead', 'Write|Edit|MultiEdit|NotebookEdit', 'Write|Edit|MultiEdit|NotebookEdit'])
     } finally {
         if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
         else process.env.BISMUTH_DAEMON_DIR = prior

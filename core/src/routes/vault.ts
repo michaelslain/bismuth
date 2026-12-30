@@ -29,7 +29,7 @@ import { SyncLocked } from '../gcal/lock'
 import { fetchRemoteAsset, extForContentType } from '../assetFetch'
 import { deleteProperty, propertyFileOf, setProperties, setProperty, type PropertyWrite } from '../noteEdits'
 import type { TreeEntry } from '../graph'
-import { invalidateChatVisibility } from '../chat'
+import { followHiddenNotes, invalidateChatVisibility } from '../chat'
 import { convertHeicToJpeg } from '../heic'
 import { stageTmpFile } from '../tmpFiles'
 import { getFileAccess } from '../fileAccess'
@@ -986,12 +986,14 @@ export function vaultMutatingRoutes(
                         from,
                         to,
                         // the rules go along at once: a chat must not start on the old ones while links are written
-                        async () =>
+                        async () => {
                             followRules(
                                 await moveEntrySynced(cfg.vault, from, to, {
                                     claimLegacy: !!process.env.BISMUTH_APP_PATH,
                                 }),
-                            ),
+                            )
+                            followHiddenNotes(cfg.vault, [from])
+                        },
                         await linkWrites(req),
                     )
                     links = followed

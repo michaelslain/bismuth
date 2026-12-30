@@ -15,6 +15,7 @@ import { folderRulesOf } from './folderVisibility'
 import { COPY_NOTE, isInCopy, makeHiddenFreeCopy, removeHiddenFreeCopy } from './hiddenFreeCopy'
 import { commandPrint, takeOnce } from './outsideWriteStore'
 import { settingsToolVerdict, type SettingsToolVerdict } from './settingsGuard'
+import { processWriteRefusal } from './processWriteGuard'
 import { textAfter } from './toolEdit'
 import {
     absDenyPaths, AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, holdsHiddenOfOthers, hasUnruledOfOthers, holdsUnruledOfOthers, isDeniedPath, isHiddenByOthers, isNoteEntry, leadsTo, normalizeForCompare,
@@ -173,14 +174,21 @@ export function guardWrites(
 }
 
 /** `hooks` with the check of a write of the settings of `vault` first, for a session that has no other check of its
- *  writes: the person's lock holds there too, and no change may loosen what is hidden. */
+ *  writes: the person's lock holds there too, and no change may loosen what is hidden. So is a write that has the daemon run
+ *  something else (processWriteGuard.ts). */
 export function guardSettings(vault: string, hooks: SessionHooks = {}): SessionHooks {
     const guard: PreToolUse = async input => {
         const { tool_name, tool_input, cwd = '' } = input as unknown as Call
         const settings = settingsVerdict(tool_name, tool_input, cwd, vault)
-        return settings.kind === 'refuse' ? answer('deny', settings.reason) : {}
+        if (settings.kind === 'refuse') return answer('deny', settings.reason)
+        try {
+            const refusal = processWriteRefusal(tool_name, tool_input, placesByName(tool_name, tool_input, cwd || vault), vault)
+            return refusal === undefined ? {} : answer('deny', refusal)
+        } catch (e) {
+            return answer('deny', failed(e))
+        }
     }
-    return { ...hooks, PreToolUse: [...(hooks.PreToolUse ?? []), { matcher: 'Write|Edit|MultiEdit', hooks: [guard] }] }
+    return { ...hooks, PreToolUse: [...(hooks.PreToolUse ?? []), { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [guard] }] }
 }
 
 /** The folders a search may look in: the one it names, or else the working folder, and where a pattern for file names

@@ -30,7 +30,7 @@ import {
 import { fullAutoOf } from '../fullAuto'
 import { loadAppConfig, type AppConfig } from '../settings'
 import { readVaultSettingsDoc } from '@bismuth/memory'
-import { invalidateChatVisibility } from '../chat'
+import { followHiddenNotes, invalidateChatVisibility } from '../chat'
 import { syncOpenAtLogin } from '../openAtLogin'
 import { invalidateSearchIndex, updateSearchIndex } from '../search'
 import { invalidateBrain } from '../brain'
@@ -249,6 +249,7 @@ export function createInvalidation(deps: InvalidationDeps) {
         // /search, /rows, or /tasks request to pay a full vault re-walk for no content change.
         // The brain block's vault map is built from the notes, so any vault change drops it.
         if (vaultTouched) invalidateBrain(cfg.vault)
+        if (vaultTouched) followHiddenNotes(cfg.vault, paths)
         if (vaultTouched)
             syncVaultEmbeddings(cfg.vault, changed.length > 0 ? changed : undefined)
         if (vaultTouched)

@@ -1,5 +1,7 @@
 import { endChatToolWrites } from './chat/chatToolWrites'
 import { randomUUID } from 'node:crypto'
+import { lstatSync, readdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import {
     getSessionInfo,
     type Query,
@@ -19,11 +21,18 @@ import {
     buildDenyPaths,
     withOtherVaults,
     changedElsewhere,
+    isDeniedPath,
+    isVisibleToChannel,
     noSandboxRefusal,
+    resolveFolderVisibility,
     unnamedRefusal,
     type DenyEntry,
+    type Visibility,
 } from './visibility'
 import { readDaemonSessionIds } from './daemon'
+import { nameFoldFor } from './diskNames'
+import { trashName } from './files'
+import { readFolderVisibilitySync } from './folderVisibility'
 import {
     localUnreachableMessage,
     resolveLocalSpawn,
@@ -615,6 +624,55 @@ let visibilityGeneration = 0
 export function invalidateChatVisibility(): void {
     visibilityGeneration++
     for (const s of sessions.values()) s.visibilityDirty = true
+}
+
+/**
+ * Flags, as {@link invalidateChatVisibility} does, each live session whose list has a hidden note that is not at its place
+ * any more: the list has it by that place alone, and not where it is now, such as the trash. So does a note that a folder
+ * rule hid and that went to the trash, made since the list was. `paths` are the vault-relative ones that changed, none for
+ * a change of unknown extent. An ordinary note flags no session, and no more does a file that a program made for a moment.
+ */
+export function followHiddenNotes(vault: string, paths: string[]): void {
+    const gone = paths.filter(p => entryAt(join(vault, p)) === 'gone')
+    // a folder that is there may be another one by the same name
+    const places = paths.filter(p => entryAt(join(vault, p)) !== 'other')
+    if (paths.length > 0 && places.length === 0) return
+    // the list of a session still being created may be from before
+    visibilityGeneration++
+    const fold = nameFoldFor(vault)
+    const isUnder = (rel: string, folder: string) => `${fold(rel)}/`.startsWith(`${fold(folder)}/`)
+    const trashed = trashedByRule(vault, gone)
+    for (const s of sessions.values()) {
+        const isLost = ({ rel, abs, kind }: DenyEntry) => kind !== 'chat' && (paths.length === 0 || places.some(p => isUnder(rel, p))) && entryAt(abs) === 'gone'
+        const isOpen = (item: string) => !isDeniedPath(s.deniedEntries, item) && !s.deniedEntries.some(e => isUnder(e.rel, item))
+        if (s.deniedEntries.some(isLost) || trashed.some(isOpen)) s.visibilityDirty = true
+    }
+}
+
+/** What is at `path` itself. One that cannot be looked at is there. */
+function entryAt(path: string): 'gone' | 'folder' | 'other' {
+    try {
+        return lstatSync(path).isDirectory() ? 'folder' : 'other'
+    } catch (e) {
+        return ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '') ? 'gone' : 'other'
+    }
+}
+
+/** What is in the trash by the names of `gone`, of those that a folder rule hides, or that hold a folder one hides. None while
+ *  the rules cannot be read: nothing is then known to have changed. */
+function trashedByRule(vault: string, gone: string[]): string[] {
+    const rules = readFolderVisibilitySync(vault)
+    if (gone.length === 0 || !rules.ok) return []
+    const fold = nameFoldFor(vault)
+    const hides = (level: Visibility) => !isVisibleToChannel(level, 'chat')
+    const isRuled = (p: string) => hides(resolveFolderVisibility(p, rules.map, fold)) || Object.entries(rules.map).some(([k, level]) => hides(level) && fold(k).startsWith(`${fold(p)}/`))
+    const names = new Set(gone.filter(isRuled).map(p => trashName(basename(p))))
+    if (names.size === 0) return []
+    try {
+        return readdirSync(join(vault, '.trash')).filter(n => names.has(n.replace(/^\d+-/, ''))).map(n => `.trash/${n}`)
+    } catch {
+        return []
+    }
 }
 
 /** The `claude` child that ran this session's subagents and background shells is gone, and they with

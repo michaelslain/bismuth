@@ -1234,15 +1234,22 @@ const byFile = (files: ResolvedFile[]): Map<string, ResolvedFile[]> => Map.group
 const hasMoreNames = (paths: ResolvedFile[]): boolean => new Set(paths.map(f => f.target ?? f.canonicalAbs)).size < paths[0]!.file!.names
 
 /** The number on the disk of each file that one of `vaults` hides from `channel`, for whatever reason. Undefined when that
- *  cannot be told of one of them. It is asked anew for each list, since nothing here tells of a change in those vaults. */
-function hiddenFilesIn(vaults: string[] | undefined, channel: VisibilityChannel): Promise<Set<string> | undefined> {
-    if (!vaults) return Promise.resolve(undefined)
-    return Promise.all(vaults.map(of => buildDenyPaths(of, channel, { isAlone: true })))
-        .then(lists => new Set([
+ *  cannot be told of one of them. It is asked anew for each list. Of the files `asked` about, `besideHidden` looks at each
+ *  place they have there too, which has a later change of the files named like them count ({@link changedElsewhere}). */
+async function hiddenFilesIn(vaults: string[] | undefined, channel: VisibilityChannel, asked: Set<string>, besideHidden: (place: string) => Promise<boolean>): Promise<Set<string> | undefined> {
+    if (!vaults) return undefined
+    try {
+        const lists = await Promise.all(vaults.map(of => buildDenyPaths(of, channel, { isAlone: true })))
+        const places = lists.flatMap(l => twiceByList.get(l) ?? []).filter(({ id }) => asked.has(id))
+        const beside = await mapWithConcurrency(places, READ_CONCURRENCY, ({ at }) => besideHidden(at))
+        return new Set([
             ...lists.flatMap(absDenyPaths).flatMap(p => lstatSync(p, { bigint: true, throwIfNoEntry: false }) ?? []).map(st => `${st.dev}:${st.ino}`),
             ...lists.flatMap(l => oddFilesByList.get(l) ?? []),
-        ]))
-        .catch(() => undefined)
+            ...places.filter((_, i) => beside[i]).map(({ id }) => id),
+        ])
+    } catch {
+        return undefined
+    }
 }
 
 type HiddenElsewhere = {
@@ -1809,6 +1816,9 @@ const unnamedByList = new WeakMap<DenyEntry[], Unnamed[]>()
 
 /** The number on the disk of each hidden file of a list that has a name that is no text, and more names than one. */
 const oddFilesByList = new WeakMap<DenyEntry[], string[]>()
+
+/** Each place in the vault of a file with more names than one, with its number on the disk. */
+const twiceByList = new WeakMap<DenyEntry[], { id: string; at: string }[]>()
 
 /**
  * Why no session with a shell may start on `entries`: they hide something that no rule can name, which only a new
@@ -2477,8 +2487,9 @@ async function walkDenyEntries(
 
     applyStemInheritance(resolved, fold)
     // the sandbox of an agent's shell closes such a file by itself, and keeps from this process what would tell
-    const looksOutside = !opts.isAlone && Array.from(byFile(resolved).values()).some(hasMoreNames) && !inShutShell()
-    const others = looksOutside ? await hiddenFilesIn(elsewhere.vaults(), channel) : undefined
+    const named = Array.from(byFile(resolved)).filter(([, paths]) => hasMoreNames(paths)).map(([id]) => id)
+    const looksOutside = !opts.isAlone && named.length > 0 && !inShutShell()
+    const others = looksOutside ? await hiddenFilesIn(elsewhere.vaults(), channel, new Set(named), besideHidden) : undefined
     const isHiddenFile = (id: string) => looksOutside && (elsewhere.isHiddenFile(id) || !others || others.has(id))
     // a level that a file has by its second name reaches those named like it, which may have a second name too
     const applyNames = () => {
@@ -2641,6 +2652,7 @@ async function walkDenyEntries(
     }
     const list = [...entries, ...runs, ...chatEntries]
     if (odds.unnamed.length > 0) unnamedByList.set(list, odds.unnamed)
+    twiceByList.set(list, resolved.flatMap(f => (f.file && !f.odd && !f.dangling ? [{ id: f.file.id, at: f.target ?? f.canonicalAbs }] : [])))
     oddFilesByList.set(list, resolved.flatMap(f => (f.odd && f.file && !isVisibleToChannel(f.visibility, channel) ? [f.file.id] : [])))
     if (unseen.length > 0) unseenByList.set(list, Array.from(new Set(unseen.flatMap(u => [...u.forms, ...mirrored(u.rel)]))))
     elsewhereByList.set(list, { elsewhere, outside })

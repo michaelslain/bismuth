@@ -444,6 +444,35 @@ test('a vault with daemon.dream: true and a stock dream.md is upgraded with drea
     )
 })
 
+test('while the settings cannot be read, dream.md is not given a switch, and gets the one of the settings once they can', async () => {
+    const dream = join(ctx.cronsDir, 'dream.md')
+    const settings = (text: string) => writeFileSync(join(root, '.settings'), text, 'utf-8')
+    for (const had of [DREAM_V2_CONTENT, undefined]) {
+        rmSync(ctx.cronsDir, { recursive: true, force: true })
+        mkdirSync(ctx.cronsDir, { recursive: true })
+        if (had !== undefined) writeFileSync(dream, had, 'utf-8')
+        settings('daemon:\n  dream: true\neditor: [\n')
+        await reconcileSeeds(ctx)
+        expect(existsSync(dream) ? readFileSync(dream, 'utf-8') : undefined).toBe(had)
+        settings('daemon:\n  dream: true\n')
+        await reconcileSeeds(ctx)
+        expect(readFileSync(dream, 'utf-8')).toBe(withEnabled(CURRENT_DREAM, true))
+    }
+    // one with a switch of its own needs nothing of the settings
+    settings('editor: [\n')
+    writeFileSync(dream, withEnabled(DREAM_V2_CONTENT, true), 'utf-8')
+    await reconcileSeeds(ctx)
+    expect(readFileSync(dream, 'utf-8')).toBe(withEnabled(CURRENT_DREAM, true))
+})
+
+test('a dream switch that could not be carried over is not lost to the one of the stock file', async () => {
+    writeFileSync(join(root, '.settings'), 'daemon:\n  dream: true\n', 'utf-8')
+    // nothing can be saved there
+    mkdirSync(join(ctx.cronsDir, PENDING_ENABLED_FILE), { recursive: true })
+    await reconcileSeeds(ctx)
+    expect(readFileSync(join(ctx.cronsDir, 'dream.md'), 'utf-8')).toBe(withEnabled(CURRENT_DREAM, true))
+})
+
 test('a vault with no daemon.dream and a stock dream.md is upgraded with dream off', async () => {
     mkdirSync(ctx.cronsDir, { recursive: true })
     writeFileSync(join(ctx.cronsDir, 'dream.md'), DREAM_V2_CONTENT, 'utf-8')

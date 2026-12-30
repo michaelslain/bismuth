@@ -1,8 +1,8 @@
 // An agent's command that a link would have write outside the vault, through the real CLI: against a stub of the app
 // that answers as the person would, and with no app, where the question goes to the inbox.
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { listDaemonPages, resolvePage } from '../../core/src/daemonPages'
 import { allowedPlaces, outsideWritesFile } from '../../core/src/outsideWriteStore'
 import { pdfOfWidths } from '../../core/test/pdfFixtures'
@@ -328,6 +328,37 @@ describe('a temp folder and Downloads', () => {
         const all = await Promise.all([exportTo(join(out, 'memory/new.html')), run('write', 'inner/.daemon/crons/new.md', '--content', 'x')])
         for (const r of all) expect(r.said).toContain('waits in the vault')
         expect([...readdirSync(join(out, 'memory')), ...readdirSync(join(out, 'crons'))]).toEqual([])
+    }, 30_000)
+
+    test('any other link in a .daemon to a temp folder asks as well, by the path it leads to, and so does one of a vault in this one', async () => {
+        const { vault, out, exportTo } = free()
+        const links = { '.daemon/crons/.triggers': 'triggers', '.daemon/memory/a/b/c/deep': 'memory', 'a/inner/.daemon/crons': 'inner', 'a/inner/.daemon/processes/.triggers': 'deep', 'a/bare/.settings': 'bare.html' }
+        for (const [at, to] of Object.entries(links)) {
+            mkdirSync(dirname(join(vault, at)), { recursive: true })
+            if (!to.includes('.')) mkdirSync(join(out, to))
+            symlinkSync(join(out, to), join(vault, at))
+        }
+        // a link in a circle keeps nobody from the rest
+        symlinkSync('loop', join(vault, '.daemon/loop'))
+        for (const name of ['l0', 'l1', 'l2']) symlinkSync('.', join(vault, '.daemon/memory', name))
+        symlinkSync(join(vault, '.daemon'), join(vault, '.daemon/crons/up'))
+        for (const to of Object.values(links)) {
+            const place = to.includes('.') ? join(out, to) : join(out, to, 'new.html')
+            const r = await exportTo(place)
+            expect(r.code, to).not.toBe(0)
+            expect(existsSync(place), to).toBe(false)
+        }
+        expect((await exportTo(join(out, 'free.html'))).code).toBe(0)
+    }, 60_000)
+
+    test.skipIf(process.getuid?.() === 0)('a folder that is closed to the command stops no new file in a temp folder', async () => {
+        const { vault, out, exportTo } = free()
+        const shut = join(vault, '.daemon/logs/runs')
+        mkdirSync(shut, { recursive: true })
+        chmodSync(shut, 0)
+        const r = await exportTo(join(out, 'free.html'))
+        chmodSync(shut, 0o700)
+        expect(r.code, r.said).toBe(0)
     }, 30_000)
 
     test('a whole folder of the daemon that is kept in a temp folder still asks, by its own path too', async () => {

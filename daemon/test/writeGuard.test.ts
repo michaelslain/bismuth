@@ -70,7 +70,7 @@ test('a check that breaks refuses', async () => {
 
 test('a session has the guard where the vault hides something, and only the check of the settings where it does not', async () => {
     const ctx = { root: '/vault', name: 'bot', memoryDir: '/vault/.daemon/memory' } as unknown as VaultContext
-    expect(buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, []).hooks?.PreToolUse?.map(m => m.matcher)).toEqual(['Write|Edit|MultiEdit'])
+    expect(buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, []).hooks?.PreToolUse?.map(m => m.matcher)).toEqual(['Write|Edit|MultiEdit|NotebookEdit'])
     const o = buildQueryOptions(ctx, undefined, undefined, { persona: 'x' }, [{ rel: 's.md', abs: '/vault/s.md' }])
     expect((await before(o.hooks!, outside)).hookSpecificOutput?.permissionDecision).toBe('deny')
     expect(await before(o.hooks!, inside)).toEqual({})

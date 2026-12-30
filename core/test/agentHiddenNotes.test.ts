@@ -623,7 +623,7 @@ describe('a held turn', () => {
 })
 
 describe('an open chat when the rules in .settings change', () => {
-    const chat = { id: 'held-rules', visibilityDirty: false } as unknown as ChatSession
+    const chat = { id: 'held-rules', deniedEntries: [], visibilityDirty: false } as unknown as ChatSession
     beforeEach(() => void sessions.set(chat.id, chat))
     afterEach(() => void sessions.delete(chat.id))
 

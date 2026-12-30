@@ -188,13 +188,23 @@ export async function reconcileSeeds(
     }
     // A vault from before dream's switch moved into dream.md still carries it as daemon.dream in
     // .settings; core may not have opened the vault since, so the daemon carries it over too.
+    let legacyDream: boolean | undefined
     try {
-        const doc = (await readVaultSettingsDoc(ctx.root)) as {
+        // strict: settings that do not read say nothing of the switch, which is not the same as off
+        const doc = (await readVaultSettingsDoc(ctx.root, { strict: true })) as {
             daemon?: Record<string, unknown>
         } | null
-        if (isOwnFolder(ctx, ctx.cronsDir)) migrateDreamSwitch(ctx.daemonDir, doc?.daemon?.dream === true)
+        legacyDream = doc?.daemon?.dream === true
+        if (isOwnFolder(ctx, ctx.cronsDir)) migrateDreamSwitch(ctx.daemonDir, legacyDream)
     } catch {
         // best-effort: retried on the next brain-start
+    }
+    /** The carry-over may have been refused, so the stock file's own `enabled: false` never stands in for a switch that is
+     *  still in the settings. Throws while nothing tells how that is set: the file is left for the next brain-start. */
+    const legacySwitch = (seed: Seed): boolean | undefined => {
+        if (seed.refreshKey !== 'dream') return undefined
+        if (legacyDream === undefined) throw new Error('the settings cannot be read')
+        return legacyDream || undefined
     }
     for (const seed of seedsFor(ctx)) {
         try {
@@ -202,7 +212,7 @@ export async function reconcileSeeds(
             if (!existsSync(seed.path)) {
                 // A switch flipped before the file existed (the first-run intro) is applied now.
                 const pending = seed.refreshKey
-                    ? takePendingEnabled(ctx.daemonDir, seed.refreshKey)
+                    ? (takePendingEnabled(ctx.daemonDir, seed.refreshKey) ?? legacySwitch(seed))
                     : undefined
                 const content =
                     pending === undefined
@@ -230,8 +240,8 @@ export async function reconcileSeeds(
                 // Read again where it is written: another file can have the name by now.
                 const upgrade = (text: string) => {
                     if (!priorHashes.includes(stockHash(text))) throw new Error(`${seed.path} changed meanwhile`)
-                    // The upgrade keeps the file's own switch; a file with none takes the stock one.
-                    const on = enabledLine(text)
+                    // The upgrade keeps the file's own switch; a file with none takes the one of the settings, or the stock one.
+                    const on = enabledLine(text) ?? legacySwitch(seed)
                     return on === undefined ? seed.content : withEnabled(seed.content, on)
                 }
                 const name = basename(seed.path)

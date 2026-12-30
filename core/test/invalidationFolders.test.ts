@@ -7,6 +7,7 @@ import { buildTaskRows } from '../src/bases/tasksData'
 import { searchVault, invalidateSearchIndex } from '../src/search'
 import { createSemanticChannel } from '../src/memoryEmbed'
 import { configureVaultEmbed, isSemanticUnavailable, vaultSemanticSearch } from '../src/vaultEmbed'
+import { sessions, type ChatSession } from '../src/chat/registry'
 import { createInvalidation, type InvalidationDeps } from '../src/server/invalidation'
 import { tempDir, sweepTempDirs } from './tempDirs'
 
@@ -170,4 +171,27 @@ test('a settings change in the same batch as an unknown extent is still named an
     expect(f.sent.filter(e => e.paths.includes('.settings'))).toHaveLength(1)
     // The unknown extent is still told as one.
     expect(f.sent.some(e => e.paths.length === 0)).toBe(true)
+})
+
+test('a hidden note that is deleted has the open chats make their list again, by a route or by the watcher', async () => {
+    for (const isRoute of [true, false]) {
+        const f = await fixture()
+        for (const rel of ['old/b.md', 'old/c.md']) f.put(rel, 'x')
+        const abs = (rel: string) => join(f.vault, rel)
+        const session = { id: 'c', deniedEntries: [{ rel: 'old/a.md', abs: abs('old/a.md') }], visibilityDirty: false }
+        sessions.set('c', session as unknown as ChatSession)
+        try {
+            const remove = async (rel: string) => {
+                rmSync(abs(rel))
+                if (isRoute) await f.invalidate(rel)
+                else f.scheduleVault(rel)
+                for (let i = 0; i < 50 && !f.sent.some(s => s.paths.includes(rel)); i++) await sleep(20)
+                return session.visibilityDirty
+            }
+            expect(await remove('old/b.md')).toBe(false)
+            expect(await remove('old/a.md')).toBe(true)
+        } finally {
+            sessions.delete('c')
+        }
+    }
 })

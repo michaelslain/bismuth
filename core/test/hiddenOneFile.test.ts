@@ -20,6 +20,7 @@ import { buildAgentDeny, buildDenyPaths, changedElsewhere, frontmatterVisibility
 import { makeVault, tempDir } from './helpers'
 
 const RULES = 'folderVisibility:\n  Private: hidden\n  Chat: chat-only\n'
+const HIDDEN = '---\nvisibility: hidden\n---\nx'
 const prior = process.env.BISMUTH_DAEMON_DIR
 beforeEach(() => {
     process.env.BISMUTH_DAEMON_DIR = tempDir('one-file-daemon-')
@@ -102,6 +103,36 @@ describe('a second name of a hidden note', () => {
         for (const rel of ['Open/a.png', 'Open/t.md']) expect(await deniedIn(vault, rel), rel).toBe(true)
         expect(await deniedIn(vault, 'Open/o.md')).toBe(false)
     })
+
+    for (const isChat of [false, true])
+        test(`is hidden once a note made later, or edited, hides the first in another vault${isChat ? ', in an open chat' : ''}`, async () => {
+            const other = vaultWith({ 'Open/a.pdf': 'x', 'Open/b.pdf': 'x', 'Open/b.md': 'x' })
+            const vault = vaultWith()
+            register(vault, other)
+            for (const name of ['a.pdf', 'b.pdf']) hardLink(join(other, 'Open', name), join(vault, 'Open', name))
+            const list = async () => {
+                const own = await buildDenyPaths(vault, 'chat')
+                return isChat ? withOtherVaults(own, vault, 'chat') : own
+            }
+            const denied = await list()
+            expect(denied).toEqual([])
+            writeFileSync(join(other, 'Open/other.md'), 'x')
+            expect(await changedElsewhere(denied)).toBe(false)
+            writeFileSync(join(other, 'Open/a.md'), HIDDEN)
+            expect(await changedElsewhere(denied)).toBe(true)
+            const next = await list()
+            expect(isDeniedPath(next, 'Open/a.pdf')).toBe(true)
+            expect(isDeniedPath(next, 'Open/b.pdf')).toBe(false)
+            expect(await changedElsewhere(next)).toBe(false)
+            writeFileSync(join(other, 'Open/b.md'), HIDDEN)
+            expect(await changedElsewhere(next)).toBe(true)
+            const last = await list()
+            expect(isDeniedPath(last, 'Open/b.pdf')).toBe(true)
+            // and shown again
+            writeFileSync(join(other, 'Open/a.md'), 'x')
+            expect(await changedElsewhere(last)).toBe(true)
+            expect(isDeniedPath(await list(), 'Open/a.pdf')).toBe(false)
+        })
 
     test('is not recalled from the memory graph', async () => {
         const vault = vaultWith({ '.settings': RULES, 'Private/s.md': 'x', '.daemon/memory/open.md': 'x', '.daemon/memory/twice.md': 'x' })
@@ -229,7 +260,6 @@ describe('a path in another vault, named with no link', () => {
         expect(await changedElsewhere(denied)).toBe(false)
     })
 
-    const HIDDEN = '---\nvisibility: hidden\n---\nx'
     const loose = (top: string, n: number, text = HIDDEN) => {
         mkdirSync(top, { recursive: true })
         for (let i = 0; i < n; i++) writeFileSync(join(top, `n${i}.md`), text)
