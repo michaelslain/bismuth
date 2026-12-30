@@ -1,6 +1,6 @@
 import { isScalar, parse, stringify, parseDocument, visit, type Document, type Node } from 'yaml'
 import { AppError } from './error'
-import { digitsOf, readYamlDigits, writeSourceDigits, YAML_DIGITS } from './bases/exactNumbers'
+import { digitsOf, keepTagged, readYamlDigits, writeSourceDigits, YAML_DIGITS, YAML_WRITTEN } from './bases/exactNumbers'
 
 export interface Frontmatter {
     data: Record<string, unknown>
@@ -65,7 +65,7 @@ function brokenAliasLine(doc: Document, fmText: string): number {
 /** The block as an editable document and its keys. Throws PARSE_ERROR when it does not parse or
  *  is not a map, since writing it back would lose what it holds. */
 function editableFrontmatter(fmText: string) {
-    const doc = parseDocument(fmText, { logLevel: 'error', customTags: [YAML_DIGITS] })
+    const doc = parseDocument(fmText, { logLevel: 'error', customTags: [YAML_DIGITS, ...YAML_WRITTEN] })
     const error = doc.errors[0]
     if (error)
         throw frontmatterError(
@@ -111,12 +111,14 @@ export function mutateFrontmatter(
     const body = m ? md.slice(m[0].length) : md
 
     const { doc, data } = editableFrontmatter(fmText)
+    const writeTagged = keepTagged(doc)
     const { keep, result } = mutate(doc, data, fmText)
     if (result) return result
     if (!keep) return body // Last key removed → body only.
     if (doc.contents === null) return md // nothing was set on an empty or missing block
     // lineWidth: 0 — never fold. The daemon's process/cron frontmatter parser is line-based, and
     // a folded `args:` continuation line read as an empty args list (2026-09-04).
+    writeTagged()
     writeSourceDigits(doc)
     let out = doc.toString({ flowCollectionPadding: false, lineWidth: 0 })
     if (!out.endsWith('\n')) out += '\n'

@@ -116,7 +116,7 @@ import {
     writeDrawBlock,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
-import { closeDrawings, codeEnds, columnsClosingAt, editColumn, openCode, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, codeEnds, columnsClosingAt, editColumn, openCode, openItemCode, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { readFences } from '../../../core/src/codeFences'
 import { columnText, type ColumnsBlock } from '../../../core/src/noteColumns'
 import { roundStrokes, type Stroke } from '../../../core/src/drawing/model'
@@ -912,6 +912,12 @@ export function planReorder(
         // The ink on that code stays with it.
         const ink = scanNoteInk(text).find(b => b.attachedToLine === end)
         return planReorder(text, block, ink ? ink.toLine : end)
+    }
+    // A drawing from a list item stands as far to the right as the code of one, and that code goes on under it.
+    const item = openItemCode(text, afterLine, /^[ \t]*/.exec(lines[from]!)![0])
+    if (item) {
+        const by = item.lineOf(block.fromLine) - block.fromLine
+        return planReorder(item.closed, { ...block, fromLine: block.fromLine + by, toLine: block.toLine + by }, item.lineOf(afterLine))
     }
 
     const fence = lines.slice(from, to)

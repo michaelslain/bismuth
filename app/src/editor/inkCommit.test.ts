@@ -1696,6 +1696,33 @@ describe('planReorder', () => {
         )
     })
 
+    test('a drawing of a list item that lands under code nobody closed in another is not that code', () => {
+        const F = '```'
+        const strokes: Stroke[] = [{ t: 'pen', c: 'fg', w: 5, pts: [1, 2, 180, 3, 4, 180] }]
+        const drawing = (lead: string) => [`${F}draw block`, encodeStrokes(strokes), F].map(l => lead + l).join('\n')
+        const drop = (text: string, under: string) => planReorder(text, scanNoteInk(text)[0]!, text.split(/\r?\n/).lastIndexOf(under) + 1)
+        const found = (out: string) => scanNoteInk(out).map(b => [b.standalone, b.strokes])
+
+        const above = `- a\n\n${drawing('  ')}\n- b\n  ${F}js\n  let x`
+        for (const tail of ['', '\n', '\n\n\n', '\n- c', '\n\ntext']) {
+            const out = drop(above + tail, '  let x')
+            expect(out.replace(/\n+$/, '\n')).toStartWith(`- a\n\n- b\n  ${F}js\n  let x\n  ${F}\n\n${drawing('  ')}`)
+            expect(found(out)).toEqual([[true, strokes]])
+        }
+        // on one of the blank lines after that code, which are still in it
+        const blank = planReorder(`${above}\n\n\n`, scanNoteInk(above)[0]!, above.split('\n').length + 1)
+        expect(found(blank)).toEqual([[true, strokes]])
+        // the code comes first, its fence is on the item's own line, in tildes and with Windows line ends
+        const under = `1. ~~~~\r\n   code\r\n2. b\r\n\r\n${drawing('\t').replaceAll('\n', '\r\n')}\r\n\r\nend\r\n`
+        const up = drop(under, '   code')
+        expect(up).toBe(`1. ~~~~\r\n   code\r\n   ~~~~\r\n\r\n${drawing('\t').replaceAll('\n', '\r\n')}\r\n\r\n2. b\r\n\r\nend\r\n`)
+        expect(found(up)).toEqual([[true, strokes]])
+        // one at the margin ends the item, so that code gets no closing line
+        const margin = drop(`${drawing('')}\n\n- b\n  ${F}js\n  let x`, '  let x')
+        expect(margin).toBe(`\n- b\n  ${F}js\n  let x\n\n${drawing('')}`)
+        expect(found(margin)).toEqual([[true, strokes]])
+    })
+
     test('moves the fence down the note and carries its ink with it byte-for-byte', () => {
         const text = reorderNote()
         const block = scanDrawBlocks(text)[0]

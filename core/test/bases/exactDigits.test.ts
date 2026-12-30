@@ -41,10 +41,39 @@ test('setting one property leaves the digits of the others', () => {
 
 test('a tagged number keeps its digits, and one in another base is read as it was', () => {
     const note = `---\nid: !!int ${BIG}\nhex: 0x20000000000001\nquoted: !!int "${BIG}"\nother: 1\n---\n`
-    expect(setFrontmatterKey(note, 'other', 2)).toBe(note.replace('other: 1', 'other: 2').replace(`"${BIG}"`, BIG))
+    expect(setFrontmatterKey(note, 'other', 2)).toBe(note.replace('other: 1', 'other: 2'))
     expect(setFrontmatterKey(`---\nid: !!int "${BIG}.0"\n---\n`, 'other', 2)).toContain('other: 2')
     const old = '%YAML 1.1\n---\n- { id: 0xffff_ffff_ffff_ffff_ffff }\n- { id: -0x20000000000001 }\n- { id: 0b100000000000000000000000000000000000000000000000000001 }\n'
     expect(exactJson(readYamlDigits(parse(old), old))).toBe(`[{"id":1208925819614629174706175},{"id":-${BIG}},{"id":${BIG}}]`)
+})
+
+test('a tagged value nobody changed is written as it was, however it is spelled', () => {
+    const odd = ['1_000', 'abc', '-0x1F', '1:30', '.inf', '~', 'true', '007', '+7', '-0', '0x1F', '0X1F', '0b11', '1e3', '1.50', '"1_000"', "'0x1F'", '"a\\nb"']
+    const lines = ['int', 'float', 'bool', 'null'].flatMap(tag => odd.map((text, n) => `${tag}${n}: !!${tag} ${text}`))
+    const list = `list: [${odd.map(text => `!!int ${text}`).join(', ')}] # kept`
+    const long = 'of:\n  - !<tag:yaml.org,2002:int> 1_000 # beside\n  - &a !!int 0b2\n  - *a\n  - !!int 1_0: !!int 2_0'
+    const note = `---\n${[...lines, list, long].join('\n')}\nother: 1\n---\ntext`
+    expect(setFrontmatterKey(note, 'other', 2).split('\n')).toEqual(note.replace('other: 1', 'other: 2').replace('!<tag:yaml.org,2002:int>', '!!int').split('\n'))
+})
+
+test('a tagged value on several lines leaves the other properties readable', () => {
+    for (const text of ['1\n\n  2', '1\n  2', '>-\n  5', '|\n  5']) {
+        const after = setFrontmatterKey(`---\nn: !!int ${text}\nother: 1\n---\ntext`, 'other', 2)
+        expect([text, parseFrontmatter(after).data.other]).toEqual([text, 2])
+    }
+})
+
+test('a tagged value that is set holds what it was set to', () => {
+    const set = (text: string, value: unknown) => setFrontmatterKey(`---\nid: ${text}\n---\n`, 'id', value).split('\n')[1]
+    expect(set('!!int 1_000', 5)).toBe('id: !!int 5')
+    expect(set('!!int 0x1F', 5)).toBe('id: !!int 5')
+    expect(parseFrontmatter(`---\n${set('!!int abc', 'a text')}\n---\n`).data.id).toBe('a text')
+    expect(parseFrontmatter(`---\n${set('!!int 5', '7')}\n---\n`).data.id).toBe('7')
+    expect(parseFrontmatter(`---\n${set('!!bool yes', false)}\n---\n`).data.id).toBe(false)
+    expect(parseFrontmatter(`---\n${set('!!null x', 'a')}\n---\n`).data.id).toBe('a')
+    expect(parseFrontmatter(`---\n${set('!!float 1.5', null)}\n---\n`).data.id).toBe(null)
+    expect(parseFrontmatter(`---\n${set('!!float abc', 5)}\n---\n`).data.id).toBe(5)
+    expect(parseFrontmatter(`---\n${set('!!int 5', 1.5)}\n---\n`).data.id).toBe(1.5)
 })
 
 test('thousands of them in one list are told in one go, and a row nested too deep to look through is still read', () => {

@@ -2,12 +2,13 @@
 // Where each entry of a vault's trash came from, and what the folder rules gave that place when it was deleted.
 // The record is in the machine folder, where an agent cannot write: one JSON-lines file for each vault. An entry
 // of the trash without a record is closed to agents while the vault hides anything (visibility.ts).
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome, vaultCacheKey } from './bismuthHome'
 import { nameFoldFor } from './diskNames'
 import { readFolderVisibilitySync } from './folderVisibility'
+import { withLockSync } from './lockFile'
 import { inTrash, isInInnerVault, preDotStem, resolveFolderVisibility, type Visibility } from './visibility'
 
 /** `from`: the vault-relative place the entry was deleted from. `level`: what the folder rules gave it then. */
@@ -20,6 +21,8 @@ type Line = { at: string; from?: string; level?: Visibility }
 const MOST_LINES = 20_000
 /** The most entries that are looked through in a deleted folder. */
 const MOST_IN_FOLDER = 20_000
+/** How long a delete waits for another process to be done with the file; one that writes it again takes far less. */
+const LOCK_WAIT_MS = 2_000
 
 export const trashLedgerDir = (): string => bismuthHome('trash')
 
@@ -67,13 +70,28 @@ export function trashOrigins(vault: string): Map<string, TrashOrigin> {
     }
 }
 
+/** Writes `line` under the lock of the file, or, where that cannot be had, at its end without it: only a file that is written
+ *  again could drop a line of another process, and that waits for the lock. */
 function write(vault: string, line: Line): void {
     const file = trashLedgerFile(vault)
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-    const had = readText(file)
-    const text = `${had && !had.endsWith('\n') ? '\n' : ''}${JSON.stringify(line)}\n`
-    if (had.split('\n').length <= MOST_LINES) return appendFileSync(file, text, { mode: 0o600 })
-    const kept = Array.from(parse(had + text)).filter(([at]) => existsSync(join(vault, at))).slice(-MOST_LINES / 2)
+    const add = (): string => {
+        const had = readText(file)
+        appendFileSync(file, `${had && !had.endsWith('\n') ? '\n' : ''}${JSON.stringify(line)}\n`, { mode: 0o600 })
+        return had
+    }
+    const done = withLockSync(`${file}.lock`, LOCK_WAIT_MS, isHeld => {
+        // the line is in the file before that is written again, which may fail
+        if (add().split('\n').length > MOST_LINES) shorten(vault, file, isHeld)
+    })
+    if (!done) add()
+}
+
+function shorten(vault: string, file: string, isHeld: () => boolean): void {
+    const bytes = readFileSync(file)
+    const kept = Array.from(parse(bytes.toString('utf8'))).filter(([at]) => existsSync(join(vault, at))).slice(-MOST_LINES / 2)
+    // a process that could not have the lock may have added a line since: the next delete does this then
+    if (!isHeld() || statSync(file).size !== bytes.length) return
     writeFileAtomicSync(file, kept.map(([at, origin]) => `${JSON.stringify({ at, ...origin })}\n`).join(''), { mode: 0o600 })
 }
 

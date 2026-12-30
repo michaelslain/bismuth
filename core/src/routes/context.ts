@@ -85,7 +85,8 @@ export const writeMarks = (ctx: RouteContext): WriteMarks => ({
 // even reaches this server — Bun's `fetch` in tests doesn't enforce this, which is exactly how
 // this gap went uncaught; see the OPTIONS-preflight test in ownerToken.test.ts).
 // X-Bismuth-Token: attached by every app/src/api.ts transport call once an owner token is resolved
-// (ownerTokenHeaders()). X-Bismuth-Channel is not listed because only the relay hooks send it
+// (ownerTokenHeaders()). X-Bismuth-For: on what a window writes for a command from outside
+// (app/src/outsideCommand.ts). X-Bismuth-Channel is not listed because only the relay hooks send it
 // and they are not a browser.
 // Access-Control-Allow-Origin is not in this table: withCors echoes the request's own origin when
 // the gate allows it (server/access.ts) and never sends `*`.
@@ -93,7 +94,7 @@ const CORS = {
     'Access-Control-Allow-Methods': 'GET,PUT,POST,OPTIONS',
     // If-None-Match: the PDF cache's revalidation request (a 304 instead of an 88 MB re-download).
     // Range: pdf.js range reads; named so a strict cross-origin preflight (WKWebView) passes.
-    'Access-Control-Allow-Headers': 'Content-Type, X-Bismuth-Token, If-None-Match, Range',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Bismuth-Token, X-Bismuth-For, If-None-Match, Range',
     // A cross-origin page (Vite on :1420, the Tauri webview) can read only the safelisted response
     // headers unless named here. pdf.js needs Content-Length/Accept-Ranges/Content-Range to decide a
     // file is range-loadable, and the PDF cache reads ETag. X-Bismuth-File: which file a note's text is.

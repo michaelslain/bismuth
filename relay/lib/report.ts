@@ -34,6 +34,9 @@ export interface HookInput {
         tool_use_id?: string
         tool_response?: unknown
     }[]
+    /** PostToolUse: what the tool was asked, and what it says it did (an object for the file tools). */
+    tool_input?: Record<string, unknown>
+    tool_response?: Record<string, unknown>
     [k: string]: unknown
 }
 

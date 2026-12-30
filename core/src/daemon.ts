@@ -793,7 +793,7 @@ function noteChange(home: string, subdir: 'crons' | 'processes', base: string, t
     if (basename(home) !== '.daemon' || (subdir === 'crons' && worksForAgent())) return
     const path = `.daemon/${subdir}/${base}.md`
     if (switchOf && text !== null && !worksForAgent()) noteEdit(dirname(home), path, switchOf.md, text, [{ key: 'enabled', value: switchOf.isOn }])
-    else noteDefinition(dirname(home), path, text)
+    else noteDefinition(dirname(home), path, text, undefined, worksForAgent())
 }
 
 /** Has `work` change `<home>/processes/<name>`, given the path to do it at. In a vault the folder is not one that a link

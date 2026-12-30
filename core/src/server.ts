@@ -88,7 +88,8 @@ import { writingLinks } from './routes/writingLinks'
 import { startGcalTicker } from './server/gcalTicker'
 import { handleUpgrade, createWebsocketHandlers, type WsData, type WsDeps } from './server/websocket'
 import { dispatchRoute } from './server/dispatch'
-import { forWriter, WRITER_HEADER } from './commandWriter'
+import { forRequest } from './commandWriter'
+import { writerOfCommand } from './uiControl'
 import { MOD_FETCH_HEADER } from './mods/modFetch'
 import { runStandalone } from './server/cli'
 
@@ -802,7 +803,7 @@ export function createServer(cfg: CoreConfig) {
             const channel = requestChannel(req)
             const answer = () => dispatchRoute(req, url, cfg, routes, mutatingRoutes)
             if (channel !== 'owner') return writingAs({ by: channel === 'daemon' ? 'daemon' : 'chat' }, answer)
-            return forWriter(req.headers.get(WRITER_HEADER), answer)
+            return forRequest(url.pathname, req.headers, writerOfCommand, answer)
         },
 
         websocket: createWebsocketHandlers(wsDeps),

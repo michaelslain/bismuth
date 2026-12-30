@@ -9,6 +9,7 @@ import { takeOwnerTokenFromEnv } from '../ownerToken'
 import type { CoreConfig } from '../server'
 import { isBuiltinTheme } from '../theme/tokens'
 import { writeSampleVault } from '../sampleVault/write'
+import { runsServer } from '../commandWriter'
 import { cliArg } from './cliArg'
 
 /** `--write-sample <folder>`: the setup's sample vault, asked for by the desktop app before any vault is open. Makes
@@ -40,6 +41,8 @@ export function runStandalone(
         )
         process.exit(1)
     }
+    // the server of the app writes for the person, whatever started the app
+    if (!process.env.BISMUTH_APP_PID) runsServer()
     const portArg = cliArg('port')
     const s = createServer({
         // a write that stands in a folder moves the whole process, and a relative path with it (standIn.ts)

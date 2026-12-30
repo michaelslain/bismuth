@@ -1,7 +1,7 @@
 // core/test/trashOrigins.test.ts — a trashed entry reads for agents when the record of where it came from shows it,
 // and is closed to them when nothing shows that.
-import { describe, expect, test } from 'bun:test'
-import { appendFileSync, linkSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { describe, expect, onTestFinished, test } from 'bun:test'
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { bismuthHome } from '../src/bismuthHome'
 import { deleteEntry, moveEntry } from '../src/files'
@@ -248,6 +248,61 @@ test('a long record is written again without the entries that are gone', async (
     const b = trash(vault, 'Open/b.md')
     expect(Array.from(trashOrigins(vault).keys())).toEqual([a, b])
     expect(statSync(trashLedgerFile(vault)).size).toBeLessThan(1000)
+})
+
+test('a record with a damaged line is still shortened', () => {
+    const vault = makeVault({ 'a.md': 'a' })
+    const file = trashLedgerFile(vault)
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, Buffer.concat([Buffer.from([0xc3, 10]), Buffer.from('{"at":".trash/1-gone.md","from":"gone.md","level":"all"}\n'.repeat(20_001))]))
+    const a = trash(vault, 'a.md')
+    expect(Array.from(trashOrigins(vault).keys())).toEqual([a])
+    expect(statSync(file).size).toBeLessThan(1000)
+})
+
+test('three processes that delete at once, with the record written again under them, lose no line', async () => {
+    const vault = makeVault({ 'k.md': 'k' })
+    mkdirSync(join(vault, '.trash'))
+    const src = (name: string) => JSON.stringify(join(import.meta.dir, '../src', name))
+    const script = `
+        import { appendFileSync, writeFileSync } from 'node:fs'
+        import { noteTrashed, trashLedgerFile } from ${src('trashOrigins.ts')}
+        const [vault, me] = process.argv.slice(1)
+        const gone = JSON.stringify({ at: '.trash/1-gone.md', from: 'gone.md', level: 'all' }) + '\\n'
+        for (let n = 0; n < 60; n++) {
+            writeFileSync(vault + '/.trash/' + me + '-' + n + '.md', 'x')
+            noteTrashed(vault, '.trash/' + me + '-' + n + '.md', n + '.md')
+            if (n % 10 === 5) appendFileSync(trashLedgerFile(vault), gone.repeat(20_001))
+        }`
+    const running = ['a', 'b', 'c'].map(me => Bun.spawn([process.execPath, '-e', script, vault, me], { stdout: 'ignore', stderr: 'pipe' }))
+    onTestFinished(() => running.forEach(p => p.kill()))
+    for (const p of running) {
+        expect(await new Response(p.stderr).text()).toBe('')
+        expect(await p.exited).toBe(0)
+    }
+    const noted = trashOrigins(vault)
+    const all = ['a', 'b', 'c'].flatMap(me => Array.from({ length: 60 }, (_, n) => `.trash/${me}-${n}.md`))
+    expect(all.filter(at => !noted.has(at))).toEqual([])
+    expect(existsSync(`${trashLedgerFile(vault)}.lock`)).toBe(false)
+}, 30_000)
+
+test('a record whose lock cannot be had takes the line, and is not written again', () => {
+    const vault = makeVault({ 'a.md': 'a', 'b.md': 'b' })
+    const a = trash(vault, 'a.md')
+    const lock = `${trashLedgerFile(vault)}.lock`
+    const gone = `${JSON.stringify({ at: '.trash/1-gone.md', from: 'gone.md', level: 'all' })}\n`.repeat(20_001)
+    appendFileSync(trashLedgerFile(vault), gone)
+    writeFileSync(lock, 'another process')
+    const b = trash(vault, 'b.md')
+    expect(Array.from(trashOrigins(vault).keys())).toEqual([a, '.trash/1-gone.md', b])
+    expect(readFileSync(lock, 'utf8')).toBe('another process')
+    // its holder died: the next delete takes the lock over
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(lock, old, old)
+    writeFileSync(join(vault, 'c.md'), 'c')
+    const c = trash(vault, 'c.md')
+    expect(Array.from(trashOrigins(vault).keys())).toEqual([a, b, c])
+    expect(existsSync(lock)).toBe(false)
 })
 
 test('a vault that hides nothing adds nothing for its trash', async () => {

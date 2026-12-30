@@ -193,6 +193,7 @@ import type { PdfHighlightEdits } from '../../core/src/pdfHighlightStore'
 import type { PdfHighlightRead } from '../../core/src/drawing/pdfHighlights'
 import { moveMark, settledPath, type MoveMark } from './editor/moveTrail'
 import type { MovedLinks } from '../../core/src/linkFollow'
+import { commandDone, commandHeaders } from './outsideCommand'
 import { moveOver } from './pendingMoves'
 import { plural } from './plural'
 import { sleep } from './debounce'
@@ -402,6 +403,7 @@ export function httpTransport(base: string): Transport {
             method,
             headers: {
                 ...ownerTokenHeaders(),
+                ...(method !== 'GET' && commandHeaders(path, body)),
                 ...(body !== undefined && {
                     'Content-Type': 'application/json',
                 }),
@@ -419,6 +421,7 @@ export function httpTransport(base: string): Transport {
             r = await fetch(`${base}${path}`, init)
         }
         if (!r.ok) throw new Error(await r.text())
+        commandDone(path, body, init.headers as Record<string, string>)
         if (responseType === 'json') return r.json() as Promise<T>
         if (responseType === 'text') return r.text() as Promise<string>
         return r

@@ -3,6 +3,7 @@
 // making one at the vault root without the file tree.
 import { BASE_VIEW_KINDS, uniqueBaseFileName } from './baseViews'
 import { uniqueChildName } from './fileTreeOps'
+import { keepCommand } from './outsideCommand'
 import type { TreeEntry } from '../../core/src/graph'
 
 /** Every item the app can create. `base` is a `.base.jsonl` seeded with baseTemplate; the rest are the
@@ -41,9 +42,10 @@ export async function createAtRoot(
         failed: (e: unknown) => void
     },
 ): Promise<void> {
+    const forIt = keepCommand()
     try {
         const path = newItemName(kind, await io.entries(), '', view)
-        await io.create(path, kind === 'dir' ? 'dir' : 'file')
+        await forIt(() => io.create(path, kind === 'dir' ? 'dir' : 'file'))
         await io.fill?.(path)
         io.open(path)
     } catch (e) {

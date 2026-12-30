@@ -1,3 +1,4 @@
+import { commandWriter, forRequest, type CommandWriter } from '../src/commandWriter'
 import { test, expect, beforeEach } from 'bun:test'
 import {
     registerWindow,
@@ -9,6 +10,7 @@ import {
     resolveReply,
     windowCount,
     resetUiControl,
+    writerOfCommand,
     type UiTabsSnapshot,
 } from '../src/uiControl'
 
@@ -171,4 +173,25 @@ test('reorder-tab: happy path + invalid tabId round-trip through the registry', 
     const reply = await bad
     expect(reply.ok).toBe(false)
     expect(reply.error).toContain('bogus')
+})
+
+test('a window is told no more than the id of who had it run a command, and core knows them for a while', async () => {
+    const sent: { reqId: string }[] = []
+    registerWindow('w1', frame => void sent.push(frame as { reqId: string }))
+    const by = { line: [{ pid: 5, group: 5, startedAt: 1 }], from: 'its' }
+    const asked = [sendCommand('w1', 'run-command', { id: 'new-note' }, 1000, by), sendCommand('w1', 'run-command', { id: 'new-note' }, 1000)]
+    for (const { reqId } of sent) resolveReply(reqId, { ok: true })
+    await Promise.all(asked)
+    expect(JSON.stringify(sent)).not.toContain('its')
+    expect(writerOfCommand(sent[0]!.reqId)).toEqual(by)
+    expect(writerOfCommand(sent[1]!.reqId)).toBeUndefined()
+    expect(writerOfCommand(sent[0]!.reqId, Date.now() + 61_000)).toBeUndefined()
+    expect(writerOfCommand('')).toBeUndefined()
+})
+
+test('a calendar sync is the person’s whoever asks for it, and a note is of the command it was made for', () => {
+    const its: CommandWriter = { line: [{ pid: 7, group: 7, startedAt: 1 }] }
+    const by = (path: string) => forRequest(path, new Headers({ 'x-bismuth-for': 'id' }), () => its, commandWriter)
+    expect(by('/create')).toEqual(its)
+    expect(by('/gcal/sync')).toBeUndefined()
 })

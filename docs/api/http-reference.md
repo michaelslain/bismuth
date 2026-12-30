@@ -95,7 +95,7 @@ A missing required query parameter is `400` with the body `missing ?<param>=`.
 
 ### CORS
 
-A request from an allowed origin gets `Access-Control-Allow-Origin` set to that origin, never `*`, plus `Access-Control-Allow-Methods: GET,PUT,POST,OPTIONS`, `Access-Control-Allow-Headers: Content-Type, X-Bismuth-Token, If-None-Match, Range` and `Access-Control-Max-Age: 600`.
+A request from an allowed origin gets `Access-Control-Allow-Origin` set to that origin, never `*`, plus `Access-Control-Allow-Methods: GET,PUT,POST,OPTIONS`, `Access-Control-Allow-Headers: Content-Type, X-Bismuth-Token, X-Bismuth-For, If-None-Match, Range` and `Access-Control-Max-Age: 600`.
 A request from any other origin is refused and gets no CORS header. Every response carries `Vary: Origin`.
 A web page can read a response only from an allowed origin, and only when its request carries the credential.
 
@@ -768,6 +768,7 @@ The relay routes keep an in-memory registry of agent sessions in the app's termi
 | `POST /relay/session/end` | `{sessionId}` | `{ok: true}`. `400 missing sessionId`. | open; registry only |
 | `POST /relay/subagent/start` | `{parentSessionId, agentId, agentType?, workflowId?}` | `{ok: true}`. `400 missing parentSessionId/agentId`. | open; registry only |
 | `POST /relay/subagent/stop` | `{agentId, lastMessage?}` | `{ok: true}`. `400 missing agentId`. | open; registry only |
+| `POST /relay/tool-write` | `{path, cwd?, response}`, `response` being what the agent's file tool answered, with the file's text before in `originalFile` | `{ok: true}`, also when nothing is marked. `400 missing path/response`. | owner only; marks the [lines ai wrote](../editor/ai-lines.md) in that note, and changes no note |
 | `GET /relay/snapshot` | none | `{sessions, subagents}` | filtered; none |
 | `GET /ui/windows` | none | `[{id, label, activeTabId, tabCount}]`, `[]` when none. | filtered; none |
 | `POST /ui/command` | `{windowId?, action, args?}` | The window's reply `{ok, result?, error?}`. | open; none |

@@ -32,6 +32,9 @@ workspace holds only the hook scripts; the registry lives in core.
    - `PostToolBatch` (no matcher: all tools) → `bin/tool-batch-hook.ts` → `POST /memory/recall`
      `{mode:'tool', toolCalls}`, each `tool_response` capped at 2000 chars; fires inside
      subagents too, where the payload's `agent_id` is sent as `agentId`. No registry job.
+   - `PostToolUse` (matcher `Write|Edit`) → `bin/tool-write-hook.ts` → `POST /relay/tool-write`
+     `{path, cwd, response}` for a `.md` file: core marks the lines the agent wrote in that note.
+     Independent of the daemon and of memory; prints nothing.
    - `SubagentStart` → `bin/subagent-start-hook.ts` → `POST /relay/subagent/start` (add a
      child node under the spawning session). Concurrently, when `BISMUTH_MEMORY_DIR` is set,
      `POST /memory/recall` `{mode:'subagent', agentId}`.
@@ -69,7 +72,7 @@ error, and exit 0 within a budget so they never block the user's session
 relay/
   .claude-plugin/plugin.json   # plugin manifest (no `commands` — there are no slash commands)
   .mcp.json                    # declares the bismuth MCP server (dev repo); loaded per-session with the plugin (see docs/mcp/overview.md)
-  hooks/hooks.json             # SessionStart / UserPromptSubmit / PostToolBatch / SubagentStart / SubagentStop / SessionEnd
+  hooks/hooks.json             # SessionStart / UserPromptSubmit / PostToolUse / PostToolBatch / SubagentStart / SubagentStop / SessionEnd
   bin/                         # the hook scripts + wrap.ts (the generic wrapper-mode session reporter)
   lib/report.ts                # readHookInput + postRelay (best-effort) + hook() wrapper (gate + input + exit 0) + registerSession — reused by wrap.ts too
   lib/auth.ts                  # coreHeaders: the owner token for the core at a base URL, from the BISMUTH_RUN_RECORD file
@@ -79,6 +82,7 @@ relay/
   shim/agent-shim               # generic multi-call PATH shim for other ("wrapper"-mode) backends
   shim/zdotdir/.zshrc           # defines one shell function per BISMUTH_SHIM_SPECS entry (claude + wrapper backends)
   test/recall.test.ts          # runs each recall hook as a subprocess against a stub core
+  test/toolWrite.test.ts       # runs the file tools' hook as a subprocess against a stub core
   test/wrap.test.ts             # exercises wrap.ts's signal-forwarding + exit-code fidelity + never-wrap-claude guard
   package.json tsconfig.json
 ```
@@ -90,6 +94,9 @@ relay/
 - `SubagentStart`: `{ session_id (parent), agent_id, agent_type, transcript_path }`.
 - `PostToolBatch`: `{ session_id, transcript_path, tool_calls: [{ tool_name, tool_input,
   tool_use_id, tool_response }] }` (`tool_response` is serialized text; `agent_id` inside a subagent).
+- `PostToolUse` of `Edit`: `tool_response: { filePath, oldString, newString, originalFile, replaceAll, … }`;
+  of `Write`: `{ type: 'create' | 'update', filePath, content, originalFile, … }`. `originalFile` is the
+  whole text before with `\n` line ends, `null` for a file that was not there.
 - `SubagentStop`: `{ agent_id, agent_type, last_assistant_message }`.
 - `SessionEnd`: `{ session_id, cwd, reason }` (reason ∈ `clear`/`compact`/`logout`/`exit`/…;
   the hook ignores `clear`/`compact` since the terminal's Claude keeps running).

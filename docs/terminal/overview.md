@@ -158,6 +158,7 @@ Every hook script in `relay/bin/` follows one pattern, built from `relay/lib/rep
 |------|--------|-------|----------------------------|
 | `SessionStart` (matcher `startup\|resume\|clear\|compact`) | `session-start-hook.ts` | `POST /relay/session` | `POST /memory/recall`, mode `session-start` |
 | `UserPromptSubmit` | `recall-hook.ts` | `POST /relay/session` again, as a heartbeat; it also registers a session whose start was missed | mode `prompt` |
+| `PostToolUse` (matcher `Write\|Edit`) | `tool-write-hook.ts` | `POST /relay/tool-write`, for a markdown file | none |
 | `PostToolBatch` | `tool-batch-hook.ts` | none | mode `tool`, each tool response capped at 2000 characters; also fires inside subagents |
 | `SubagentStart` | `subagent-start-hook.ts` | `POST /relay/subagent/start` | mode `subagent` |
 | `SubagentStop` | `subagent-stop-hook.ts` | `POST /relay/subagent/stop` | none |
@@ -190,7 +191,7 @@ A subagent that never reports a stop is presumed finished after 2 hours (`RUNNIN
 
 ### Relay routes
 
-The routes live in `core/src/routes/relay.ts`, in the read table: they update the registry but not the vault, so there is no cache invalidation and no SSE broadcast. Hooks swallow any 400.
+The routes live in `core/src/routes/relay.ts`, in the read table: they update the registry or the marks of ai's lines but no note, so there is no cache invalidation and no SSE broadcast. Hooks swallow any 400.
 
 | Route | Body | Effect |
 |-------|------|--------|
@@ -198,6 +199,7 @@ The routes live in `core/src/routes/relay.ts`, in the read table: they update th
 | `POST /relay/session/end` | `{ sessionId }` | `endSession` |
 | `POST /relay/subagent/start` | `{ parentSessionId, agentId, agentType?, workflowId? }` | `startSubagent` |
 | `POST /relay/subagent/stop` | `{ agentId, lastMessage? }` | `stopSubagent` |
+| `POST /relay/tool-write` | `{ path, cwd?, response }` | Marks the [lines the agent wrote](../editor/ai-lines.md) in that note; refused to an agent's channel |
 | `GET /relay/snapshot` | none | Owner requests get the full snapshot; every other caller gets the redacted one |
 
 `GET /relay/snapshot` backs `bismuth relay list`. It redacts `lastMessage` on a lowered channel because that free text is a subagent's final output and can quote vault content.

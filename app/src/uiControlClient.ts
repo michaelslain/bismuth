@@ -20,6 +20,7 @@ import type {
     UiZoomOp,
     UiZoomResult,
 } from '../../core/src/uiControl'
+import { forCommand } from './outsideCommand'
 import { parseScrollOp } from './paneScroll'
 import { applyExternalMove, parseMoveArgs } from './app/externalMove'
 
@@ -136,6 +137,7 @@ export function connectUiControl(
     const dispatch = async (
         action: string,
         args: Record<string, unknown> | undefined,
+        reqId: string,
     ): Promise<{ ok: boolean; result?: unknown; error?: string }> => {
         try {
             switch (action) {
@@ -350,7 +352,7 @@ export function connectUiControl(
                             ok: false,
                             error: `command "${id}" is not allowed via app control`,
                         }
-                    const r = await handlers.runCommand({ id })
+                    const r = await forCommand(reqId, () => handlers.runCommand({ id }))
                     // Nest the interactive/label/note fields in `result` — the wire reply (core/src/uiControl.ts's
                     // UiReply, and server.ts's parse of the {type:"reply"} frame) only carries {ok,result,error}.
                     const extra: RunCommandResult = {}
@@ -412,7 +414,7 @@ export function connectUiControl(
             )
                 return
             const reqId = msg.reqId
-            dispatch(msg.action, msg.args).then(reply => {
+            dispatch(msg.action, msg.args, reqId).then(reply => {
                 send({
                     type: 'reply',
                     reqId,

@@ -70,6 +70,83 @@ test.skipIf(process.platform === 'win32')('what a script does with an unmarked c
     expect(readFileSync(join(ctx.processesDir, 'p.md'), 'utf8')).toBe(PROCESS)
 }, 60_000)
 
+test.skipIf(process.platform === 'win32')('a change of a process that the person allowed an agent outlives the run it was made in', async () => {
+    const vault = folder('bismuth-origin-')
+    for (const [rel, text] of Object.entries({ '.settings': '', '.daemon/crons/t.md': '---\nname: t\n---\nt\n', '.daemon/processes/p.md': PROCESS })) {
+        mkdirSync(dirname(join(vault, rel)), { recursive: true })
+        writeFileSync(join(vault, rel), text)
+    }
+    const ctx = vaultPaths(vault)
+    // the person allows an agent everything, before the run
+    await ends(shell(vault, '$BISMUTH settings set agents.fullAuto true'))
+    const guard = await guardDefinitions({ vault, cronFile: join(ctx.cronsDir, 't.md'), processesDir: ctx.processesDir, tag: '[test]' })
+    await ends(shell(vault, 'BISMUTH_AGENT_CHANNEL=daemon $BISMUTH daemon process toggle p'))
+    await guard.restore()
+    expect(readFileSync(join(ctx.processesDir, 'p.md'), 'utf8')).toContain('enabled: true')
+}, 60_000)
+
+test.skipIf(process.platform === 'win32')('what a script has the app or a server of its own write is of the run, and what the person does there is not', async () => {
+    const vault = folder('bismuth-origin-')
+    for (const [rel, text] of Object.entries({ 'a.md': 'a\n', 'b.md': 'b\n', '.settings': '' })) writeFileSync(join(vault, rel), text)
+    await commitVault(vault, 'init')
+    const oldRunDir = process.env.BISMUTH_RUN_DIR
+    process.env.BISMUTH_RUN_DIR = folder('bismuth-origin-running-')
+    const token = 'origin-token'
+    // by its path: this workspace's stricter type check would go through all of core
+    const { createServer } = await import(join(import.meta.dir, '../../core/src/server.ts'))
+    const app = createServer({ vault, port: 0, ownerToken: token })
+    const at = (port: number | undefined) => `http://localhost:${port}`
+    /** A request of a page, as the app's window makes them. */
+    const ask = async (url: string, method: string, body: unknown, more: Record<string, string> = {}) => {
+        const headers = { origin: 'http://localhost:1420', 'content-type': 'application/json', 'x-bismuth-token': token, ...more }
+        const res = await fetch(url, { method, headers, body: JSON.stringify(body) })
+        expect(res.status).toBe(200)
+    }
+    // the window: it makes the note that the command asks for, and saves what the person typed meanwhile
+    const socket = new WebSocket(`ws://localhost:${app.port}/ui?w=main&token=${token}`, { headers: { 'x-bismuth-token': token } } as never)
+    const asked: string[] = []
+    socket.onmessage = async e => {
+        const { reqId } = JSON.parse(String(e.data)) as { reqId: string }
+        asked.push(reqId)
+        await ask(`${at(app.port)}/create`, 'POST', { path: `by-window-${asked.length}.md`, kind: 'file' }, { 'x-bismuth-for': reqId })
+        await ask(`${at(app.port)}/file`, 'PUT', { path: 'a.md', contents: `typed ${asked.length}\n` })
+        socket.send(JSON.stringify({ type: 'reply', reqId, ok: true }))
+    }
+    try {
+        await new Promise((ok, no) => Object.assign(socket, { onopen: ok, onerror: no }))
+        const run = await beginRun(vaultPaths(vault), { kind: 'cron', name: 't' })
+        await run.recorder!.toolStarted('sh', {})
+        await ends(shell(vault, `$BISMUTH app run new-note --vault . && BISMUTH_AGENT_CHANNEL=daemon $BISMUTH app run new-note --vault .`))
+        expect(asked).toHaveLength(2)
+
+        const probe = Bun.serve({ port: 0, fetch: () => new Response() })
+        const port = probe.port!
+        await probe.stop(true)
+        const curl = `curl -sf -H 'x-bismuth-token: ${token}'`
+        // the shell that starts the server is over by the time another one has it write
+        await ends(shell(vault, `BISMUTH_OWNER_TOKEN=${token} $BISMUTH serve --vault . --port ${port} >/dev/null 2>&1 & echo $! > ../${port}.pid; for i in $(seq 40); do ${curl} ${at(port)}/config >/dev/null && break; sleep 0.3; done`))
+        await ends(shell(vault, `${curl} -X POST ${at(port)}/create -H 'content-type: application/json' -d '{"path":"by-server.md","kind":"file"}' >/dev/null`))
+        const pidFile = join(dirname(vault), `${port}.pid`)
+        made.push(pidFile)
+        try {
+            await ask(`${at(port)}/file`, 'PUT', { path: 'b.md', contents: 'typed there\n' })
+        } finally {
+            process.kill(Number(readFileSync(pidFile, 'utf8')))
+        }
+        await run.recorder!.toolFinished('sh')
+        const { run: id } = (await run.finish())!
+        const record = (await readRun(vaultPaths(vault).daemonDir, id))!
+        const [ofRun, others] = [record.files, record.others].map(list => list.map(f => f.path).sort())
+        expect(ofRun).toEqual(['by-server.md', 'by-window-1.md', 'by-window-2.md'])
+        expect(others).toEqual(['a.md', 'b.md'])
+    } finally {
+        socket.close()
+        await app.stop(true)
+        if (oldRunDir === undefined) delete process.env.BISMUTH_RUN_DIR
+        else process.env.BISMUTH_RUN_DIR = oldRunDir
+    }
+}, 60_000)
+
 const NOW = Date.now()
 const line = (...pids: number[]): CommandWriter => ({ line: pids.map(pid => ({ pid, group: pid, startedAt: NOW })), from: 'its' })
 const since = NOW - 60_000

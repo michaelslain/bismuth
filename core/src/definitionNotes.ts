@@ -159,14 +159,14 @@ export function stopFollowing(vault: string, top?: string): void {
 }
 
 /** Never throws: without the note, a run that ends puts back what it found and keeps a copy of this. */
-function note(vault: string, given: string, change: () => Omit<DefinitionChange, 'id' | 'at'> | undefined, top?: string): void {
+function note(vault: string, given: string, change: () => Omit<DefinitionChange, 'id' | 'at'> | undefined, top?: string, isAllowed = false): void {
     try {
         const path = notedPath(vault, given, top)
         if (path === undefined) return
         const dir = folderOf(vault, top)
         const made = change()
         if (made === undefined) return
-        const by = commandWriter()
+        const by = isAllowed ? undefined : commandWriter()
         const changes = withNext(noteAt(fileOf(dir, path))?.changes ?? [], { id: randomUUID(), at: nextAt(), ...made, ...(by && { by }) })
         mkdirSync(dir, { recursive: true, mode: 0o700 })
         writeFileAtomicSync(fileOf(dir, path), JSON.stringify({ path, changes } satisfies DefinitionNote), { mode: 0o600 })
@@ -181,9 +181,10 @@ const asBytes = (text: string) => Buffer.from(text, 'utf8').toString('latin1')
 export const textHash = (text: string | null | undefined): string => (typeof text === 'string' ? hash(text) : 'none')
 
 /** Notes that `path` was saved with `text`, or deleted with null. `path` is vault-relative, and may be of any file: only
- *  cron and process files are noted. */
-export const noteDefinition = (vault: string, path: string, text: string | null | Uint8Array, top?: string): void =>
-    note(vault, path, () => ({ text: typeof text === 'string' ? asBytes(text) : text && Buffer.from(text).toString('latin1') }), top)
+ *  cron and process files are noted. `isAllowed`: an agent did it, and the person allowed that very change, so it is theirs
+ *  whatever started the command. */
+export const noteDefinition = (vault: string, path: string, text: string | null | Uint8Array, top?: string, isAllowed = false): void =>
+    note(vault, path, () => ({ text: typeof text === 'string' ? asBytes(text) : text && Buffer.from(text).toString('latin1') }), top, isAllowed)
 
 /** Notes that `path` was saved with `text`, made of `before`, of which the person saw a part. With `keys`, they changed
  *  these settings and nothing else. */

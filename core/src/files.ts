@@ -9,7 +9,6 @@ import {
     realpathSync,
     unlinkSync,
     utimesSync,
-    linkSync,
     readFileSync,
     readdirSync,
     openSync,
@@ -28,10 +27,11 @@ import { checkPlain, NO_WAIT, openPlain } from '@bismuth/memory'
 import type { TreeEntry } from './graph'
 import { mapWithConcurrency } from './concurrency'
 import { BASE_EXT, isBasePath, readBaseConfigRaw } from './bases/baseFile'
-import { createFileAtomic, replaceFileAtomic, renameWithRetrySync } from './atomicWrite'
+import { createFileAtomic, replaceFileAtomic } from './atomicWrite'
 import { atChecked, makeFolder, makeFolderFor, openAt, writeChecked } from './checkedWrite'
 import { beforeWrite, moveLedgers, noteLinksFollowed, noteWrote } from './aiLines/store'
 import { checkedPlaces, checkOutsideWrite, movedMeanwhile, tellWrite, worksForAgent } from './outsideWrite'
+import { lockCreateBusy, lockIsStale, removeLock, takeOverLock } from './lockFile'
 import { makeHeld, refuseLinkToNothing } from './heldFolder'
 import { canHoldBoth, renameHeld, type Places } from './heldRename'
 import { entryAt, isSame } from './protectedCopy'
@@ -583,78 +583,9 @@ export async function changeBinary(root: string, rel: string, change: (bytes: Ui
     if (/\.md$/i.test(rel)) noteLinksFollowed(root, rel, new TextDecoder().decode(bytes), new TextDecoder().decode(next))
 }
 
-const LOCK_STALE_MS = 10_000
 /** How long one that wants a lock waits for it. */
 export const LOCK_WAIT_MS = 15_000
 export const LOCK_POLL_MS = 20
-
-/** Whether a refused create of the lock file means it is busy. Besides an existing lock (EEXIST),
- *  Windows refuses a create with EPERM or EACCES while a released lock is still being deleted or a
- *  scanner holds it open: the lock is about to be free, so the caller waits as for a held one. */
-export function lockCreateBusy(e: unknown, platform: NodeJS.Platform = process.platform): boolean {
-    const code = (e as NodeJS.ErrnoException)?.code
-    return code === 'EEXIST' || (platform === 'win32' && (code === 'EPERM' || code === 'EACCES'))
-}
-
-/** A lock whose holder is taken for dead: last touched over 10 s ago, or dated over 10 s ahead (the
- *  clock was set back since). Throws when the file is gone. */
-const lockIsStale = (path: string): boolean => Math.abs(Date.now() - statSync(path).mtimeMs) > LOCK_STALE_MS
-
-/** Deletes the lock at `path` only when `mine` holds for the very file removed: it is renamed to a
- *  unique name first, which one process alone can do, and checked there. A file that fails the check
- *  (another process swapped in a new lock since the caller looked) is put back, unless a third has
- *  locked in between. Returns whether a lock was deleted. */
-function removeLock(path: string, mine: (aside: string) => boolean): boolean {
-    const aside = `${path}.${crypto.randomUUID()}`
-    try {
-        // retried on Windows, where a scanner or indexer holding the lock file refuses the rename for
-        // a moment; a refusal left the lock to go stale, and every waiter waited the 10 s
-        renameWithRetrySync(path, aside)
-    } catch {
-        return false // released or taken over meanwhile
-    }
-    const ok = mine(aside)
-    if (!ok) {
-        try {
-            linkSync(aside, path)
-        } catch {
-            /* a third process holds the lock now: the displaced holder's stillHeld says so */
-        }
-    }
-    try {
-        unlinkSync(aside)
-    } catch {
-        /* a leftover under a name nobody looks for */
-    }
-    return ok
-}
-
-/** Removes the stale lock at `path`; false when it is not stale, or another process is doing this.
- *  Waiters meet a stale lock together, so one at a time may remove it, under a guard file, and looks
- *  again once it has the guard: a lock a faster waiter just took is fresh and stays. */
-function takeOverLock(path: string, beforeRemove?: () => void): boolean {
-    const guard = `${path}.takeover`
-    try {
-        writeFileSync(guard, '', { flag: 'wx' })
-    } catch {
-        try {
-            // left by a process that died holding it
-            if (lockIsStale(guard)) removeLock(guard, lockIsStale)
-        } catch {
-            /* gone meanwhile */
-        }
-        return false
-    }
-    try {
-        if (!lockIsStale(path)) return false
-        beforeRemove?.()
-        return removeLock(path, lockIsStale)
-    } catch {
-        return false // released meanwhile
-    } finally {
-        rmSync(guard, { force: true })
-    }
-}
 
 /** Locks this process holds right now, by lock file path, with the token that marks each as ours and what runs in its
  *  folder.

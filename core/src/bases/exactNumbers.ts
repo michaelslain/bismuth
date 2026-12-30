@@ -224,18 +224,57 @@ export function exactTree<T>(value: T, made = new Map<unknown, unknown>()): T {
 /** Whether `value`, read from `text`, is written with other digits, those of a long fraction included. */
 const isRounded = (text: string, value: number): boolean => /\d/.test(text) && canonical(decimal(text)) !== canonical(String(value))
 
+/** The tags whose value `yaml` writes from what it read, and not from the text: `!!int 1_000` would come out as `.nan`. */
+const READ_TAGS = ['int', 'float', 'bool', 'null'].map(name => `tag:yaml.org,2002:${name}`)
+const AS_WRITTEN = 'AS_WRITTEN'
+
+/** The text of a tagged scalar, so that it reads as the same thing. */
+function writtenText({ source = '', type }: Scalar): string {
+    if (source.includes('\n')) return JSON.stringify(source)
+    if (type === 'PLAIN') return source
+    return type === 'QUOTE_SINGLE' ? `'${source.replaceAll("'", "''")}'` : JSON.stringify(source)
+}
+
+/** Lets `yaml` write a tagged scalar as its text ({@link keepTagged}). */
+export const YAML_WRITTEN: ScalarTag[] = READ_TAGS.map(tag => ({
+    tag,
+    format: AS_WRITTEN,
+    default: true,
+    resolve: text => text,
+    test: /(?!)/,
+    stringify: writtenText,
+}))
+
+/** Looks at the tagged scalars of `doc`, parsed with `YAML_WRITTEN`, before an edit. What it returns is called after the
+ *  edit: those that still hold what they held are then written as they were. One that was given a value its tag is not
+ *  for loses the tag, which would make `.nan` of a text. */
+export function keepTagged(doc: Document): () => void {
+    const held = new Map<Scalar, unknown>()
+    eachScalar(doc.contents, node => {
+        if (node.tag && READ_TAGS.includes(node.tag)) held.set(node, node.value)
+    })
+    return () => {
+        for (const [node, was] of held) {
+            if (Object.is(node.value, was)) node.format = AS_WRITTEN
+            else {
+                if (!node.tag!.endsWith(':int') || !Number.isInteger(node.value)) node.tag = undefined
+                node.format = undefined
+            }
+        }
+    }
+}
+
 /** Has `doc`, parsed with `YAML_DIGITS`, written back with the digits of every number it still holds as it read it. */
 export function writeSourceDigits(doc: Document): void {
     if (!canPrintDigits()) return
     eachScalar(doc.contents, node => {
-        // a text that was set to a number still has the source of the text
-        const isInt = node.tag?.endsWith(':int')
-        if (typeof node.value !== 'number' || (node.type !== 'PLAIN' && !isInt) || !node.source || !isRounded(node.source, node.value)) return
+        // one with a tag is `keepTagged`'s, and a text that was set to a number still has the source of the text
+        if (node.tag || typeof node.value !== 'number' || node.type !== 'PLAIN' || !node.source || !isRounded(node.source, node.value)) return
         if (Number(decimal(node.source)) !== node.value) return
-        // hex, octal and a number the person tagged `!!int` are written by their own tag, which takes a BigInt
-        if (node.format === 'HEX' || node.format === 'OCT' || isInt) {
+        // hex and octal are written by their own tag, which takes a BigInt
+        if (node.format === 'HEX' || node.format === 'OCT') {
             if (/^[-+]?\d+$/.test(decimal(node.source))) node.value = BigInt(decimal(node.source))
-        } else if (!node.tag) node.value = exactNumber(node.source)
+        } else node.value = exactNumber(node.source)
     })
 }
 

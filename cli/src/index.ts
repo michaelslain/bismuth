@@ -7,7 +7,7 @@ import { namedFileInTheWay } from '../../core/src/heldFolder'
 import { registry, resolveCommand } from './registry'
 import { guardLinkedWrites } from '../../core/src/linkedWrite'
 import { guardOutsideWrites } from '../../core/src/outsideWrite'
-import { runsOneCommand } from '../../core/src/commandWriter'
+import { runsOneCommand, runsServer } from '../../core/src/commandWriter'
 import { noteOwnWrites } from './ownWrites'
 import { argsToRun, runAsking, thisCommand } from './outsideWrite'
 import { cliGateChannel, gateCliInvocation, agentWriteRoots } from '../../core/src/visibilityCliGate'
@@ -138,12 +138,13 @@ if (!gate.allowed) {
     process.exit(1)
 }
 const agent = cliGateChannel()
+// the server that `serve` runs writes for others too, and is told what is the person's by each request
+if (cmdKey === 'serve') runsServer()
+else runsOneCommand()
 if (agent) {
     guardLinkedWrites(agent, { oneCommand: cmdKey !== 'serve' })
     guardOutsideWrites(agentWriteRoots(argv), () => thisCommand(argv))
 } else if (cmdKey !== 'serve') {
-    // the server that `serve` runs writes for agents too, and notes what is the person's itself
-    runsOneCommand()
     noteOwnWrites(argv)
 }
 

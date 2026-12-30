@@ -76,7 +76,7 @@ const log = (what: string, e: unknown) =>
 const KEPT_BY_DAEMON = new RegExp(
     `^\\.daemon/(${[
         String.raw`(crons|processes|pages|buttons)/\..*`,
-        String.raw`logs/(activity-[\d-]+\.jsonl|\.errored-chats\.jsonl|[^/]+\.(stdout|stderr)\.log|runs/([^/]+\.json|[^/]+\.lock|\.[^/]+\.tmp)|sessions/.+\.jsonl?)`,
+        String.raw`logs/(activity-[\d-]+\.jsonl|\.errored-chats\.jsonl|[^/]+\.(stdout|stderr)\.log|runs/([^/]+\.json|[^/]+\.(lock|done)|\.[^/]+\.tmp)|sessions/.+\.jsonl?)`,
         String.raw`state/(cron-seen\.json|user-writes[^/]*\.jsonl|recording/[0-9a-z]{9}-[0-9a-z]{10}|moves-owed/[^/]+\.json|ai-lines/[0-9a-f]{32}\.json)`,
         String.raw`(logs|state)/(.*/)?\.[0-9a-f]{16}\.\d+\.\d+\.tmp`,
         String.raw`locks/(\.[0-9a-f]{16}|\.?large-move)\.lock(\.[^/]+)?`,

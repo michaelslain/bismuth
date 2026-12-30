@@ -152,6 +152,7 @@ const EXPECTED = [
     'POST /relay/session/end',
     'POST /relay/subagent/start',
     'POST /relay/subagent/stop',
+    'POST /relay/tool-write',
     'POST /render/pdf',
     'POST /replace',
     'POST /restore',

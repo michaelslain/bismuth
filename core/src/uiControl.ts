@@ -11,6 +11,7 @@
 // daemon) for the same reason relay does: the only clients are windows of THIS running app.
 
 import { randomUUID } from 'node:crypto'
+import type { CommandWriter } from './commandWriter'
 
 /** A leaf (pane) inside a tab, as the client reports it. `content` is a note path or a `::` sentinel. */
 export interface UiLeafSummary {
@@ -164,6 +165,16 @@ const pending = new Map<
     { resolve: (r: UiReply) => void; timer: ReturnType<typeof setTimeout> }
 >()
 
+/** Who had a window run a command, by the command's id: what the window writes for it is theirs, and may come after the
+ *  reply. */
+const writers = new Map<string, { by: CommandWriter; at: number }>()
+const WRITES_FOR_MS = 60_000
+
+export function writerOfCommand(reqId: string, now = Date.now()): CommandWriter | undefined {
+    const its = writers.get(reqId)
+    return its && now - its.at < WRITES_FOR_MS ? its.by : undefined
+}
+
 /** Register (or replace) a window's control socket, keyed by its stable window id (`?w=`). A
  *  reconnect reuses the same id and swaps in the new socket; the previous snapshot is preserved so
  *  `list-windows` doesn't briefly empty out on a reload. */
@@ -249,6 +260,7 @@ export function sendCommand(
     action: string,
     args?: unknown,
     timeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
+    by?: CommandWriter,
 ): Promise<UiReply> {
     const w = windows.get(id)
     if (!w)
@@ -257,6 +269,10 @@ export function sendCommand(
             error: `no Bismuth window "${id}" is connected`,
         })
     const reqId = randomUUID()
+    if (by) {
+        for (const id of writers.keys()) if (!writerOfCommand(id)) writers.delete(id)
+        writers.set(reqId, { by, at: Date.now() })
+    }
     return new Promise<UiReply>(resolve => {
         const timer = setTimeout(() => {
             pending.delete(reqId)
@@ -302,5 +318,6 @@ export function windowCount(): number {
 export function resetUiControl(): void {
     for (const p of pending.values()) clearTimeout(p.timer)
     pending.clear()
+    writers.clear()
     windows.clear()
 }

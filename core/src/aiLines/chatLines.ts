@@ -3,7 +3,8 @@
 // tool names its note, and says what it changed: the text before it is worked out from that, since the call's frame can
 // arrive when the tool has already written, and other work on the note can come between. A shell names nothing: what the
 // app last knew of every note stands in for the text before, and the notes that changed while it ran are the chat's, but
-// for one the person saved meanwhile. A call that failed or was refused marks nothing.
+// for one the person saved meanwhile. A call that failed or was refused marks nothing. An agent in a terminal tab has its
+// tools tell the same (the relay plugin's hook, routes/relay.ts).
 import { existsSync, lstatSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -131,11 +132,36 @@ async function markNamed(vault: string, note: string, input: unknown, seen: stri
     // the write was made already when it was heard of
     const was = seen === after && after !== '' ? known.get(note) : seen
     if (was !== '') return noteAiChange(vault, note, was ?? after, after, { by: 'chat' }, now)
+    await markNew(vault, note, after, known, 'chat')
+}
+
+/** The note `note`, empty or not there before, was made to read `after`: what it copied from another note is not `by`'s. */
+async function markNew(vault: string, note: string, after: string, known: ReadonlyMap<string, string>, by: 'chat' | 'ai'): Promise<void> {
+    const file = join(vault, note)
     const hidden = await buildDenyPaths(vault, 'chat')
-    if (findDeniedEntry(hidden, file)) return
-    const open = new Map([...known].filter(([path]) => !findDeniedEntry(hidden, join(vault, path))))
-    const from = copiedFrom(note, after, open, () => false)
-    if (isPlainFile(file)) noteAiChange(vault, note, from?.text ?? '', after, { by: 'chat' }, text(file))
+    // an agent in a terminal tab is the person's own program: it can write in a hidden folder
+    const isHidden = findDeniedEntry(hidden, file) !== undefined
+    if (by === 'chat' && isHidden) return
+    // One saved a moment ago is not among those the app keeps. A hidden one counts only for a note that is hidden too: the
+    // marks of another would tell an agent whether it guessed the words.
+    const texts = await textsOf(vault, new Set(await listMarkdown(vault)), known, path => !isHidden && findDeniedEntry(hidden, join(vault, path)) !== undefined)
+    if (!texts) return
+    const from = copiedFrom(note, after, texts, () => false)
+    if (isPlainFile(file)) noteAiChange(vault, note, from?.text ?? '', after, { by }, text(file))
+}
+
+/** Marks what an agent wrote in the note `note` with a file tool of its own, in a terminal tab. `done` is what its tool said it
+ *  did (Claude Code's `tool_response`), which holds the file's text before. Where it does not say that, nothing is marked. */
+export async function markToolWrite(vault: string, note: string, done: Record<string, unknown>): Promise<void> {
+    // the person changed what they were shown before they accepted it: which words are theirs is not said
+    if (done.userModified === true || !isMarkable(note) || !isPlainFile(join(vault, note))) return
+    const edits = editsOf(done)
+    const isNew = done.originalFile === null && (edits ? edits[0]!.from === '' : done.type === 'create')
+    const was = isNew ? '' : str(done, 'originalFile')?.replace(/^\uFEFF/, '')
+    const after = was === undefined ? undefined : edits ? edited(edits, was) : wholeOf(done)?.replace(/^\uFEFF/, '')
+    if (was === undefined || after === undefined) return
+    if (was === '') await markNew(vault, note, after, parsedTexts(vault), 'ai')
+    else noteAiChange(vault, note, was, after, { by: 'ai' }, text(join(vault, note)))
 }
 
 /** The note among `known` that the note `note`, new with the text `now`, is a copy of. */

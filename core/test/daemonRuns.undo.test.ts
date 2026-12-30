@@ -3,6 +3,7 @@
 import { test, expect, afterEach, onTestFinished, spyOn } from 'bun:test'
 import {
     existsSync,
+    linkSync,
     lstatSync,
     mkdirSync,
     readFileSync,
@@ -336,6 +337,125 @@ test('killed halfway, run again: it finishes and redo still restores everything'
     expect(done.undone?.files.length).toBe(4)
     await redoRun(vault, id)
     for (const [f, v] of [['a.md', 'a1'], ['b.md', 'b1'], ['c.md', 'c1'], ['new.md', 'created']] as const) expect(read(vault, f)).toBe(v)
+})
+
+test('what the person did with a file that a killed try had done stays: restored from the trash, or edited', async () => {
+    const vault = await vaultWith({ 'a.md': 'one\ntwo\nthree\n' })
+    const id = await recorded(vault, () => {
+        put(vault, 'a.md', 'one\nRUN\nthree\n')
+        for (const n of ['x', 'y', 'z']) put(vault, `${n}.md`, `made ${n}`)
+    })
+    const left = () => ['x', 'y', 'z'].filter(n => existsSync(join(vault, `${n}.md`)))
+    // killed once a.md and one of the made files are done
+    undoHooks.afterFile = () => {
+        if (left().length < 3 && read(vault, 'a.md').includes('two')) throw new Error('killed')
+    }
+    await expect(undoRun(vault, id)).rejects.toThrow('killed')
+    const gone = ['x', 'y', 'z'].filter(n => !left().includes(n))
+    expect(gone.length).toBeGreaterThan(0)
+    // the person wants the run's version of both after all
+    for (const n of gone) await moveEntry(vault, `.trash/${trashed(vault).find(t => t.endsWith(`-${n}.md`))}`, `${n}.md`)
+    put(vault, 'a.md', 'one\nRUN\nthree\n')
+    // killed once more, after one file, and what the first try had noted still counts
+    undoHooks.afterFile = () => {
+        throw new Error('killed again')
+    }
+    if (left().length > gone.length + 1) await expect(undoRun(vault, id)).rejects.toThrow('killed again')
+    delete undoHooks.afterFile
+    const res = await undoRun(vault, id)
+    expect(res.left).toEqual([])
+    expect(left()).toEqual(gone)
+    expect(read(vault, 'a.md')).toBe('one\nRUN\nthree\n')
+    expect((await rec(vault, id)).undone?.applying).toBeUndefined()
+    // the note is gone with the try: put back, redone and put back again, all of it goes
+    expect(readdirSync(runsDir(join(vault, '.daemon'))).filter(n => n.endsWith('.done'))).toEqual([])
+    await redoRun(vault, id)
+    await undoRun(vault, id)
+    expect(left()).toEqual([])
+    expect(read(vault, 'a.md')).toBe('one\ntwo\nthree\n')
+})
+
+test('a file that a killed redo brought back and the person deleted stays deleted, and a moved one stays where it is', async () => {
+    const vault = await vaultWith({ 'k.md': 'k', 'old/note.md': 'a note with some words of its own' })
+    const id = await recorded(vault, () => {
+        put(vault, 'x.md', 'made x')
+        put(vault, 'y.md', 'made y')
+        mkdirSync(join(vault, 'new'))
+        renameSync(join(vault, 'old/note.md'), join(vault, 'new/note.md'))
+    })
+    await undoRun(vault, id)
+    const isThere = (rel: string) => existsSync(join(vault, rel))
+    undoHooks.afterFile = () => {
+        if (isThere('new/note.md') && (isThere('x.md') || isThere('y.md'))) throw new Error('killed')
+    }
+    await expect(redoRun(vault, id)).rejects.toThrow('killed')
+    delete undoHooks.afterFile
+    const done = ['x.md', 'y.md'].filter(isThere)
+    for (const rel of done) await moveEntry(vault, rel, `.trash/9-${rel}`)
+    await moveEntry(vault, 'new/note.md', 'old/note.md')
+    await redoRun(vault, id)
+    for (const rel of ['x.md', 'y.md']) expect(isThere(rel)).toBe(!done.includes(rel))
+    expect(isThere('old/note.md')).toBe(true)
+    expect(isThere('new/note.md')).toBe(false)
+})
+
+test('a note of what was done that is damaged or cannot be read stops no put back', async () => {
+    const vault = await vaultWith({ 'a.md': 'a0', 'b.md': 'b0' })
+    const id = await recorded(vault, () => {
+        put(vault, 'a.md', 'a1')
+        put(vault, 'b.md', 'b1')
+    })
+    undoHooks.afterFile = () => {
+        throw new Error('killed')
+    }
+    await expect(undoRun(vault, id)).rejects.toThrow('killed')
+    delete undoHooks.afterFile
+    writeFileSync(join(runsDir(join(vault, '.daemon')), `${id}.done`), '\n["undo","vault\\u0000zz.md"]\n["undo",7,null]\n{"half')
+    await undoRun(vault, id)
+    expect(read(vault, 'a.md') + read(vault, 'b.md')).toBe('a0b0')
+})
+
+test.skipIf(process.platform === 'win32')('what a script put in the place of the note is not written to, and stops no put back', async () => {
+    const outside = join(tempDir('bismuth-undo-out-'), 'mine')
+    const plant: Record<string, (at: string) => void> = {
+        'a link': at => symlinkSync(outside, at),
+        'a second name': at => linkSync(outside, at),
+        'a pipe': at => void Bun.spawnSync(['mkfifo', at]),
+        'a folder': at => mkdirSync(join(at, 'in it'), { recursive: true }),
+    }
+    for (const [what, make] of Object.entries(plant)) {
+        writeFileSync(outside, 'my own')
+        const vault = await vaultWith({ 'a.md': 'a0', 'b.md': 'b0', 'c.md': 'c0' })
+        const id = await recorded(vault, () => ['a', 'b', 'c'].forEach(n => put(vault, `${n}.md`, `${n}1`)))
+        const at = join(runsDir(join(vault, '.daemon')), `${id}.done`)
+        make(at)
+        // the first try is cut short with it there again
+        undoHooks.afterFile = () => {
+            rmSync(at, { force: true, recursive: true })
+            make(at)
+            throw new Error('killed')
+        }
+        await expect(undoRun(vault, id)).rejects.toThrow('killed')
+        delete undoHooks.afterFile
+        await undoRun(vault, id)
+        expect([what, read(vault, 'a.md') + read(vault, 'b.md') + read(vault, 'c.md')]).toEqual([what, 'a0b0c0'])
+        expect([what, readFileSync(outside, 'utf8'), existsSync(at)]).toEqual([what, 'my own', false])
+    }
+}, 30_000)
+
+test('a note of an older put back of the run says nothing of this one', async () => {
+    const vault = await vaultWith({ 'a.md': 'a0', 'b.md': 'b0' })
+    const id = await recorded(vault, () => ['a', 'b'].forEach(n => put(vault, `${n}.md`, `${n}1`)))
+    undoHooks.afterFile = () => {
+        throw new Error('killed')
+    }
+    await expect(undoRun(vault, id)).rejects.toThrow('killed')
+    delete undoHooks.afterFile
+    put(vault, 'a.md', 'a1')
+    put(vault, 'b.md', 'b1')
+    writeFileSync(join(runsDir(join(vault, '.daemon')), `${id}.done`), '["undo","2020-01-01T00:00:00.000Z","vault\\u0000a.md","vault\\u0000b.md"]\n')
+    await undoRun(vault, id)
+    expect(read(vault, 'a.md') + read(vault, 'b.md')).toBe('a0b0')
 })
 
 test('a file changed between the read and the write is left', async () => {
@@ -1145,8 +1265,8 @@ test('a file put back before the kill and edited since is still known to redo', 
     delete undoHooks.afterFile
     expect(read(vault, 'a.md')).toBe('a0\n')
     put(vault, 'a.md', 'mine\n')
-    const res = await undoRun(vault, id)
-    expect(res.left).toEqual([{ path: 'a.md', reason: 'conflict' }])
+    // it was put back already, and what was written in it since is the person's
+    expect(await undoRun(vault, id)).toEqual({ changed: ['b.md'], already: ['a.md'], left: [] })
     const redo = await redoRun(vault, id)
     expect(redo.changed).toEqual(['b.md'])
     expect(redo.left).toEqual([{ path: 'a.md', reason: 'conflict' }])

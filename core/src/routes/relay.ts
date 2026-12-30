@@ -6,15 +6,20 @@ import {
     snapshot as relaySnapshot,
     redactSnapshot,
 } from '../relay'
+import { markToolWrite } from '../aiLines/chatLines'
+import { commandWriter } from '../commandWriter'
 import { listWindows, resolveTarget, sendCommand } from '../uiControl'
 import { shownItems } from '../server/agentFeeds'
 import { isUiControlAllowed } from '../commands'
 import { getFileAccess } from '../fileAccess'
 import { OPEN_USAGE, resolveOpenTarget } from '../openTarget'
 import { readDeniedIn } from '../readDenied'
-import { resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import { sidecarPairs } from '../files'
 import { noteMoved } from '../noteIdentity'
+import { isRecord } from '../isRecord'
+import { vaultSpellings } from '../daemonRuns/userWrites'
+import { ownerOnly } from './ownerOnly'
 import { fileOfContent, redactReply, redactWindows, type HiddenContent } from '../uiControlRedact'
 import { ok, error, type Handler, type RouteContext } from './context'
 
@@ -97,6 +102,17 @@ export default function relayRoutes(
             stopSubagent({ agentId, lastMessage })
             return ok({ ok: true })
         },
+
+        // A file tool of an agent in a terminal tab wrote `path`: the lines it wrote in a note of this vault are marked as
+        // ai's. Only the ledger of the marks changes, never the note.
+        'POST /relay/tool-write': ownerOnly(ctx, async req => {
+            const { path, cwd, response } = (await req.json()) as { path?: unknown; cwd?: unknown; response?: unknown }
+            if (typeof path !== 'string' || !path || !isRecord(response)) return error('missing path/response', 400)
+            const file = isAbsolute(path) ? path : typeof cwd === 'string' && isAbsolute(cwd) ? resolve(cwd, path) : undefined
+            const note = file && vaultSpellings(cfg.vault, file)[0]
+            if (note) await markToolWrite(cfg.vault, note, response)
+            return ok({ ok: true })
+        }),
 
         // Read side of the registry above, for `bismuth relay list`. A subagent's RelaySubagent can
         // carry `lastMessage` (its SubagentStop last_assistant_message) — free-text output that can
@@ -200,7 +216,7 @@ export default function relayRoutes(
             }
             const target = resolveTarget(windowId)
             if (!target.ok) return error(target.error, target.status)
-            const reply = await sendCommand(target.id, action, sendArgs)
+            const reply = await sendCommand(target.id, action, sendArgs, undefined, commandWriter())
             // the window has saved and repointed its tabs: a file made at the old name from here on is new
             if (action === 'path-moved' && reply.ok) followMoved(cfg.vault, args)
             return ok(hidden ? redactReply(action, reply, hidden) : reply)

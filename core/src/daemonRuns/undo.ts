@@ -12,7 +12,8 @@
 // is writing as blobs, record that plan in `undone.files` (pinned, flagged `applying`), and only
 // then touch the first file. A redo is the same reversal over `undone.files`. A put back that was
 // cut short is run again: files already at their target, and files it has to leave this time, keep
-// their plan entry, so redo still restores everything or says what it cannot.
+// their plan entry, so redo still restores everything or says what it cannot. Each file is noted beside
+// the record once it is done (`<id>.done`), and the next try leaves it, whatever the person did with it since.
 //
 // Files the record does not name: a file's sidecars (ink, the companion note of a PDF or image, an
 // inbox page's state) belong to the person. Recorded sidecars are put back first, on their own
@@ -57,7 +58,7 @@ import { manifestKey, movedSyncPairs, readManifest } from '../gcal/manifest'
 import { deleteEntrySynced, deleteHeldEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { isSamePlace } from '../samePlace'
 import { leadsTo } from '../visibility'
-import { mayCommandWriteIn } from '../daemonFolders'
+import { appendHere, mayCommandWriteIn } from '../daemonFolders'
 import { unknownFolder } from '../keptFolder'
 import { daemonPlaceKind } from '../strayLink'
 import { areaRoot, gitRaw, inRuns, pinRun, poolSize, readBlob, readFileBlob, readRun, runsDir, writeBlob, writeRun } from './store'
@@ -709,7 +710,43 @@ const TMP_PREFIX = '.bismuth-undo-'
 const tmpName = (run: string, it: Item): string => `${TMP_PREFIX}${run}-${it.n}.tmp`
 
 /** What a put back or redo needs to know while it writes. */
-type Job = { vault: string; run: string; since: number }
+type Job = { vault: string; run: string; since: number; way: Way; try: string }
+
+type Way = 'undo' | 'redo'
+
+const inRecords = <T>(vault: string, name: string, work: (at: string) => T): T =>
+    inRuns(join(vault, '.daemon'), name, work, real => mayPutBack(vault, real))
+
+/** Notes that these files are done, one line for a file and the other end of its move, so that a try cut short tells
+ *  the next one. A note that cannot be written is only missing: that file is then told by its bytes. */
+function noteDone({ vault, run, way, try: of }: Job, its: Item[]): void {
+    try {
+        inRecords(vault, `${run}.done`, at => appendHere(at, `\n${JSON.stringify([way, of, ...its.map(it => keyOf(it.file))])}`))
+    } catch (e) {
+        console.error(`[undo] ${its[0]!.rel} is not noted as done`, e)
+    }
+}
+
+/** The files that a try cut short had done: `of` is the time its put back is recorded with. Half a line, of one killed while it wrote, says nothing. */
+function doneBefore(vault: string, run: string, way: Way, of: string): Set<string> {
+    const out = new Set<string>()
+    let text = ''
+    try {
+        text = inRecords(vault, `${run}.done`, at => new TextDecoder().decode(bytesAt(at) ?? new Uint8Array()))
+    } catch (e) {
+        console.error('[undo] what was done before cannot be read', e)
+    }
+    for (const line of text.split('\n'))
+        try {
+            const [as, at, ...keys] = JSON.parse(line) as unknown[]
+            if (as === way && at === of) for (const key of keys) if (typeof key === 'string') out.add(key)
+        } catch {
+            /* says nothing */
+        }
+    return out
+}
+
+const forgetDone = (vault: string, run: string): void => inRecords(vault, `${run}.done`, at => rmSync(at, { force: true, recursive: true }))
 
 /** A vault file's last look and its replacement happen under the note's hold, so an app save or a
  *  CLI write between them cannot be replaced unseen. A hold that cannot be had throws, and the
@@ -990,8 +1027,11 @@ async function applyAll(job: Job, items: Item[], asUser: boolean): Promise<Map<I
                 }
             }
             if (r === 'ok' && back?.step.kind === 'write') note(back, back.step.target)
-            if (r === 'ok') await wrote(it, ...(it.step.kind === 'move' ? [it.step.to] : []))
-            else {
+            if (r === 'ok') {
+                const ends = [it, ...(it.step.kind === 'move' ? [it.step.to] : [])]
+                noteDone(job, back ? [...ends, back] : ends)
+                await wrote(...ends)
+            } else {
                 failed.set(it, r)
                 if (it.step.kind === 'move') failed.set(it.step.to, r)
                 if (back) failed.set(back, r)
@@ -1251,6 +1291,14 @@ function keepDone(items: Item[], done: Set<string>): void {
     }
 }
 
+/** The same for what a try cut short had noted as done. A move is noted with both its ends. */
+function keepNoted(items: Item[], noted: Set<string>): void {
+    for (const it of items.filter(x => noted.has(keyOf(x.file)))) {
+        const other = it.step.kind === 'move' ? it.step.to : it.step.kind === 'receives' ? it.step.from : it
+        for (const x of [it, other]) x.step = { kind: 'already' }
+    }
+}
+
 export type UndoOptions = {
     /** The person asked for it (default): other runs that are recording do not count the writes as
      *  their own. False for an agent's call, which is a change of the run the agent is in. */
@@ -1261,7 +1309,7 @@ export type UndoOptions = {
     check?: (r: RunRecord) => Skip | void | Promise<Skip | void>
 }
 
-const jobOf = (vault: string, r: RunRecord): Job => ({ vault, run: r.id, since: Date.parse(r.startedAt) || 0 })
+const jobOf = (vault: string, r: RunRecord, way: Way): Job => ({ vault, run: r.id, since: Date.parse(r.startedAt) || 0, way, try: r.undone?.at ?? '' })
 
 /** Put back what a run changed. 404 for an unknown run; 409 when it is already put back, is still
  *  recording, or a put back of it is running. A put back cut short is finished by running it again,
@@ -1283,6 +1331,9 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
         // done now
         const back = new Set(r.undone?.back)
         keepDone(items, back)
+        // the notes are of the try that was cut short, or of an older one, which say nothing now
+        if (r.undone?.applying) keepNoted(items, doneBefore(vault, id, 'undo', r.undone.at))
+        else tried(() => forgetDone(vault, id))
         const withheld = skip ? leaveOut(vault, items, skip) : 0
         const entries = new Map<Item, RunFile>()
         const unkept = new Set<Item>()
@@ -1310,7 +1361,7 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
             items.map(it => pick(it) ?? old.get(keyOf(it.file))).filter(f => f !== undefined)
         // done by an earlier put back, before the one that was cut short or this one
         const earlier = new Set(r.undone?.applying ? r.undone.earlier : old.keys())
-        const at = partial ? undefined : r.undone?.at
+        const at = partial && !r.undone?.applying ? undefined : r.undone?.at
         const save = async (files: RunFile[], more: Omit<NonNullable<RunRecord['undone']>, 'at' | 'files'>) => {
             if (files.length === 0) delete r.undone
             else r.undone = { at: at ?? new Date().toISOString(), files, ...more }
@@ -1332,6 +1383,7 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
                 ...(withheld > 0 && { back: Array.from(new Set([...back, ...items.filter(it => it.done || (it.step.kind === 'already' && old.has(keyOf(it.file)))).map(it => keyOf(it.file))])) }),
                 ...(res.left.length > 0 && { left: res.left }),
             })
+            tried(() => forgetDone(vault, id))
             return res
         }
 
@@ -1348,7 +1400,7 @@ export async function undoRun(vault: string, id: string, opts: UndoOptions = {})
         for (const it of entries.keys()) earlier.delete(keyOf(it.file))
         await save(planned(it => entries.get(it)), { applying: true, ...(withheld > 0 && { partial: true }), ...(back.size > 0 && { back: [...back] }), ...(earlier.size > 0 && { earlier: [...earlier] }) })
         // 2. the files, 3. the record
-        const failed = await applyAll(jobOf(vault, r), items, opts.asUser !== false)
+        const failed = await applyAll(jobOf(vault, r, 'undo'), items, opts.asUser !== false)
         await followPlans(vault, items, first)
         return settle(failed)
     })
@@ -1365,6 +1417,8 @@ export async function redoRun(vault: string, id: string, opts: UndoOptions = {})
         await dropLeftovers(vault, r)
         const blob = blobReader((f, sha) => readBlob(vault, f.area, sha))
         const items = await planFiles(vault, r.undone.files, blob)
+        if (r.undone.redoing) keepNoted(items, doneBefore(vault, id, 'redo', r.undone.at))
+        else tried(() => forgetDone(vault, id))
         const withheld = skip ? leaveOut(vault, items, skip) : 0
         const daemonDir = join(vault, '.daemon')
         // what a try cut short had done, and what this one does: a file that was as it should be before them is not in it
@@ -1376,7 +1430,7 @@ export async function redoRun(vault: string, id: string, opts: UndoOptions = {})
             if (r.undone.back) r.undone.back = r.undone.back.filter(key => !redoing.has(key))
             await writeRun(daemonDir, r, real => mayPutBack(vault, real))
         }
-        const failed = await applyAll(jobOf(vault, r), items, opts.asUser !== false)
+        const failed = await applyAll(jobOf(vault, r, 'redo'), items, opts.asUser !== false)
         await followPlans(vault, items, async it => (before.has(keyOf(it.file)) ? blob(it.file, it.file.edits.at(-1)?.after ?? null) : null))
         const left = items.filter(it => failed.has(it) || it.step.kind === 'left').map(it => it.file)
         const res = resultOf(items, failed, withheld)
@@ -1387,6 +1441,7 @@ export async function redoRun(vault: string, id: string, opts: UndoOptions = {})
         if (left.length === 0) delete r.undone
         else r.undone = { at: r.undone.at, files: left, ...(partial && { partial }), ...(back.length > 0 && { back }), ...(res.left.length > 0 && { left: res.left }) }
         await writeRun(daemonDir, r, real => mayPutBack(vault, real))
+        tried(() => forgetDone(vault, id))
         return res
     })
 }

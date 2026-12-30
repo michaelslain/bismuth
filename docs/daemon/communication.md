@@ -232,6 +232,7 @@ Core starts each terminal tab's shell with a `claude` shim that runs `claude --p
 | `session-start-hook.ts` | `SessionStart` | `mode: session-start` | register the session in the agents registry |
 | `recall-hook.ts` | `UserPromptSubmit` | `mode: prompt` | register or refresh the session |
 | `tool-batch-hook.ts` | `PostToolBatch` | `mode: tool`, tool responses capped at 2,000 characters | none |
+| `tool-write-hook.ts` | `PostToolUse` of `Write` and `Edit` | none | tell core which [lines of a note](../editor/ai-lines.md) the agent wrote |
 | `subagent-start-hook.ts` | `SubagentStart` | `mode: subagent` | register the subagent |
 | `subagent-stop-hook.ts` | `SubagentStop` | none | mark the subagent done |
 | `session-end-hook.ts` | `SessionEnd` | save the transcript, except on `compact` | drop the session, except on `clear` and `compact` |

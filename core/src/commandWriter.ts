@@ -87,8 +87,16 @@ let writer: CommandWriter | undefined
 /** From here on, this process is one command of the person's, or of a script that looks like them. */
 export const runsOneCommand = (): void => void (isCommand = true)
 
-/** The command that asked for what is done now, in the server that a command has write for it. */
-const asked = new AsyncLocalStorage<CommandWriter>()
+/** From here on, this process is a server that a command started. What is written there by a request that does not say who
+ *  makes it is of what started the server; looked up now, since that can be over by the first request. */
+export function runsServer(): void {
+    isCommand = true
+    writer = look()
+}
+
+/** The command that asked for what is done now, in the server that a command has write for it. Null for the person, who
+ *  does it in a window. */
+const asked = new AsyncLocalStorage<CommandWriter | null>()
 
 /** Says of the owner's request to a server which command makes it: {@link CommandWriter} as base64 of its JSON. */
 export const WRITER_HEADER = 'x-bismuth-writer'
@@ -108,11 +116,31 @@ export function forWriter<T>(header: string | null, run: () => T): T {
     return its ? asked.run(its, run) : run()
 }
 
+/** Says of a window's request which command from outside ({@link sendCommand} of uiControl.ts) had the window make it. */
+export const FOR_HEADER = 'x-bismuth-for'
+
+/** Whether a page in a browser or in the app made the request: a script's has none of these. */
+const isFromPage = (headers: Headers): boolean => headers.has('origin') || headers.has('sec-fetch-site')
+
+/** What a calendar sync brings in is what the person wrote on Google. Were it a run's, an undo would take it out of the base, and
+ *  the next sync would delete it on Google. */
+const ALWAYS_THE_PERSONS = '/gcal/sync'
+
+/** Runs `run`, which answers a request of the owner to `path` with these headers, for the command that made it or had a window make
+ *  it (`writerOf` knows that by its id), or for the person in a window. */
+export function forRequest<T>(path: string, headers: Headers, writerOf: (id: string) => CommandWriter | undefined, run: () => T): T {
+    if (path === ALWAYS_THE_PERSONS) return asked.run(null, run)
+    const header = headers.get(WRITER_HEADER)
+    if (header !== null) return forWriter(header, run)
+    const its = writerOf(headers.get(FOR_HEADER) ?? '')
+    return its || isFromPage(headers) ? asked.run(its ?? null, run) : run()
+}
+
 /** What to say of this process in a note of a write; undefined in one that serves the app, but for what a command asked of it.
  *  Looked up at the first note, since what started the command can be gone by the next. */
 export function commandWriter(): CommandWriter | undefined {
     const its = asked.getStore()
-    if (its) return its
+    if (its !== undefined) return its ?? undefined
     if (isCommand) writer ??= look()
     return writer
 }

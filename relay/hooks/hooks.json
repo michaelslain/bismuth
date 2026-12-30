@@ -21,6 +21,17 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun run ${CLAUDE_PLUGIN_ROOT}/bin/tool-write-hook.ts"
+          }
+        ]
+      }
+    ],
     "PostToolBatch": [
       {
         "hooks": [

@@ -347,6 +347,7 @@ export async function pruneRuns(vault: string, keepDays: number): Promise<void> 
         const stamp = rec ? Date.parse(rec.endedAt ?? rec.startedAt) : idTime(id)
         if (stamp === null || !Number.isFinite(stamp) || stamp >= cutoff) continue
         await rm(join(dir, name), { force: true })
+        await rm(join(dir, `${id}.done`), { force: true, recursive: true })
         dropped.add(id)
     }
     for (const area of ['vault', 'memory'] as const) {
