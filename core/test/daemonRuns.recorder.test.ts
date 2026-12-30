@@ -646,6 +646,8 @@ test('with .daemon a link to a folder of the vault, what the daemon keeps there 
     for (const rel of ['a.md', 'logs/mine.md', 'Brain/state.md', 'Brain/crons/new.md', 'Brain/logs/diary.md', 'Brain/state/of-things.md', 'Brain/logs/activity-2026-01-01.jsonl', 'Brain/logs/web.stdout.log', 'Brain/crons/.running.json', 'Brain/session-ids']) put(vault, rel, 'by the run')
     noteUserWrite(vault, ['other.md'])
     await run.toolFinished('sh')
+    // the marks of ai's lines are written after the step, through `.daemon`: before the link is led elsewhere here
+    await run.marked!()
     await run.toolStarted('sh2', {})
     put(vault, 'Brain/state/cron-seen.json', '{}')
     // led elsewhere by the run, it is still what it was when the run began

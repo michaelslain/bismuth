@@ -167,7 +167,10 @@ async function main() {
     const editorText = () => ev(`document.querySelector('.cm-content')?.innerText ?? ''`) as Promise<string>
     const typeAtEnd = async (text: string) => {
         await ev(`document.querySelector('.cm-content').focus()`)
-        const key = { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 4 }
+        // CodeMirror places the caret a moment after a focus from outside, and text sent before it is there is dropped
+        await waitFor(() => ev(`document.querySelector('.cm-content').contains(getSelection().anchorNode)`), 5_000, 20)
+        // the key that goes to the end of the note: Cmd+Down on a Mac, Ctrl+End elsewhere
+        const key = process.platform === 'darwin' ? { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 4 } : { key: 'End', code: 'End', windowsVirtualKeyCode: 35, modifiers: 2 }
         await cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
         await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
         await cdp('Input.insertText', { text })

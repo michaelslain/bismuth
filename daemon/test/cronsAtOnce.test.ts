@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { cronSeams, fireFileChangeCron, loadCronJobs, loadRunning, type FileChangeCronJob } from '../src/daemon/cron'
-import { putBackProcesses } from '../src/daemon/leftovers'
+import { leftoverSeams, putBackProcesses } from '../src/daemon/leftovers'
 import { recorderHooks } from '../src/daemon/runHooks'
 import type { SendOptions } from '../src/daemon/session'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
@@ -15,6 +15,7 @@ type View = { files: { path: string }[]; others: { path: string }[] }
 
 const made: string[] = []
 const real = { ...cronSeams }
+const realLeftovers = { ...leftoverSeams }
 const oldDaemonDir = process.env.BISMUTH_DAEMON_DIR
 const folder = (name: string) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), name)))
@@ -24,9 +25,13 @@ const folder = (name: string) => {
 beforeEach(() => {
     process.env.BISMUTH_DAEMON_DIR = folder('bismuth-together-machine-')
     cronSeams.owner = async () => true
+    // Only this process is running, as far as the guard is told. The sessions here are fakes that leave no script, while a busy
+    // machine has orphans of others, which the guard would take for one: it would then go on guarding after the run is over.
+    leftoverSeams.processes = async () => [{ pid: process.pid, ppid: 1, group: process.pid, uid: process.getuid?.() ?? 0, age: 0, isTyped: false }]
 })
 afterEach(() => {
     Object.assign(cronSeams, real)
+    Object.assign(leftoverSeams, realLeftovers)
     if (oldDaemonDir === undefined) delete process.env.BISMUTH_DAEMON_DIR
     else process.env.BISMUTH_DAEMON_DIR = oldDaemonDir
     for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true })
