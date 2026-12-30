@@ -199,7 +199,7 @@ A `GET /file` for `.settings` first fills in any missing defaults, so a vault th
 
 ### Frontmatter and rename side effects
 
-`POST /set-property`, `/delete-property` and `/set-properties` preserve other keys and comments.
+`POST /set-property`, `/delete-property` and `/set-properties` preserve other keys and comments. A file that is hidden from the agent by the time the write has its turn answers `403` and stays as it is.
 Deleting a note's last key removes the whole frontmatter block.
 A property write to a base that lists more than one layout in `views:` fails with `BASE_VIEWS_FORMAT_ERROR` (`400`) and writes nothing.
 A write to the `visibility` key also re-gates open chat sessions.
@@ -358,6 +358,7 @@ A restricted node and every edge touching it are dropped on a lowered channel.
 | `{kind: "tasks", where?, from?}` | Checkbox tasks. `from` scopes extraction to a base's notes; without it the whole vault. |
 
 `index: null` in `POST /row/update` appends a row; an integer replaces that row.
+A base or note that is hidden from the agent by the time a row write, or a `POST /cards/review`, has its turn answers `403` and stays as it is.
 `POST /rows/update` applies a batch to one file in a single parse and write: replacements apply in order, then appends in order, and any non-integer or out-of-range index fails the whole batch with `400` before anything is written.
 
 `was` names the row by what it read when the caller saw it, because an index is a place in a list that can be older than the file.

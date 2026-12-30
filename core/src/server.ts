@@ -86,6 +86,7 @@ import { writingLinks } from './routes/writingLinks'
 import { startGcalTicker } from './server/gcalTicker'
 import { handleUpgrade, createWebsocketHandlers, type WsData, type WsDeps } from './server/websocket'
 import { dispatchRoute } from './server/dispatch'
+import { forWriter, WRITER_HEADER } from './commandWriter'
 import { MOD_FETCH_HEADER } from './mods/modFetch'
 import { runStandalone } from './server/cli'
 
@@ -795,7 +796,8 @@ export function createServer(cfg: CoreConfig) {
             const upgrade = handleUpgrade(req, url, server, wsDeps)
             if (upgrade) return upgrade
 
-            return dispatchRoute(req, url, cfg, routes, mutatingRoutes)
+            const writer = requestChannel(req) === 'owner' ? req.headers.get(WRITER_HEADER) : null
+            return forWriter(writer, () => dispatchRoute(req, url, cfg, routes, mutatingRoutes))
         },
 
         websocket: createWebsocketHandlers(wsDeps),

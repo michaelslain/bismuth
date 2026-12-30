@@ -532,6 +532,28 @@ fs.writeFileSync(at('processes/mine.md'), 'person\\n')
     expect(v.read('processes/p.md')).toBe(PROCESS)
 })
 
+test('after a crash, what a command of a script changed is put back, and that of a background process stays', () => {
+    const NOTES = join(import.meta.dir, '../../core/src/definitionNotes.ts')
+    const ORIGIN = join(import.meta.dir, '../src/daemon/commandOrigin.ts')
+    for (const by of ['a script', 'a background process', 'a background process that began later']) {
+        const v = setup()
+        const line = `[70, 60, process.pid].map(pid => ({ pid, group: pid, startedAt: Date.now() - (pid === process.pid ? 60_000 : 0) }))`
+        const background = `(await import(${JSON.stringify(ORIGIN)})).noteBackground(60)`
+        dies(v, [
+            // it was there as the run began
+            ...(by === 'a background process' ? [`;${background}`] : []),
+            `;${by.endsWith('later') ? background : ''}
+const writer = Buffer.from(JSON.stringify({ line: ${line} })).toString('base64')
+const { forWriter } = await import(${JSON.stringify(join(import.meta.dir, '../../core/src/commandWriter.ts'))})
+const { noteDefinition } = await import(${JSON.stringify(NOTES)})
+fs.writeFileSync(at('processes/p.md'), 'changed\\n')
+forWriter(writer, () => noteDefinition(${JSON.stringify(v.vault)}, '.daemon/processes/p.md', 'changed\\n', ${JSON.stringify(v.top)}))`,
+        ])
+        starts(v)
+        expect([by, v.read('processes/p.md')]).toEqual([by, by === 'a script' ? PROCESS : 'changed\n'])
+    }
+})
+
 test('what the person renamed, or deleted and restored, during a run that was cut off keeps its name and no text of a script', () => {
     const v = setup()
     writeFileSync(v.at('processes/q.md'), 'q\n')

@@ -7,6 +7,7 @@ import { todayISO } from '../dates'
 import { AppError } from '../error'
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE } from '../settings'
 import type { ThemeName } from '../theme/tokens'
+import { tellWrite } from '../outsideWrite'
 import { renameWithRetrySync, tmpPath } from '../tmpFile'
 import { chartPdf } from './chartPdf'
 import { CHART_PDF, sampleVaultFiles } from './content'
@@ -75,6 +76,7 @@ type Files = Record<string, string | Uint8Array>
 
 function buildFolder(at: string, files: Files): void {
     const building = tmpPath(at)
+    tellWrite(building, at)
     try {
         for (const [rel, data] of Object.entries(files)) {
             const file = join(building, rel)
@@ -94,6 +96,7 @@ export function fillFolder(at: string, files: Files): void {
     const folders = [...new Set(Object.keys(files).map(dirname).filter(d => d !== '.'))]
     const names = Object.keys(files).sort((a, b) => Number(a === SETTINGS_FILE) - Number(b === SETTINGS_FILE))
     const made: (() => void)[] = []
+    tellWrite(at)
     try {
         for (const folder of folders) {
             mkdirSync(join(at, folder))

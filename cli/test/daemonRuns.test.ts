@@ -297,6 +297,18 @@ test('what the person writes with a command while a tool of a run works is their
     expect([existsSync(join(vault, 'c.md')), existsSync(join(vault, 'e.md')), existsSync(join(vault, 'moved.md'))]).toEqual([false, false, true])
 }, 60_000)
 
+test('a sample vault that the person makes in a folder of the vault during a run stays when the run is put back', async () => {
+    const { vault, end } = await openRun()
+    writeFileSync(join(vault, 'run.md'), 'by the run\n')
+    mkdirSync(join(vault, 'Empty'))
+    for (const at of ['New', 'Empty']) expect([at, (await cli(['sample', join(vault, at)])).code]).toEqual([at, 0])
+    const { id, files, others } = await end()
+    expect(files).toEqual(['run.md'])
+    for (const at of ['New', 'Empty']) expect(others).toContain(`${at}/Start here.md`)
+    expect((await cli(['daemon', 'undo', id, '--vault', vault])).code).toBe(0)
+    for (const at of ['New', 'Empty']) expect(existsSync(join(vault, at, 'Start here.md'))).toBe(true)
+}, 60_000)
+
 test('what an agent writes with a command while a tool of its run works is the run’s', async () => {
     const { vault, end } = await openRun()
     expect((await cli(['write', 'a.md', '--content', 'by the agent', '--vault', vault], 'daemon')).code).toBe(0)

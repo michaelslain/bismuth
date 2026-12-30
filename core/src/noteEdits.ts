@@ -49,6 +49,17 @@ export async function readSettled(read: () => Promise<string[]>, check: (texts: 
 
 const SETTLE_TRIES = 5
 
+/** Asked with a note's text once the edit holds the note, right before it is written: it throws to refuse the caller, who
+ *  may have lost the right to the note while the edit waited for it. */
+export type EditCheck = (text: string) => Promise<void>
+
+/** What `read` gives, once `check` has passed on it. */
+export async function readChecked(read: () => Promise<string>, check: EditCheck | undefined): Promise<string> {
+    if (!check) return read()
+    const [text] = await readSettled(async () => [await read()], ([t]) => check(t!))
+    return text!
+}
+
 /** How often one edit is made again because its hold was lost before the write. */
 const EDIT_TRIES = 3
 
@@ -58,13 +69,17 @@ export async function editNote(
     vault: string,
     path: string,
     change: (text: string) => string,
-    { make = false }: { make?: boolean } = {},
+    { make = false, check }: { make?: boolean; check?: EditCheck } = {},
 ): Promise<void> {
     for (let tried = 1; ; tried++) {
         try {
             return await holdNote(vault, path, async () => {
-                const text = (await readIfThere(vault, path)) ?? (make ? '' : null)
-                if (text === null) throw notFound()
+                const read = async () => {
+                    const text = (await readIfThere(vault, path)) ?? (make ? '' : null)
+                    if (text === null) throw notFound()
+                    return text
+                }
+                const text = await readChecked(read, check)
                 await (await getFileAccess()).writeNote(vault, path, change(text))
             })
         } catch (e) {
@@ -81,7 +96,7 @@ export async function editRow(
     index: number | null,
     was: RowWas | undefined,
     change: (text: string, was?: RowWas) => string,
-    opts?: { make?: boolean },
+    opts?: { make?: boolean; check?: EditCheck },
 ): Promise<void> {
     let first: string | undefined
     const meta = { name: fileBasename(file), path: file }
@@ -103,30 +118,36 @@ export async function editRow(
  *  epub, or null for a file that has none. Writing them into any other file would destroy it. */
 export const propertyFileOf = (path: string): string | null => (isBasePath(path) ? path : propertyNoteFor(path))
 
+/** {@link EditCheck} for an edit of any file: `file` is the one that is written. */
+export type FileCheck = (file: string, text: string) => Promise<void>
+
 /** Change the text that holds `path`'s properties. False when there is no such file; a companion note not made
  *  yet counts as empty while its image or PDF is there. */
-async function editProperties(vault: string, path: string, change: (file: string, text: string) => string): Promise<boolean> {
+async function editProperties(vault: string, path: string, change: (file: string, text: string) => string, check?: FileCheck): Promise<boolean> {
     const file = propertyFileOf(path)
     if (file === null) throw new AppError('EINVAL', `${path} has no properties`, 400)
     return holdNote(vault, file, async () => {
         const files = await getFileAccess()
-        let text = await readIfThere(vault, file)
-        if (text === null) {
-            if (file === path || (await files.statNote(vault, path)) === null) return false
-            text = ''
+        let isThere = true
+        const read = async () => {
+            const text = await readIfThere(vault, file)
+            isThere = text !== null || (file !== path && (await files.statNote(vault, path)) !== null)
+            return text ?? ''
         }
+        const text = await readChecked(read, check && (text => check(file, text)))
+        if (!isThere) return false
         const next = change(file, text)
         if (next !== text) await files.writeNote(vault, file, next)
         return true
     })
 }
 
-export async function setProperty(vault: string, path: string, key: string, value: unknown): Promise<void> {
-    if (!(await editProperties(vault, path, (file, text) => setBaseConfigKey(file, text, key, value)))) throw notFound()
+export async function setProperty(vault: string, path: string, key: string, value: unknown, check?: FileCheck): Promise<void> {
+    if (!(await editProperties(vault, path, (file, text) => setBaseConfigKey(file, text, key, value), check))) throw notFound()
 }
 
-export async function deleteProperty(vault: string, path: string, key: string): Promise<void> {
-    if (!(await editProperties(vault, path, (file, text) => deleteBaseConfigKey(file, text, key)))) throw notFound()
+export async function deleteProperty(vault: string, path: string, key: string, check?: FileCheck): Promise<void> {
+    if (!(await editProperties(vault, path, (file, text) => deleteBaseConfigKey(file, text, key), check))) throw notFound()
 }
 
 export type PropertyWrite = { path: string; key: string; value: unknown }
@@ -137,6 +158,7 @@ export type PropertyWrite = { path: string; key: string; value: unknown }
 export async function setProperties(
     vault: string,
     writes: PropertyWrite[],
+    check?: FileCheck,
 ): Promise<{ written: string[]; skipped: string[]; failure?: unknown }> {
     const byPath = new Map<string, PropertyWrite[]>()
     for (const w of writes) byPath.set(w.path, [...(byPath.get(w.path) ?? []), w])
@@ -149,7 +171,7 @@ export async function setProperties(
         try {
             const found =
                 file !== null &&
-                (await editProperties(vault, path, (f, text) => ops.reduce((t, op) => setBaseConfigKey(f, t, op.key, op.value), text)))
+                (await editProperties(vault, path, (f, text) => ops.reduce((t, op) => setBaseConfigKey(f, t, op.key, op.value), text), check))
             if (found) written.push(file)
             else skipped.push(path)
         } catch (e) {
@@ -179,7 +201,7 @@ function checkedIndex(index: unknown): number | null {
 }
 
 /** Write rows of one base, in one write. A base not made yet is made by its first row. */
-export async function updateRows(vault: string, file: string, updates: unknown): Promise<void> {
+export async function updateRows(vault: string, file: string, updates: unknown, check?: EditCheck): Promise<void> {
     if (!Array.isArray(updates)) throw new AppError('EINVAL', 'updates must be an array', 400)
     const rows = (updates as RowUpdate[]).map(u => ({ index: checkedIndex(u.index), note: u.note, was: checkedWas(u.was) }))
     const meta = { name: fileBasename(file), path: file }
@@ -194,14 +216,14 @@ export async function updateRows(vault: string, file: string, updates: unknown):
             const read = parseBaseFile(first, meta).rows
             return upsertRows(text, meta, rows.map(u => (u.index === null || u.was ? u : { ...u, was: read[u.index]?.note })))
         },
-        { make: true },
+        { make: true, check },
     )
 }
 
-export async function updateRow(vault: string, file: string, index: unknown, note: Record<string, unknown>, was?: unknown): Promise<void> {
+export async function updateRow(vault: string, file: string, index: unknown, note: Record<string, unknown>, was?: unknown, check?: EditCheck): Promise<void> {
     const at = checkedIndex(index)
     const read = checkedWas(was)
-    await editRow(vault, file, at, read, (text, was) => upsertRow(text, { name: fileBasename(file), path: file }, at, note, was), { make: true })
+    await editRow(vault, file, at, read, (text, was) => upsertRow(text, { name: fileBasename(file), path: file }, at, note, was), { make: true, check })
 }
 
 function checkedPlace(at: unknown): RowPlace {
@@ -212,14 +234,14 @@ function checkedPlace(at: unknown): RowPlace {
 }
 
 /** Put a deleted row back at the place `removeRow` answered. The base must still be there. */
-export async function restoreRow(vault: string, file: string, note: Record<string, unknown>, at: unknown): Promise<void> {
+export async function restoreRow(vault: string, file: string, note: Record<string, unknown>, at: unknown, check?: EditCheck): Promise<void> {
     const place = checkedPlace(at)
-    await editNote(vault, file, text => insertRow(text, { name: fileBasename(file), path: file }, note, place))
+    await editNote(vault, file, text => insertRow(text, { name: fileBasename(file), path: file }, note, place), { check })
 }
 
 /** Resolves to where the row stood. The index is checked here because `rows.splice(undefined, 1)` removes the
  *  FIRST row. */
-export async function removeRow(vault: string, file: string, index: unknown, was?: unknown): Promise<RowPlace> {
+export async function removeRow(vault: string, file: string, index: unknown, was?: unknown, check?: EditCheck): Promise<RowPlace> {
     if (!Number.isInteger(index))
         throw new AppError('EINVAL', `row index must be an integer, got ${JSON.stringify(index)}`, 400)
     const read = checkedWas(was)
@@ -228,13 +250,13 @@ export async function removeRow(vault: string, file: string, index: unknown, was
         const out = takeRow(text, { name: fileBasename(file), path: file }, index as number, was)
         place = out.place
         return out.text
-    })
+    }, { check })
     return place
 }
 
-export async function moveRow(vault: string, file: string, from: number, to: number, was?: unknown): Promise<void> {
+export async function moveRow(vault: string, file: string, from: number, to: number, was?: unknown, check?: EditCheck): Promise<void> {
     const read = checkedWas(was)
-    await editRow(vault, file, from, read, (text, was) => reorderRow(text, { name: fileBasename(file), path: file }, from, to, was))
+    await editRow(vault, file, from, read, (text, was) => reorderRow(text, { name: fileBasename(file), path: file }, from, to, was), { check })
 }
 
 export type RowReview = { response: ReviewResponse; was?: RowWas; dueField?: string; easeField?: string; intervalField?: string }
@@ -247,6 +269,7 @@ export async function reviewRow(
     index: number,
     review: RowReview,
     srs: SrsConfig,
+    check?: EditCheck,
 ): Promise<Record<string, unknown>> {
     let note: Record<string, unknown> = {}
     await editRow(vault, file, index, checkedWas(review.was), (text, was) => {
@@ -256,6 +279,6 @@ export async function reviewRow(
         const at = findRow(rows, index, was)
         note = applyReviewToRow(rows[at].note, review.response, todayISO(), srs, scheduleFieldsFrom(review))
         return upsertRow(text, base, at, note)
-    })
+    }, { check })
     return note
 }

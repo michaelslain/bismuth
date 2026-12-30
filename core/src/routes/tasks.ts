@@ -16,6 +16,7 @@ import { readIfThere, readSettled } from '../noteEdits'
 import { requireInSnapshot, snapshotBeforeArchive } from '../snapshotGuard'
 import { filterByPath } from '../visibilityFilter'
 import { ok, type Handler, type RouteContext } from './context'
+import { refusedNow } from './refusedNow'
 
 export default function tasksRoutes(
     ctx: RouteContext,
@@ -80,9 +81,6 @@ export function tasksMutatingRoutes(
         if (await ctx.hiddenNow(req, path, content)) throw new AppError('EINVAL', 'forbidden', 403)
         return checkTaskLine(content, line, raw)
     }
-    /** Whether the caller may not change a note, as it is on the disk now; `read` is its text, where it is at hand. */
-    const refusedNow = (req: Request) => async (path: string, read?: string) =>
-        (await writeRefusedFor(req, ctx.denyEntriesAfterRead))(path) || ctx.hiddenNow(req, path, read)
     /** Rewrite one line of a note, read and written under the note's hold. */
     const editTaskLine = (req: Request, path: string, line: number, raw: string | undefined, transform: (text: string) => string) =>
         holdNote(cfg.vault, path, async () => {
@@ -194,7 +192,7 @@ export function tasksMutatingRoutes(
                 rel.endsWith('.md') ? rel.slice(0, -3) : rel,
             )
             const destPath = resolveTaskFilePath(to, noteIds)
-            const refused = refusedNow(req)
+            const refused = refusedNow(ctx, req)
             if ((await refused(path)) || (await refused(destPath))) throw new AppError('EINVAL', 'forbidden', 403)
             if (destPath === path) return ok({ path })
 
@@ -254,9 +252,10 @@ export function tasksMutatingRoutes(
                 // One note's read and its write are one hold; the vault-wide pass takes them note by note.
                 const archiveNote = (rel: string) =>
                     holdNote(cfg.vault, rel, async () => {
-                        const res = archiveResolvedTasks(
-                            await readNote(cfg.vault, rel),
-                        )
+                        const text = await readNote(cfg.vault, rel)
+                        // it can have been hidden from an agent since `due` was made
+                        if (await refusedNow(ctx, req)(rel, text)) return 0
+                        const res = archiveResolvedTasks(text)
                         if (res.removed > 0)
                             await writeNote(cfg.vault, rel, res.content)
                         return res.removed
@@ -299,7 +298,7 @@ export function tasksMutatingRoutes(
                 file: string
                 body: string
             }
-            const path = await appendTaskLine(cfg.vault, file, body, refusedNow(req))
+            const path = await appendTaskLine(cfg.vault, file, body, refusedNow(ctx, req))
             return ok({ path })
         }),
     }

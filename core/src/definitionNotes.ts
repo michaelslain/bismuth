@@ -5,16 +5,18 @@
 // script of that run could add a note of its own.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
+import { asWriter, commandWriter, isSameStarter, type CommandWriter } from './commandWriter'
 import { parseJsonObj } from './daemonState'
 import { toPosix } from './posixPath'
 import { leadsTo, normalizeForCompare } from './visibility'
 
-/** A setting that was set to `value`, or taken away where there is none. */
-export type SetKey = { key: string; value?: unknown }
+/** A setting that was set to `value`, or taken away where there is none. `json`: the value as it was written, where it holds a
+ *  number that reading would round. */
+export type SetKey = { key: string; value?: unknown; json?: string }
 
 /** One thing the person did to a definition at `at`, which made it `text`: the whole file, one character for each byte, and
  *  null for one that was deleted. With `from` they saw a part of it: it was made of a text with one of these hashes, and
@@ -24,14 +26,18 @@ export type SetKey = { key: string; value?: unknown }
  *  `takenFrom` says the same of a cron, and of either one that came from outside its folder, such as the trash; a daemon of an
  *  earlier version knows nothing of it and takes the text for theirs. `fileAt`: when the file in the trash was last changed or
  *  moved, by the disk. `link`: what was moved is a link, which holds this. `isMovedAway`: it did not go, but is at `movedTo`,
- *  vault-relative, which may be in the trash, and `left` is the hash of what it held then. */
-export type DefinitionChange = { id: string; at: number; text: string | null; from?: string[]; keys?: SetKey[]; movedFrom?: string; takenFrom?: string; fileAt?: number; link?: string; isMovedAway?: boolean; movedTo?: string; left?: string }
+ *  vault-relative, which may be in the trash, and `left` is the hash of what it held then. `isFollowed`: what the person does to it there is noted too; an earlier
+ *  version notes nothing there, and `left` is all that tells of a change.
+ *  `by`: what the command that did it was started by, which may be a script of the run itself. */
+export type DefinitionChange = { id: string; at: number; text: string | null; from?: string[]; keys?: SetKey[]; movedFrom?: string; takenFrom?: string; fileAt?: number; link?: string; isMovedAway?: boolean; isFollowed?: boolean; movedTo?: string; left?: string; by?: CommandWriter }
 
-/** `path` is vault-relative. The changes are in the order they were made, from the last that says what the whole file is. */
+/** `path` is vault-relative: a definition, or where the person put one outside its folder, which is followed there. The changes are in the order they were made, from the last that says what the whole file is. */
 export type DefinitionNote = { path: string; changes: DefinitionChange[] }
 
 /** How many changes of a definition are kept apart. Before those, one stands for all. */
 const KEPT = 50
+/** The same with those that cannot be joined, since only the daemon can tell whose each command was. */
+const MOST = 500
 /** How many texts that one may have been made of. */
 const KEPT_FROM = 500
 
@@ -100,29 +106,72 @@ const isOfMove = (c: DefinitionChange) => c.movedFrom !== undefined || c.takenFr
 /** `before` and then `next`. A whole text stands for all before it, but for those up to the last move: the changes
  *  of the other name rest on them, and what had this name before the move is known by that. */
 function withNext(before: DefinitionChange[], next: DefinitionChange): DefinitionChange[] {
-    const isWhole = next.from === undefined && !next.isMovedAway
+    // one of a command may turn out to be a script's, and then those before it count
+    const isWhole = next.from === undefined && !next.isMovedAway && !next.by
     const changes = [...(isWhole ? before.slice(0, before.findLastIndex(isOfMove) + 1) : before), next]
     while (changes.length > KEPT) {
-        const i = changes.findIndex((c, i) => i + 1 < changes.length && !isOfMove(c) && !isOfMove(changes[i + 1]!))
-        if (i < 0) changes.shift()
-        else changes.splice(i, 2, joined(changes[i]!, changes[i + 1]!))
+        const i = changes.findIndex((c, i) => i + 1 < changes.length && !isOfMove(c) && !isOfMove(changes[i + 1]!) && isSameStarter(c.by, changes[i + 1]!.by))
+        if (i >= 0) {
+            changes.splice(i, 2, joined(changes[i]!, changes[i + 1]!))
+            continue
+        }
+        if (changes.length <= MOST) break
+        // what they saved in the app is not to give way to a script that starts one command after the other
+        changes.splice(Math.max(0, changes.findIndex(c => c.by && !isOfMove(c))), 1)
     }
     return changes
 }
 
+/** `path`, vault-relative, as the notes name a place that a definition is followed to. */
+const placeName = (path: string): string => toPosix(path).split('/').filter(part => part !== '' && part !== '.').join('/')
+
+/** The name that a change of the file `given` is noted by: undefined for one that is neither a definition nor followed. */
+function notedPath(vault: string, given: string, top?: string): string | undefined {
+    const path = definitionPath(vault, given) ?? placeName(given)
+    return DEFINITION.test(path) || existsSync(fileOf(folderOf(vault, top), path)) ? path : undefined
+}
+
+/** Has what the person does to the file at `path` noted from now on, since they put a definition there. Returns whether it is,
+ *  and never throws. */
+function follow(vault: string, path: string, top?: string): boolean {
+    if (definitionPath(vault, path) !== undefined) return true
+    try {
+        const dir = folderOf(vault, top)
+        const place = placeName(path)
+        if (noteAt(fileOf(dir, place)) !== undefined) return true
+        mkdirSync(dir, { recursive: true, mode: 0o700 })
+        writeFileAtomicSync(fileOf(dir, place), JSON.stringify({ path: place, changes: [] } satisfies DefinitionNote), { mode: 0o600 })
+        return true
+    } catch (e) {
+        console.error(`[crons] ${path} is not followed: ${e instanceof Error ? e.message : String(e)}`)
+        return false
+    }
+}
+
+/** The places in the folder `path` that definitions are followed to. */
+const followedIn = (vault: string, path: string, top?: string): string[] => allNotes(vault, top).flatMap(n => (!DEFINITION.test(n.path) && n.path.startsWith(`${placeName(path)}/`) ? [n.path] : []))
+
+/** Ends the notes of all places that definitions of `vault` were followed to, and shortens a long note: for the daemon, once no
+ *  run goes by them. */
+export function stopFollowing(vault: string, top?: string): void {
+    for (const { path, changes } of allNotes(vault, top))
+        if (!DEFINITION.test(path) || changes.length > KEPT) rmSync(fileOf(folderOf(vault, top), path), { force: true })
+}
+
 /** Never throws: without the note, a run that ends puts back what it found and keeps a copy of this. */
 function note(vault: string, given: string, change: () => Omit<DefinitionChange, 'id' | 'at'> | undefined, top?: string): void {
-    const path = definitionPath(vault, given)
-    if (path === undefined) return
     try {
+        const path = notedPath(vault, given, top)
+        if (path === undefined) return
         const dir = folderOf(vault, top)
         const made = change()
         if (made === undefined) return
-        const changes = withNext(noteAt(fileOf(dir, path))?.changes ?? [], { id: randomUUID(), at: nextAt(), ...made })
+        const by = commandWriter()
+        const changes = withNext(noteAt(fileOf(dir, path))?.changes ?? [], { id: randomUUID(), at: nextAt(), ...made, ...(by && { by }) })
         mkdirSync(dir, { recursive: true, mode: 0o700 })
         writeFileAtomicSync(fileOf(dir, path), JSON.stringify({ path, changes } satisfies DefinitionNote), { mode: 0o600 })
     } catch (e) {
-        console.error(`[crons] ${path} was saved, but a cron run that ends may undo that: ${e instanceof Error ? e.message : String(e)}`)
+        console.error(`[crons] ${given} was saved, but a cron run that ends may undo that: ${e instanceof Error ? e.message : String(e)}`)
     }
 }
 
@@ -188,6 +237,14 @@ export function writingDefinition(path: string): (text: string) => void {
     return text => on.wrote(was, asBytes(text))
 }
 
+const isFolder = (path: string): boolean => {
+    try {
+        return lstatSync(path).isDirectory()
+    } catch {
+        return false
+    }
+}
+
 const linkAt = (path: string): string | undefined => {
     try {
         return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : undefined
@@ -208,6 +265,12 @@ const changedAt = (path: string): number | undefined => {
 /** To be called right before the file at the absolute `from` gets the name `to`, and what it returns right after: a move is
  *  over only once the links to the file have followed, and a cron run can end before that. */
 export function movingDefinition(from: string, to: string): () => void {
+    const inside = [...(watched.getStore() ?? [])].filter(([path]) => path.startsWith(from + sep))
+    if (inside.length > 0) {
+        // what is followed goes along with its folder
+        const gone = inside.map(([path, on]) => ({ on, to: to + path.slice(from.length), text: look(path) ?? undefined }))
+        return () => gone.forEach(({ on, to, text }) => on.wentAway(to, text))
+    }
     const [there, here] = [from, to].map(p => watched.getStore()?.get(p))
     if (!there && !here) return () => {}
     const text = look(from)
@@ -231,7 +294,8 @@ type NotingOptions<T> = {
 /** Runs `run`, a request of the person's that writes `paths`, and notes what it writes of those that are definitions: each
  *  as made of what it took the place of. Once it is over, those that came or went without a write are noted too. */
 export async function notingWrites<T>(vault: string, paths: readonly string[], run: () => Promise<T> | T, { keysOf, isFailed, top }: NotingOptions<T> = {}): Promise<T> {
-    const all = [...new Set(paths)].filter(p => definitionPath(vault, p) !== undefined).map(path => ({ path, full: resolve(vault, path) }))
+    const notedAt = (p: string) => (notedPath(vault, p, top) !== undefined ? [p] : isFolder(resolve(vault, p)) ? followedIn(vault, p, top) : [])
+    const all = [...new Set(paths.flatMap(notedAt))].map(path => ({ path, full: resolve(vault, path) }))
     // asked before the write too: a script can lead the folder elsewhere for a moment, to have a rename go unnoted or its text
     // count as a new file
     const names = new Map(paths.map(p => [resolve(vault, p), definitionPath(vault, p)]))
@@ -258,7 +322,8 @@ export async function notingWrites<T>(vault: string, paths: readonly string[], r
         },
         wentAway: (to, text) => {
             written.add(path)
-            note(vault, nameOf(path), () => ({ text: null, isMovedAway: true, movedTo: nameAt(to), ...(text !== undefined && { left: textHash(text) }) }), top)
+            const isFollowed = follow(vault, nameAt(to), top)
+            note(vault, nameOf(path), () => ({ text: null, isMovedAway: true, isFollowed, movedTo: nameAt(to), ...(text !== undefined && { left: textHash(text) }) }), top)
         },
         isUnknown: () => void written.add(path),
     })
@@ -275,26 +340,34 @@ export async function notingWrites<T>(vault: string, paths: readonly string[], r
     return done
 }
 
+/** Whether `list` is absent or holds only what `is` takes. */
+const isListOf = (list: unknown, is: (item: unknown) => boolean) => list === undefined || (Array.isArray(list) && list.every(is))
+
+function isChange(c: Partial<DefinitionChange> | null): boolean {
+    if (typeof c?.at !== 'number' || (c.text !== null && typeof c.text !== 'string')) return false
+    if (![c.movedFrom, c.takenFrom, c.movedTo, c.link, c.left].every(s => s === undefined || typeof s === 'string')) return false
+    return isListOf(c.from, h => typeof h === 'string') && isListOf(c.keys, k => typeof (k as SetKey | null)?.key === 'string')
+}
+
 function noteAt(file: string): DefinitionNote | undefined {
     try {
         const { path, changes } = (parseJsonObj(readFileSync(file, 'utf8')) ?? {}) as Partial<DefinitionNote>
-        if (typeof path !== 'string' || !DEFINITION.test(path) || !Array.isArray(changes)) return undefined
-        return { path, changes: changes.filter(c => typeof c?.at === 'number' && (c.text === null || typeof c.text === 'string')) }
+        if (typeof path !== 'string' || !Array.isArray(changes)) return undefined
+        return { path, changes: changes.filter(isChange).map(c => (c.by === undefined ? c : { ...c, by: asWriter(c.by) })) }
     } catch {
         return undefined
     }
 }
 
-/** The notes of `vault` with a change at `since` or later. */
-export function definitionNotes(vault: string, since: number, top?: string): DefinitionNote[] {
-    let dir: string
-    let names: string[]
+function allNotes(vault: string, top?: string): DefinitionNote[] {
     try {
-        dir = folderOf(vault, top)
-        names = readdirSync(dir).filter(f => f.endsWith('.json'))
+        const dir = folderOf(vault, top)
+        return readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(name => noteAt(join(dir, name)) ?? [])
     } catch {
         return []
     }
-    const isSince = ({ changes }: DefinitionNote) => changes.some(c => c.at >= since)
-    return names.flatMap(name => noteAt(join(dir, name)) ?? []).filter(isSince)
 }
+
+/** The notes of `vault` with a change at `since` or later. */
+export const definitionNotes = (vault: string, since: number, top?: string): DefinitionNote[] =>
+    allNotes(vault, top).filter(({ changes }) => changes.some(c => c.at >= since))

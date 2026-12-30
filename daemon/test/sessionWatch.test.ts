@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { leftoverSeams, leftoversOf, type Proc } from '../src/daemon/leftovers'
-import { linuxOrigin, macOrigin, responsiblePid } from '../src/daemon/processOrigin'
+import { responsiblePid } from '../../core/src/commandWriter'
+import { linuxOrigin, macOrigin } from '../src/daemon/processOrigin'
 import { notedProcesses, noteNow, watchSession } from '../src/daemon/sessionWatch'
 
 const seams = { ...leftoverSeams }

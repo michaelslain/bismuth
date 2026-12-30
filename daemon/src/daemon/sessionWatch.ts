@@ -1,5 +1,6 @@
 // Notes what runs under a cron's session while it goes on. A script it leaves behind can have a group of its own, a clean
 // environment and another folder, and then nothing tells whose it was once its parents are gone (leftovers.ts).
+import { goByNoted } from './commandOrigin.ts'
 import { leftoverSeams, linesOf, type Proc } from './leftovers.ts'
 
 /** How often it looks. A look is one `ps`. */
@@ -12,10 +13,10 @@ type Kind = 'session' | 'other'
 
 export type Noted = {
     kindOf: (p: Proc) => Kind | undefined
-    /** Whether `pid`, which may be over, was one of a session. */
-    isSessionPid: (pid: number) => boolean
+    /** Whether `pid`, which may be over, was one of a session. With `startedAt`, only the one that started then. */
+    isSessionPid: (pid: number, startedAt?: number) => boolean
     /** Whether `pid`, which may be over, was one of something else. */
-    isOtherPid: (pid: number) => boolean
+    isOtherPid: (pid: number, startedAt?: number) => boolean
     note: (p: Proc, kind: Kind) => void
 }
 
@@ -24,14 +25,15 @@ export function notedProcesses(now: () => number = Date.now): Noted {
     const noted = new Map<number, { startedAt: number; kind: Kind }>()
     const startOf = (p: Proc) => now() - p.age * 1000
     // the system gives the age in whole seconds, and the number of a process that is over to another one
-    const at = (p: Proc) => {
-        const n = noted.get(p.pid)
-        return n && Math.abs(n.startedAt - startOf(p)) < 2_500 ? n : undefined
+    const atTime = (pid: number, startedAt?: number) => {
+        const n = noted.get(pid)
+        return n && (startedAt === undefined || Math.abs(n.startedAt - startedAt) < 2_500) ? n : undefined
     }
+    const at = (p: Proc) => atTime(p.pid, startOf(p))
     return {
         kindOf: p => at(p)?.kind,
-        isSessionPid: pid => noted.get(pid)?.kind === 'session',
-        isOtherPid: pid => noted.get(pid)?.kind === 'other',
+        isSessionPid: (pid, startedAt) => atTime(pid, startedAt)?.kind === 'session',
+        isOtherPid: (pid, startedAt) => atTime(pid, startedAt)?.kind === 'other',
         note: (p, kind) => {
             // the first look at one is the closest to its start
             if (at(p)?.kind !== kind) noted.set(p.pid, { startedAt: startOf(p), kind })
@@ -64,7 +66,7 @@ export async function noteNow(vault: string, seconds: number, noted: Noted): Pro
             else if (!kinds.includes(undefined)) noted.note(p, 'other')
         } else if (isRecent(p) && (line.some(a => a.isTyped) || !isAdopted(line))) {
             // a script can have a terminal of its own
-            const origin = leftoverSeams.originOf(topOf(line).pid, { isSession: noted.isSessionPid, isFromBefore: () => true })
+            const origin = leftoverSeams.originOf(topOf(line).pid, { isSession: pid => noted.isSessionPid(pid), isFromBefore: () => true })
             if (origin !== 'daemon') noted.note(p, 'other')
         }
     }
@@ -93,5 +95,12 @@ export function watchSession(vault: string, lookMs = LOOK_MS): SessionWatch {
         if (!isOver) setTimeout(look, lookMs).unref?.()
     }
     void look()
-    return { noted, stop: () => void (isOver = true) }
+    const isDone = goByNoted(noted)
+    return {
+        noted,
+        stop: () => {
+            isOver = true
+            isDone()
+        },
+    }
 }

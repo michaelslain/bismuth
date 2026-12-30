@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
 import { AsyncResource } from 'node:async_hooks'
-import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { definitionNotes, noteDefinition, noteDefinitions, notingWrites, textHash } from '../src/definitionNotes'
+import { forWriter, lineIn, WRITER_HEADER, type CommandWriter } from '../src/commandWriter'
+import { definitionNotes, definitionNotesDir, noteDefinition, noteDefinitions, noteEdit, notingWrites, stopFollowing, textHash } from '../src/definitionNotes'
 import { moveEntry, writeNote } from '../src/files'
 import { moveWithLinks } from '../src/linkFix/moveLinks'
 import { createServer } from '../src/server'
@@ -17,6 +18,61 @@ function vaultWith(text = 'one') {
     writeFileSync(join(vault, PATH), text)
     return vault
 }
+
+const byCommand = (n: number): string => {
+    const writer: CommandWriter = { line: [9, 1000 + n].map(pid => ({ pid, group: pid, startedAt: 1 })) }
+    return Buffer.from(JSON.stringify(writer)).toString('base64')
+}
+
+test('every change stays apart that a command of its own made, and none of the app gives way to those', () => {
+    const [vault, top] = [vaultWith('0'), tempDir('notes-')]
+    noteDefinition(vault, PATH, 'mine', top)
+    const edit = (n: number) => forWriter(byCommand(n), () => noteEdit(vault, PATH, String(n), String(n + 1), undefined, top))
+    for (let n = 0; n < 60; n++) edit(n)
+    const changes = () => definitionNotes(vault, 0, top)[0]!.changes
+    expect(changes().map(c => c.text)).toEqual(['mine', ...Array.from({ length: 60 }, (_, n) => String(n + 1))])
+    for (let n = 60; n < 520; n++) edit(n)
+    expect([changes().length, changes()[0]!.text, changes().at(-1)!.text]).toEqual([500, 'mine', '520'])
+    // once no run goes by it
+    stopFollowing(vault, top)
+    expect(definitionNotes(vault, 0, top)).toEqual([])
+})
+
+test('what is no change in the notes is left out, and the rest counts', () => {
+    const [vault, top] = [vaultWith(), tempDir('notes-')]
+    noteDefinition(vault, PATH, 'mine', top)
+    const dir = join(definitionNotesDir(top), readdirSync(definitionNotesDir(top))[0]!)
+    const file = join(dir, readdirSync(dir)[0]!)
+    const note = JSON.parse(readFileSync(file, 'utf8'))
+    const broken = [{ from: 5 }, { from: [5] }, { keys: 7 }, { keys: [null] }, { takenFrom: 5 }, { movedTo: {} }, { text: 4 }, { at: 'x' }].map(over => ({ id: 'b', at: 1, text: 'x', ...over }))
+    writeFileSync(file, JSON.stringify({ ...note, changes: [...broken, null, { ...note.changes[0], by: { line: 'x' } }] }))
+    expect(definitionNotes(vault, 0, top)[0]!.changes.map(c => [c.text, c.by])).toEqual([['mine', undefined]])
+})
+
+test('the line of a command goes up to the first process of the system', () => {
+    const listed = ['    1     0     1   10:00:00 systemd', '   50     1    50   01:00 systemd', '   60    50    60   00:30 node', '   70    60    60   00:05 Web Content', '   80     1    80   00:05 sh'].join('\n')
+    const at = (s: number) => 100_000 - s * 1000
+    expect(lineIn(listed, 70, 100_000)).toEqual([{ pid: 70, group: 60, startedAt: at(5) }, { pid: 60, group: 60, startedAt: at(30) }, { pid: 50, group: 50, startedAt: at(60), isSystem: true }])
+    expect(lineIn(listed, 80, 100_000)).toEqual([{ pid: 80, group: 80, startedAt: at(5) }])
+    expect(lineIn(listed, 90, 100_000)).toEqual([])
+})
+
+test('what a command has the app write is noted as of that command', async () => {
+    const vault = vaultWith()
+    const server = createServer({ vault, port: 0 })
+    try {
+        const put = (text: string, headers: Record<string, string> = {}) =>
+            ownerFetch(`http://localhost:${server.port}/file`, { method: 'PUT', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ path: PATH, contents: text }) })
+        for (const [text, header] of [['a', undefined], ['b', byCommand(1)], ['c', 'no such thing']] as const) expect((await put(text, header ? { [WRITER_HEADER]: header } : {})).status).toBe(200)
+        const last = definitionNotes(vault, 0)[0]!.changes
+        // nothing tells whose that of the command is, so it takes no place of another
+        expect(last.map(c => [c.text, c.by?.line[1]?.pid])).toEqual([['c', undefined]])
+        expect((await put('d', { [WRITER_HEADER]: byCommand(1) })).status).toBe(200)
+        expect(definitionNotes(vault, 0)[0]!.changes.map(c => [c.text, c.by?.line[1]?.pid])).toEqual([['c', undefined], ['d', 1001]])
+    } finally {
+        server.stop(true)
+    }
+})
 
 test('a note holds what the file reads, byte for byte, that it is gone, and nothing of another file or a link', () => {
     const [vault, top] = [vaultWith('é\r\n'), tempDir('notes-')]
@@ -151,7 +207,7 @@ test('a move is noted before the links to the file have followed, and says where
             moveEntry(vault, PATH, to)
             // the run can end here
             expect(notes()).toEqual({
-                [PATH]: [{ text: 'two', from: [textHash('one')] }, { text: null, isMovedAway: true, movedTo: to, left: textHash('two') }],
+                [PATH]: [{ text: 'two', from: [textHash('one')] }, { text: null, isMovedAway: true, isFollowed: true, movedTo: to, left: textHash('two') }],
                 [to]: [{ text: 'two', from: [textHash('two'), 'none'], movedFrom: PATH }],
             })
             writeFileSync(join(vault, to), 'evil')

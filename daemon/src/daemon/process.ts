@@ -14,6 +14,7 @@ import { consumeTrigger, listTriggers } from '../lib/drainTriggers'
 import { logActivity, type ActivityEvent } from '../lib/activityLog'
 import { inOwnFolder, isOwnFolder, writeOwn } from '../lib/ownFolder'
 import { putBackProcesses, readPutBack } from './leftovers'
+import { noteBackground } from './commandOrigin'
 import { forgetStarted, isStarted, noteStarted } from '../lib/startedProcesses'
 import {
     RESTART_BACKOFF_RESET_MS,
@@ -635,6 +636,7 @@ async function spawnChild(mp: ManagedProcess): Promise<void> {
     mp.lastStart = Date.now()
     const spawnedPid = mp.proc.pid
     if (spawnedPid) {
+        mp.proc.once('exit', noteBackground(spawnedPid))
         console.log(`[process:${ctx.name}] Started "${def.name}" (PID ${spawnedPid})`)
         void logActivity(
             mp.ctx,

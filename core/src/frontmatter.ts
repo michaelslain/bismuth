@@ -1,6 +1,6 @@
-import { parse, stringify, parseDocument, visit, type Document } from 'yaml'
+import { isScalar, parse, stringify, parseDocument, visit, type Document, type Node } from 'yaml'
 import { AppError } from './error'
-import { readYamlDigits, writeSourceDigits, YAML_DIGITS } from './bases/exactNumbers'
+import { digitsOf, readYamlDigits, writeSourceDigits, YAML_DIGITS } from './bases/exactNumbers'
 
 export interface Frontmatter {
     data: Record<string, unknown>
@@ -123,6 +123,15 @@ export function mutateFrontmatter(
     return `---\n${out}---\n${body}`
 }
 
+/** `node` with the comments and the anchor of `old`, the value it takes the place of. */
+function withComments(node: Node, old: unknown): Node {
+    if (isScalar(old)) {
+        const { comment, commentBefore, spaceBefore, anchor } = old
+        Object.assign(node, { comment, commentBefore, spaceBefore, anchor })
+    }
+    return node
+}
+
 /**
  * Set a single frontmatter key on a note, returning the rewritten markdown.
  * Preserves the original YAML formatting (flow vs block arrays, key order,
@@ -139,10 +148,11 @@ export function setFrontmatterKey(
     const m = md.match(FRONTMATTER_REGEX)
     if (!m) {
         // No existing frontmatter: synthesise a fresh block.
-        return `---\n${stringify({ [key]: value }, { lineWidth: 0 })}---\n${md}`
+        return `---\n${stringify({ [key]: value }, { lineWidth: 0, customTags: [YAML_DIGITS] })}---\n${md}`
     }
     return mutateFrontmatter(md, doc => {
-        doc.set(key, value)
+        // as a node: `set` with a value that is an object would drop the comment beside the old one
+        doc.set(key, digitsOf(value) === undefined ? value : withComments(doc.createNode(value), doc.get(key, true)))
         return { keep: true, result: '' }
     })
 }

@@ -7,6 +7,7 @@ import { fail, flag, optionalVault } from './args'
 import { resolveRunRegistryBase, runRegistryBlocked, tokenForPort } from '../../core/src/runRegistry'
 import { AGENT_KEY_HEADER, agentRoute, FILTERED_HEADER } from '../../core/src/ownerToken'
 import type { VisibilityChannel } from '../../core/src/visibility'
+import { writerHeader } from '../../core/src/commandWriter'
 import { proxiedFetch, sandboxProxy } from './sandboxRequest'
 
 /** Builds the "could not reach" message for a failed connection to `base`. Lets each
@@ -96,9 +97,10 @@ const AGENT_REFUSED_MESSAGE =
 /** The credential header for a request to `base`: the owner token when the run registry has one,
  *  else the agent app key a chat's sandboxed shell was handed (`BISMUTH_AGENT_KEY`, chat/spawn.ts),
  *  for a loopback core only. */
-function credentialHeaders(base: string): { headers: Record<string, string>; agent: boolean } {
+function credentialHeaders(base: string, method = 'GET'): { headers: Record<string, string>; agent: boolean } {
     const token = ownerTokenFor(base)
-    if (token) return { headers: { 'x-bismuth-token': token }, agent: false }
+    // what the core writes for a command is judged as what the command writes itself
+    if (token) return { headers: { 'x-bismuth-token': token, ...(method !== 'GET' && writerHeader()) }, agent: false }
     const key = process.env.BISMUTH_AGENT_KEY
     if (!key || !isLoopback(base)) return { headers: {}, agent: false }
     return { headers: { [AGENT_KEY_HEADER]: key }, agent: true }
@@ -181,7 +183,7 @@ export async function callText(
     asAgent?: { channel: VisibilityChannel; unfiltered(): Promise<string | undefined> },
 ): Promise<string> {
     const url = `${base}${path.startsWith('/') ? '' : '/'}${path}`
-    const { headers, agent } = credentialHeaders(base)
+    const { headers, agent } = credentialHeaders(base, method)
     // The key opens a few routes only; asking for another would just be refused.
     if (agent && !agentRoute(method, path)) return fail(AGENT_REFUSED_MESSAGE)
     if (body !== undefined) headers['content-type'] = 'application/json'
@@ -232,7 +234,7 @@ export async function tryCall(
     body?: unknown,
     timeoutMs = 5000,
 ): Promise<TryCallResult> {
-    const { headers, agent } = credentialHeaders(base)
+    const { headers, agent } = credentialHeaders(base, method)
     // A route the key does not open answers as no core at all, so the caller falls back to doing
     // the work in-process, as it does in a shell with no key (semantic.ts, docs search).
     if (agent && !agentRoute(method, path)) return { unreachable: true }

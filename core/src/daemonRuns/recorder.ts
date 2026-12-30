@@ -31,6 +31,7 @@ import {
     recordingEnded,
     recordingStarted,
     vaultSpellings,
+    type IsOfSession,
 } from './userWrites'
 import type { FileEdit, RunArea, RunFile, RunKind, RunRecord } from './types'
 
@@ -227,6 +228,7 @@ class Recording {
         private readonly vault: string,
         record: RunRecord,
         private readonly limitMs: number,
+        private readonly isOfSession: IsOfSession | undefined,
     ) {
         this.record = record
         this.dir = join(vault, '.daemon')
@@ -401,7 +403,7 @@ class Recording {
             let changed = false
             if (changes.length > 0) {
                 const { id } = this.record
-                const { isOthers, isPutBack } = otherWritesBetween(this.vault, id, st.prev.at, Date.now())
+                const { isOthers, isPutBack } = otherWritesBetween(this.vault, id, st.prev.at, Date.now(), this.isOfSession)
                 for (const { link, ...c } of changes) {
                     const rel = st.area === 'memory' ? `.daemon/memory/${c.path}` : c.path
                     if (isMachinery(rel) || this.isKeptInLinked(rel)) continue
@@ -486,6 +488,8 @@ export async function startRunRecorder(
         name: string
         /** Default `GIT_LIMIT_MS`. */
         gitLimitMs?: number
+        /** What such a command writes is the run's, as is all that a session does. Default: none is known to be one. */
+        isOfSession?: IsOfSession
     },
 ): Promise<RunRecorder> {
     const record: RunRecord = {
@@ -497,7 +501,7 @@ export async function startRunRecorder(
         files: [],
         others: [],
     }
-    const rec = new Recording(vault, record, opts.gitLimitMs ?? GIT_LIMIT_MS)
+    const rec = new Recording(vault, record, opts.gitLimitMs ?? GIT_LIMIT_MS, opts.isOfSession)
     let state: Awaited<ReturnType<Recording['begin']>> = 'failed'
     try {
         recordingStarted(vault, record.id)

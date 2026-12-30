@@ -23,6 +23,7 @@ import type { RunKind } from '../../../core/src/daemonRuns/types.ts'
 import { logActivity } from '../lib/activityLog'
 import type { VaultContext } from '../lib/config.ts'
 import { isOwnFolder } from '../lib/ownFolder.ts'
+import { isOfSession } from './commandOrigin.ts'
 import { putBackProcesses } from './leftovers.ts'
 
 export type HooksForQuery = NonNullable<SdkOptions['hooks']>
@@ -222,7 +223,8 @@ export async function beginRun(
     try {
         // the records are kept there
         if (![ctx.logsDir, join(ctx.logsDir, 'runs'), join(ctx.daemonDir, 'state'), join(ctx.daemonDir, 'state/recording')].every(dir => isOwnFolder(ctx, dir))) return unrecorded
-        inner = await start(vault, opts)
+        const since = Date.now()
+        inner = await start(vault, { ...opts, isOfSession: writer => isOfSession(writer, { since }) })
     } catch (e) {
         log('start', e)
         return unrecorded

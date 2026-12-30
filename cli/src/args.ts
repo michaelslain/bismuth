@@ -3,7 +3,7 @@
 import { resolve } from 'node:path'
 import { findVaultRoot } from '../../core/src/findVaultRoot'
 import { blockedWrite } from '../../core/src/outsideWrite'
-import { exactJson, roundedNumber } from '../../core/src/bases/exactNumbers'
+import { exactJson, parseWritten, roundedNumber } from '../../core/src/bases/exactNumbers'
 import type { RowWas } from '../../core/src/bases/rowOps'
 
 /** A `--name` token. `---` and `-- text` are values, not flags. */
@@ -198,6 +198,15 @@ export function refuseRounded(json: string, name: string): void {
 export function parseValue(raw: string): unknown {
     try {
         return JSON.parse(raw)
+    } catch {
+        return raw
+    }
+}
+
+/** {@link parseValue} for a value that is written as it is typed, a number with all its digits. */
+export function writtenValue(raw: string): unknown {
+    try {
+        return parseWritten(raw)
     } catch {
         return raw
     }

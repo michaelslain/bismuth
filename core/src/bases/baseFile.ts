@@ -7,7 +7,7 @@ import type { Row } from './types'
 import { syntheticBaseFile } from './types'
 import { looksLikeTable, readBody, unreadBody, type UnreadRows } from './rows'
 import { tableCellTexts } from './table'
-import { digitsAt, exactJS, exactJson, exactNumber, losesDigits, parseExact, readJson } from './exactNumbers'
+import { digitsAt, exactJS, exactJson, exactNumber, holdsDigits, losesDigits, parseExact, readJson } from './exactNumbers'
 import { yamlComments } from './yamlCommentList'
 import {
     mutateFrontmatter,
@@ -195,7 +195,8 @@ function rowLine(note: Raw, columnOrder: string[] = [], was?: string): string {
     const texts = was !== undefined ? fieldTexts(was) : undefined
     const keys = new Set([...columnOrder.filter(k => Object.hasOwn(note, k)), ...Object.keys(note)])
     const fields = [...keys].flatMap(k => {
-        const kept = Object.hasOwn(old, k) && rowKey(old[k]) === rowKey(note[k]) ? texts?.get(k) : undefined
+        // one given by its digits says which number it is, which may not be the one there
+        const kept = Object.hasOwn(old, k) && !holdsDigits(note[k]) && rowKey(old[k]) === rowKey(note[k]) ? texts?.get(k) : undefined
         const text = note[k] === undefined ? undefined : (kept ?? digitsAt(note, k) ?? exactJson(note[k]))
         return text === undefined ? [] : [`${JSON.stringify(k)}:${text}`]
     })

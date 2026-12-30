@@ -22,6 +22,7 @@ import { readDeniedIn } from '../readDenied'
 import { deleteEntrySynced, moveEntrySynced } from '../gcal/moveSynced'
 import { THEME_NAME_RE } from '../theme/customTheme'
 import { moveWithLinks, type MoveLinksOpts } from '../linkFix/moveLinks'
+import { refusedNow, refuseHidden } from './refusedNow'
 import { writingLinks } from './writingLinks'
 import type { MovedLinks } from '../linkFollow'
 import { SyncLocked } from '../gcal/lock'
@@ -341,6 +342,8 @@ export default function vaultRoutes(
             // and as one step beside a jot appended to the same note (routes/jot.ts)
             let written: string | null = null
             const write = async (): Promise<Response | void> => {
+                // it can have been hidden from an agent while the request waited for the file
+                if (requestChannel(req) !== 'owner' && (await refusedNow(ctx, req)(path, await readNoteOrEmpty(cfg.vault, path)))) return error('forbidden', 403)
                 if (baseText !== undefined) {
                     const onDisk = await readNoteOrEmpty(cfg.vault, path)
                     // The note may have been renamed outside the app since it was read. An agent is not
@@ -1110,7 +1113,7 @@ export function vaultMutatingRoutes(
         'POST /set-property': mutatingHandler(
             async req => {
                 const { path, key, value } = (await req.json()) as PropertyWrite
-                await setProperty(cfg.vault, path, key, value)
+                await setProperty(cfg.vault, path, key, value, refuseHidden(ctx, req))
                 // A file's `visibility:` edit re-gates open chats — but ONLY that key: /set-property is
                 // also the Bases kanban drag-drop path, so invalidating on every property write would
                 // needlessly respawn every chat on each kanban move.
@@ -1126,7 +1129,7 @@ export function vaultMutatingRoutes(
         'POST /delete-property': mutatingHandler(
             async req => {
                 const { path, key } = (await req.json()) as { path: string; key: string }
-                await deleteProperty(cfg.vault, path, key)
+                await deleteProperty(cfg.vault, path, key, refuseHidden(ctx, req))
                 if (key === 'visibility') invalidateChatVisibility() // clearing visibility re-gates open chats
                 return ok()
             },
@@ -1142,7 +1145,7 @@ export function vaultMutatingRoutes(
         'POST /set-properties': mutatingHandler(
             async req => {
                 const { writes } = (await req.json()) as { writes?: PropertyWrite[] }
-                const { skipped, failure } = await setProperties(cfg.vault, writes ?? [])
+                const { skipped, failure } = await setProperties(cfg.vault, writes ?? [], refuseHidden(ctx, req))
                 // before the throw: what was written stands
                 if (writes?.some(w => w.key === 'visibility')) invalidateChatVisibility()
                 if (failure) throw failure // the watcher announces what was written

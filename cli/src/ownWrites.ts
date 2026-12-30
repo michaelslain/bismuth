@@ -2,7 +2,8 @@
 // What the person writes with a command while a daemon run is recorded is theirs, as what they save in the app is: the run is
 // put back without it. A command says of each path that it is about to write it (core/src/outsideWrite.ts), and the note
 // (core/src/daemonRuns/userWrites.ts) lasts until the command ends. An agent's command has no note, since what it writes is
-// the run's own.
+// the run's own. One that a script of the run started without the mark of an agent has one, which says what started it, and the
+// daemon does not count it (core/src/commandWriter.ts).
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { openUserWrites, vaultSpellings, type OpenWrites } from '../../core/src/daemonRuns/userWrites'

@@ -55,6 +55,7 @@ import { readPlainSync } from '@bismuth/memory'
 import { pidAlive } from '../daemonState'
 import { tmpKey } from '../atomicWrite'
 import { bismuthHome, vaultCacheKey } from '../bismuthHome'
+import { asWriter, commandWriter, type CommandWriter } from '../commandWriter'
 import { appendHere, inDaemonFolder, isDaemonFolder } from '../daemonFolders'
 
 /** A marker that names no process stops counting as recording after this long. */
@@ -456,9 +457,9 @@ export function openUserWrites(vault: string): OpenWrites {
     }
     // The notes are written again when the runs that were listening ended and another one started
     const put = (added?: (typeof notes)[number]) => {
-        if (isThere()) return added && append(vault, added)
+        if (isThere()) return added && append(vault, { ...added, w: commandWriter() })
         if (!isListening(vault)) return
-        for (const note of notes) append(vault, note)
+        for (const note of notes) append(vault, { ...note, w: commandWriter() })
         files = notesFiles(vault)
     }
     const watch = setInterval(put, WATCH_MS)
@@ -537,8 +538,8 @@ export function noteUserWrite(vault: string, paths: string[]): void {
     beginUserWrite(vault, paths)?.()
 }
 
-/** `g`: what was changed is put back there. */
-type Note = { b: number; e: number; p: string[]; r?: string; g?: boolean }
+/** `g`: what was changed is put back there. `w`: what the command that wrote it was started by. */
+type Note = { b: number; e: number; p: string[]; r?: string; g?: boolean; w?: CommandWriter }
 
 const isGone = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT'
 
@@ -629,7 +630,7 @@ function notesIn(lines: string[]): Note[] | null {
     const notes = new Map<string, Note>()
     for (const line of lines) {
         if (!line) continue
-        let o: { n?: string; b?: number; e?: number; p?: string[]; r?: string; g?: boolean }
+        let o: { n?: string; b?: number; e?: number; p?: string[]; r?: string; g?: boolean; w?: unknown }
         try {
             o = JSON.parse(line)
         } catch {
@@ -639,7 +640,7 @@ function notesIn(lines: string[]): Note[] | null {
         if (typeof o.n !== 'string') continue
         // each is there twice, and the shared file may have lost the line that ends it
         if (typeof o.b === 'number' && Array.isArray(o.p)) {
-            if (!notes.has(o.n)) notes.set(o.n, { b: o.b, e: typeof o.e === 'number' ? o.e : Number.POSITIVE_INFINITY, p: o.p, r: o.r, g: o.g })
+            if (!notes.has(o.n)) notes.set(o.n, { b: o.b, e: typeof o.e === 'number' ? o.e : Number.POSITIVE_INFINITY, p: o.p, r: o.r, g: o.g, w: asWriter(o.w) })
         } else if (typeof o.e === 'number') {
             const w = notes.get(o.n)
             if (w) w.e = o.e
@@ -679,12 +680,15 @@ export type OtherWrites = {
     isPutBack: (path: string) => boolean
 }
 
+/** Whether a command that noted a write as the person's was started by a session of the daemon. */
+export type IsOfSession = (writer: CommandWriter) => boolean
+
 /** Who else than the run `run` wrote between `fromMs` and `toMs`. */
-export function otherWritesBetween(vault: string, run: string, fromMs: number, toMs: number): OtherWrites {
+export function otherWritesBetween(vault: string, run: string, fromMs: number, toMs: number, isOfSession: IsOfSession = () => false): OtherWrites {
     const written = new Set<string>()
     const putBack = new Set<string>()
     for (const w of notesBetween(vault, fromMs, toMs, run)) {
-        if (w.r === run) continue
+        if (w.r === run || (w.w && isOfSession(w.w))) continue
         for (const p of w.p) {
             if (w.g) {
                 // a link can lead the folder that was put back to the whole vault

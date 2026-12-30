@@ -26,7 +26,8 @@
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CommandMap } from '../types'
-import { out, fail, parseValue, positionals, requireVault } from '../args'
+import { holdsDigits } from '../../../core/src/bases/exactNumbers'
+import { out, fail, parseValue, positionals, requireVault, writtenValue } from '../args'
 import {
     setBaseConfigKey,
     deleteBaseConfigKey,
@@ -219,9 +220,9 @@ export const commands: CommandMap = {
                     if (isCompanionable(file) && isEnoent(err)) md = ''
                     else throw err
                 }
-                const next = setBaseConfigKey(notePath, md, key, parseValue(value))
+                const next = setBaseConfigKey(notePath, md, key, writtenValue(value))
                 await writeNote(vault, notePath, next)
-                noteOwnEdit(vault, notePath, md, next, [{ key, value: parseValue(value) }])
+                noteOwnEdit(vault, notePath, md, next, [{ key, value: parseValue(value), ...(holdsDigits(writtenValue(value)) && { json: value }) }])
             })
             out({ ok: true, path: notePath }, args)
         },

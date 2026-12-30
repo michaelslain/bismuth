@@ -759,7 +759,7 @@ Sets and deletes frontmatter properties without disturbing YAML formatting.
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `prop set` | `<file> <key> <value>` | Sets a property. The value is parsed as JSON, else kept as a string. | no |
+| `prop set` | `<file> <key> <value>` | Sets a property. The value is parsed as JSON, else kept as a string. A number keeps every digit you type. | no |
 | `prop delete` | `<file> <key>` | Deletes a property. | no |
 | `prop schema` | `<file>` | Prints the schemas the note follows and the merged property map it is checked against. | no |
 | `prop check` | `[<file\|folder>]` | Checks a note, a folder or the whole vault against each note's schemas; prints `{ok, checked, problems}` and exits `1` on any error. | no |

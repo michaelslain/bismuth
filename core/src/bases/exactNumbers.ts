@@ -86,6 +86,13 @@ export function parseExact(json: string): unknown {
     return JSON.parse(json, exact as Reviver)
 }
 
+/** `JSON.parse`, with each number held as its digits, also one that it would not round: written over a number that rounds to the same one, it is then told from that. */
+export function parseWritten(json: string): unknown {
+    const written = (_key: string, value: unknown, at?: { source?: string }) =>
+        typeof value === 'number' && at?.source !== undefined ? exactNumber(at.source) : value
+    return JSON.parse(json, written as Reviver)
+}
+
 /** The first number of a JSON text that `JSON.parse` would round, as it is written. */
 export function roundedNumber(json: string): string | undefined {
     let found: string | undefined
@@ -110,6 +117,10 @@ const canPrintDigits = (): boolean => 'rawJSON' in JSON
 /** The digits `exactNumber` holds, undefined for any other value. */
 export const digitsOf = (value: unknown): string | undefined =>
     (JSON as unknown as { isRawJSON?: (v: unknown) => boolean }).isRawJSON?.(value) ? (value as { rawJSON: string }).rawJSON : undefined
+
+/** Whether `value`, from {@link parseWritten}, is or holds a number held as its digits. */
+export const holdsDigits = (value: unknown): boolean =>
+    value !== null && typeof value === 'object' && (digitsOf(value) !== undefined || Object.values(value).some(holdsDigits))
 
 /** Whether `text` may hold a number that is rounded when it is read; most text is ruled out by this alone. */
 const mayRound = (text: string): boolean => /\d{16}|\d\.?e[-+]?\d|0x[\da-f]{14}|0o\d{18}/i.test(text)
@@ -210,13 +221,16 @@ export function exactTree<T>(value: T, made = new Map<unknown, unknown>()): T {
     return out as T
 }
 
+/** Whether `value`, read from `text`, is written with other digits, those of a long fraction included. */
+const isRounded = (text: string, value: number): boolean => /\d/.test(text) && canonical(decimal(text)) !== canonical(String(value))
+
 /** Has `doc`, parsed with `YAML_DIGITS`, written back with the digits of every number it still holds as it read it. */
 export function writeSourceDigits(doc: Document): void {
     if (!canPrintDigits()) return
     eachScalar(doc.contents, node => {
         // a text that was set to a number still has the source of the text
         const isInt = node.tag?.endsWith(':int')
-        if (typeof node.value !== 'number' || (node.type !== 'PLAIN' && !isInt) || !node.source || !losesDigits(node.source)) return
+        if (typeof node.value !== 'number' || (node.type !== 'PLAIN' && !isInt) || !node.source || !isRounded(node.source, node.value)) return
         if (Number(decimal(node.source)) !== node.value) return
         // hex, octal and a number the person tagged `!!int` are written by their own tag, which takes a BigInt
         if (node.format === 'HEX' || node.format === 'OCT' || isInt) {

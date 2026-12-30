@@ -4,6 +4,7 @@ import { parseFrontmatter } from '../frontmatter'
 import { extractTags } from '../tags'
 import { createError } from '../error'
 import { holdNote } from '../noteWriteLock'
+import { readChecked, type FileCheck } from '../noteEdits'
 import { editAroundComments, tokensInBlocks } from '../noteComments'
 import { parseCards, deckPathsFromTags, CLOZE_RE } from './parser'
 import {
@@ -170,6 +171,8 @@ export async function applyReview(
     today: string,
     expectedQuestion?: string,
     cfg: SrsConfig = DEFAULT_SRS,
+    /** Asked before the card is looked up, so a refused caller is not told whether it is there. */
+    check?: FileCheck,
 ): Promise<void> {
     // Parse from the RIGHT: the notePath may itself contain "::" (legal on macOS).
     // The last two "::"-delimited segments are subIndex then cardIndex; everything
@@ -195,7 +198,7 @@ export async function applyReview(
     // The note is read and written back under its hold, so a jot appended meanwhile is kept.
     await holdNote(vault, notePath, async () => {
         const { readNote, writeNote } = await getFileAccess()
-        const text = await readNote(vault, notePath)
+        const text = await readChecked(() => readNote(vault, notePath), check && (text => check(notePath, text)))
         const { body } = parseFrontmatter(text)
         const head = text.slice(0, text.length - body.length)
 

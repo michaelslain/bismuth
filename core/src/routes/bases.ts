@@ -25,6 +25,7 @@ import {
     type Handler,
     type RouteContext,
 } from './context'
+import { refuseHidden, refuseHiddenAt } from './refusedNow'
 
 export default function basesRoutes(
     ctx: RouteContext,
@@ -135,8 +136,8 @@ export function basesMutatingRoutes(
         'POST /row/update': mutatingHandler(
             async req => {
                 const { file, index, note, was, at } = (await req.json()) as RowUpdate & { file: string; at?: unknown }
-                if (index === null && at !== undefined) await restoreRow(cfg.vault, file, note, at)
-                else await updateRow(cfg.vault, file, index, note, was)
+                if (index === null && at !== undefined) await restoreRow(cfg.vault, file, note, at, refuseHiddenAt(ctx, req, file))
+                else await updateRow(cfg.vault, file, index, note, was, refuseHiddenAt(ctx, req, file))
                 return ok()
             },
             b => b.file,
@@ -145,7 +146,7 @@ export function basesMutatingRoutes(
         'POST /rows/update': mutatingHandler(
             async req => {
                 const { file, updates } = (await req.json()) as { file: string; updates?: RowUpdate[] }
-                await updateRows(cfg.vault, file, updates)
+                await updateRows(cfg.vault, file, updates, refuseHiddenAt(ctx, req, file))
                 return ok()
             },
             b => b.file,
@@ -154,7 +155,7 @@ export function basesMutatingRoutes(
         'POST /row/delete': mutatingHandler(
             async req => {
                 const { file, index, was } = (await req.json()) as { file: string; index?: number; was?: unknown }
-                const place = await removeRow(cfg.vault, file, index, was)
+                const place = await removeRow(cfg.vault, file, index, was, refuseHiddenAt(ctx, req, file))
                 // hidden while the row was deleted: its neighbours are not told
                 return ok((await ctx.hiddenNow(req, file)) ? {} : { place })
             },
@@ -164,7 +165,7 @@ export function basesMutatingRoutes(
         'POST /row/reorder': mutatingHandler(
             async req => {
                 const { file, from, to, was } = (await req.json()) as { file: string; from: number; to: number; was?: unknown }
-                await moveRow(cfg.vault, file, from, to, was)
+                await moveRow(cfg.vault, file, from, to, was, refuseHiddenAt(ctx, req, file))
                 return ok()
             },
             b => b.file,
@@ -193,7 +194,7 @@ export function basesMutatingRoutes(
                     )
                 // Row-based review (flashcard base): advance scheduling columns on the row.
                 if (body.file != null && body.index != null) {
-                    const note = await reviewRow(cfg.vault, body.file, body.index, body, ctx.appConfig.srs)
+                    const note = await reviewRow(cfg.vault, body.file, body.index, body, ctx.appConfig.srs, refuseHiddenAt(ctx, req, body.file))
                     // hidden while the review was written: the row is not told
                     return ok((await ctx.hiddenNow(req, body.file)) ? {} : { note })
                 }
@@ -210,6 +211,7 @@ export function basesMutatingRoutes(
                     todayISO(),
                     body.question,
                     ctx.appConfig.srs,
+                    refuseHidden(ctx, req),
                 )
                 return ok()
             },

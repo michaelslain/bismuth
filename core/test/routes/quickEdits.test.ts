@@ -141,6 +141,89 @@ test('an agent whose note is hidden while its write waits learns nothing of the 
     }
 })
 
+test('an agent changes no row, card or property of a file that was hidden from it while its write waited', async () => {
+    const BASE = base('A', 'B')
+    const CARD = '---\ntags: [flashcards]\n---\nq::a\n'
+    const files = { 'r.base.jsonl': BASE, 'n.md': CARD, 'in/r.base.jsonl': BASE, '.settings': '' }
+    const vault = makeVault(files)
+    const server = createServer({ vault, port: 0 })
+    const HIDDEN = { 'r.base.jsonl': BASE.replace('"type"', '"visibility":"hidden","type"'), 'n.md': CARD.replace('---\n', '---\nvisibility: hidden\n') }
+    const FOLDER = 'folderVisibility:\n  in: hidden\n'
+    const file = 'r.base.jsonl'
+    const writes: [string, Record<string, unknown>, keyof typeof files][] = [
+        ['/row/update', { index: 0, note: { title: 'X' } }, file],
+        ['/row/update', { index: null, note: { title: 'X' } }, file],
+        ['/row/update', { index: null, note: { title: 'X' }, at: { index: 0 } }, file],
+        ['/rows/update', { updates: [{ index: 1, note: { title: 'X' } }] }, file],
+        ['/row/delete', { index: 0 }, file],
+        ['/row/reorder', { from: 0, to: 1 }, file],
+        ['/cards/review', { index: 0, response: 'good' }, file],
+        ['/cards/review', { id: 'n.md::0::0', response: 'good' }, 'n.md'],
+        ['/set-property', { key: 'k', value: 1 }, 'n.md'],
+        ['/delete-property', { key: 'tags' }, 'n.md'],
+        ['/set-properties', { writes: [{ path: 'n.md', key: 'k', value: 1 }] }, 'n.md'],
+        ['/row/update', { index: 0, note: { title: 'X' } }, 'in/r.base.jsonl'],
+    ]
+    const send = (path: string, body: object, target: string, channel?: string) =>
+        ownerFetch(`http://localhost:${server.port}${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...(channel && { 'X-Bismuth-Channel': channel }) },
+            body: JSON.stringify({ ...body, ...(target.endsWith('.jsonl') ? { file: target } : { path: target }) }),
+        })
+    try {
+        for (const [path, body, target] of writes) {
+            for (const [rel, text] of Object.entries(files)) writeFileSync(join(vault, rel), text)
+            await Bun.sleep(target.startsWith('in/') ? 300 : 0) // the server reads the settings as they were again
+            const [by, text] = target === 'in/r.base.jsonl' ? ['.settings', FOLDER] : [target, HIDDEN[target as keyof typeof HIDDEN]]
+            let waiting!: Promise<Response>
+            await holdNote(vault, target, async () => {
+                waiting = send(path, body, target, 'chat')
+                await Bun.sleep(100)
+                writeFileSync(join(vault, by!), text!)
+            })
+            const res = await waiting
+            expect([path, res.status, await res.text()]).toEqual([path, 403, expect.not.stringContaining('title')])
+            expect([path, readFileSync(join(vault, target), 'utf8')]).toEqual([path, by === target ? text! : files[target]])
+            // the person's own goes through, and so does an agent's where nothing is hidden
+            expect([path, (await send(path, body, target)).status]).toEqual([path, 200])
+            for (const [rel, was] of Object.entries(files)) writeFileSync(join(vault, rel), was)
+            if (!target.startsWith('in/')) expect([path, (await send(path, body, target, 'chat')).status]).toEqual([path, 200])
+        }
+    } finally {
+        server.stop(true)
+    }
+}, 30_000)
+
+test('an agent neither saves nor archives tasks of a note that was hidden from it while its write waited', async () => {
+    const TASKS = '- [x] done\nq\n'
+    const HIDDEN = `---\nvisibility: hidden\n---\n${TASKS}`
+    const vault = makeVault({ 'n.md': TASKS, '.settings': '' })
+    const server = createServer({ vault, port: 0 })
+    const send = (method: string, path: string, body: object) =>
+        ownerFetch(`http://localhost:${server.port}${path}`, { method, headers: { 'content-type': 'application/json', 'X-Bismuth-Channel': 'chat' }, body: JSON.stringify(body) })
+    try {
+        for (const [method, path, body, answer] of [
+            ['PUT', '/file', { path: 'n.md', contents: 'x' }, [403, '']],
+            ['PUT', '/file', { path: 'n.md', contents: 'x', baseText: TASKS }, [403, '']],
+            ['POST', '/tasks/archive', { path: 'n.md' }, [200, '"removed":0']],
+            ['POST', '/tasks/archive', {}, [200, '"removed":0']],
+        ] as const) {
+            writeFileSync(join(vault, 'n.md'), TASKS)
+            let waiting!: Promise<Response>
+            await holdNote(vault, 'n.md', async () => {
+                waiting = send(method, path, body)
+                await Bun.sleep(700)
+                writeFileSync(join(vault, 'n.md'), HIDDEN)
+            })
+            const res = await waiting
+            expect([path, res.status, await res.text()]).toEqual([path, answer[0], expect.stringContaining(answer[1])])
+            expect([path, readFileSync(join(vault, 'n.md'), 'utf8')]).toEqual([path, HIDDEN])
+        }
+    } finally {
+        server.stop(true)
+    }
+}, 30_000)
+
 test('a task never lands in a note that was hidden from the agent while it waited', async () => {
     const files = { 'n.md': NOTE, 'to.md': 'to\n', 'in/seen.md': 'seen\n', '.settings': '' }
     const vault = makeVault(files)

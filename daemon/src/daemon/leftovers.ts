@@ -2,6 +2,7 @@
 // definitions once its guard (definitionGuard.ts) has put them back. So as long as one does, a guard goes on too.
 import { existsSync, readFileSync, readlinkSync } from 'node:fs'
 import { join, sep } from 'node:path'
+import { ageOf } from '../../../core/src/commandWriter.ts'
 import { leadsTo } from '../../../core/src/visibility.ts'
 import type { DefinitionGuard, GuardedRun } from './definitionGuard.ts'
 import { originOf } from './processOrigin.ts'
@@ -18,12 +19,6 @@ const UNSURE_MS = 30_000
 /** What `ps` says of a process. `age` is in seconds. `isTyped`: it belongs to a terminal, which no script of a session has.
  *  `name`: of its program. */
 export type Proc = { pid: number; ppid: number; group: number; uid: number; age: number; isTyped: boolean; name?: string }
-
-/** `[[days-]hours:]minutes:seconds`, as `ps` gives the age of a process. */
-export function ageOf(etime: string): number {
-    const [clock, days = '0'] = etime.split('-').reverse() as [string, string?]
-    return Number(days) * 86_400 + clock.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
-}
 
 async function outputOf(cmd: string[]): Promise<string> {
     try {

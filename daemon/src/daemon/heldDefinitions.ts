@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { writeFileAtomicSync } from '../../../core/src/atomicWrite.ts'
 import { parseJsonObj } from '../../../core/src/daemonState.ts'
 import { MACHINE_DIR } from '../lib/config.ts'
+import { backgroundNow, onBackground } from './commandOrigin.ts'
 import type { Held } from './definitionGuard.ts'
 
 /** How often a run under way notes that it still is. */
@@ -75,7 +76,17 @@ export function rememberHeld(vault: string, held: Held, top = MACHINE_DIR): Reme
     const file = join(dir, `${String(Date.now()).padStart(15, '0')}-${randomUUID()}.json`)
     own.add(file)
     const kept: Kept = { version: VERSION, vault, held }
-    writeFileAtomicSync(file, JSON.stringify(kept), { mode: 0o600, sync: true })
+    const write = (held: Held) => writeFileAtomicSync(file, JSON.stringify({ ...kept, held: { ...held, background: backgroundNow() } }), { mode: 0o600, sync: true })
+    write(held)
+    // `held` changes as the run goes on, and the next daemon goes by what the run found
+    let found = structuredClone(held)
+    const off = onBackground(() => {
+        try {
+            write(found)
+        } catch {
+            // a command of a process started since is then not told from one of a session, should the daemon die
+        }
+    })
     const beat = setInterval(() => {
         try {
             const now = new Date()
@@ -89,17 +100,19 @@ export function rememberHeld(vault: string, held: Held, top = MACHINE_DIR): Reme
         goesOn: () => {
             try {
                 // from here on the person may edit the cron
-                writeFileAtomicSync(file, JSON.stringify({ ...kept, held: { ...held, isCronRight: true } }), { mode: 0o600, sync: true })
+                found = structuredClone({ ...held, isCronRight: true })
+                write(found)
             } catch (e) {
                 console.error(`[cron] ${file} could not be written: ${message(e)}`)
             }
         },
         ended: how => {
             clearInterval(beat)
+            off()
             // what is left to put back is tried again like that of an earlier daemon
             own.delete(file)
             triedAt.set(file, Date.now())
-            end(file, kept, Date.now(), how)
+            end(file, { ...kept, held: { ...held, background: backgroundNow() } }, Date.now(), how)
         },
     }
 }
@@ -110,6 +123,15 @@ export type Interrupted = {
     until: number
     /** Takes the file away, or leaves it to be tried again. */
     ended: (end: End) => void
+}
+
+/** Whether something that a run of `vault` found is still kept. */
+export function isAnyHeld(vault: string, top = MACHINE_DIR): boolean {
+    try {
+        return readdirSync(folderOf(vault, top)).some(f => f.endsWith('.json'))
+    } catch {
+        return false
+    }
 }
 
 /** The runs of `vault` that a daemon before this one left unfinished, the oldest first. One whose `ended` was not told that
