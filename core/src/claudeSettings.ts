@@ -32,7 +32,11 @@ function settingsAt(file: string): Settings {
 }
 
 /** Where the organisation that runs this computer sets Claude Code for everyone on it. */
-const MANAGED_FOLDER = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code'
+const MANAGED_FOLDER = managedFolder(process.platform)
+
+export function managedFolder(platform: NodeJS.Platform): string {
+    return platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code'
+}
 
 function managedSettings(folder: string): Settings[] {
     const more = join(folder, 'managed-settings.d')
@@ -67,8 +71,8 @@ export function hasManagedRulesOnly(managed: string = MANAGED_FOLDER): boolean {
     }
 }
 
-/** Whether an organisation has any settings on this computer or for the account it is signed in with. Claude Code then may take
- *  none of the managed settings that a session is started with. */
+/** Whether an organisation has any settings on this computer or for the account it is signed in with. Claude Code then takes
+ *  none of the managed settings that a session is started with (measured with 2.1.358). */
 export function hasManagedSettings(managed: string = MANAGED_FOLDER, preferences: string = '/Library/Managed Preferences'): boolean {
     const inFolder = (folder: string) => {
         try {

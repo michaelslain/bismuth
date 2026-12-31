@@ -21,7 +21,7 @@ Click a finished run's row in the log to unfold it.
 
 - A file's row ends with the lines added and removed, after `new` for a file the run created or `deleted` for one it removed.
 - Click a file's row to read its diff. Green lines were added and red lines removed. `open plan.md` under the diff opens the file.
-- `also changed while it ran // not put back` lists files that changed during the run through your own edits in the app, through your own `bismuth` commands, or through another run. They are never part of a put back. What a script of the run has the app write, by a `bismuth app` command or a request to the app's server, is the run's.
+- `also changed while it ran // not put back` lists files that changed during the run through your own edits in the app, through your own `bismuth` commands, or through another run. They are never part of a put back. What a script of the run has the app write, by a `bismuth app` command or a request to the app's server, is the run's, also when the script does not wait for the answer.
 - A file that is not text, such as an image, shows `not text // no preview`. It can be put back like any other.
 - A long diff ends with `the rest is not shown // open the file`.
 - `some changes could not be recorded` means git failed or was too slow at some point of the run. What is listed can still be put back.

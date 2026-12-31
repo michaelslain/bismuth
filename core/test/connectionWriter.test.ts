@@ -3,13 +3,14 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { commandWriter, forRequest, type CommandWriter } from '../src/commandWriter'
-import { holderIn, inOrder, socketIn, writerOfConnection } from '../src/connectionWriter'
+import { holderIn, holderListed, inOrder, socketIn, writerOfConnection } from '../src/connectionWriter'
 import { recordingEnded, recordingStarted } from '../src/daemonRuns/userWrites'
 import { daemonMachineDir } from '../src/vaultRegistry'
 import { makeVault } from './helpers'
 
 const it: CommandWriter = { line: [{ pid: 7, group: 7, startedAt: 1 }] }
 const other: CommandWriter = { line: [{ pid: 8, group: 8, startedAt: 1 }] }
+const gone: CommandWriter = { line: [], isGone: true }
 
 test('the socket of a connection is found by both of its ports', () => {
     const row = (local: string, remote: string, inode: number) => `   0: ${local} ${remote} 01 00000000:00000000 00:00000000 00000000     0        0 ${inode} 1 0000000000000000 20 4 30 10 -1`
@@ -26,7 +27,37 @@ test('so is the process, in what lsof prints', () => {
     expect(holderIn('', 50000, 4321)).toBeUndefined()
 })
 
-test.skipIf(process.platform === 'win32')('a request is of the process that sends it, and of nobody once that is gone', async () => {
+test('a connection that nobody holds is told from one that lsof does not show', () => {
+    const server = 'p10\nf4\nn127.0.0.1:4321\n'
+    expect(holderListed(`${server}f5\nn127.0.0.1:4321->127.0.0.1:50000\np20\nf6\nn127.0.0.1:50000->127.0.0.1:4321\n`, 50000, 4321)).toBe(20)
+    expect(holderListed(server, 50000, 4321)).toBe('gone')
+    // the process of another user is there and not shown, and an lsof that fails shows nothing
+    expect(holderListed(`${server}f5\nn127.0.0.1:4321->127.0.0.1:50000\n`, 50000, 4321)).toBeUndefined()
+    expect(holderListed('', 50000, 4321)).toBeUndefined()
+})
+
+test.skipIf(process.platform === 'win32')('a script that sends a request and hangs up is seen as gone', async () => {
+    const found = Promise.withResolvers<CommandWriter | undefined>()
+    const server = Bun.serve({
+        port: 0,
+        hostname: '127.0.0.1',
+        fetch: async (req, server) => {
+            const client = server.requestIP(req)!.port
+            await script.exited
+            await Bun.sleep(50)
+            found.resolve(await writerOfConnection(client, server.port!))
+            return new Response()
+        },
+    })
+    const script = Bun.spawn([process.execPath, '-e', `require('net').connect(${server.port}, '127.0.0.1', function () { this.write('POST / HTTP/1.1\\r\\nHost: x\\r\\nContent-Length: 0\\r\\n\\r\\n', () => setTimeout(() => process.exit(0), 50)) })`])
+    try {
+        expect(await found.promise).toEqual(gone)
+    } finally {
+        await server.stop(true)
+    }
+})
+
+test.skipIf(process.platform === 'win32')('a request is of the process that sends it, and marked once that is gone', async () => {
     let found: CommandWriter | undefined
     const server = Bun.serve({
         port: 0,
@@ -40,7 +71,7 @@ test.skipIf(process.platform === 'win32')('a request is of the process that send
         const curl = Bun.spawn(['curl', '-sf', '--noproxy', '*', `http://127.0.0.1:${server.port}/`])
         expect(await curl.exited).toBe(0)
         expect(found!.line.slice(0, 2).map(p => p.pid)).toEqual([curl.pid, process.pid])
-        expect(await writerOfConnection(1, server.port!)).toBeUndefined()
+        expect(await writerOfConnection(1, server.port!)).toEqual(gone)
     } finally {
         await server.stop(true)
     }
@@ -53,6 +84,12 @@ test('what the system says goes before what a request says of itself, but for th
     for (const headers of says) expect(by(headers, it), JSON.stringify(headers)).toEqual(headers.origin ? { ...it, isPage: true } : it)
     expect(by({ 'x-bismuth-for': 'its' }, it)).toEqual(other)
     expect(by({}, it, '/gcal/sync')).toBeUndefined()
+    // one that hung up is no command of ours, whatever it says, and a window that closes is the person's
+    for (const headers of [{}, { 'x-bismuth-for': 'none' }] as Record<string, string>[]) expect(by(headers, gone)).toEqual(gone)
+    expect(by({ 'x-bismuth-writer': header }, gone)).toEqual({ ...other, isGone: true })
+    expect(by({ origin: 'http://localhost:1420' }, gone)).toBeUndefined()
+    expect(by({ 'x-bismuth-for': 'its' }, gone)).toEqual(other)
+    expect(by({}, gone, '/gcal/sync')).toBeUndefined()
     expect(by({ 'x-bismuth-writer': header })).toEqual(other)
     expect(by({ origin: 'http://localhost:1420' })).toBeUndefined()
 })

@@ -19,6 +19,7 @@ import {
     assertBuiltBinary,
     compileCwd,
     exeSuffix,
+    NO_FOLDER_CONFIG,
     releaseBuildOrigin,
     repoVersion,
 } from './buildUtils'
@@ -45,7 +46,7 @@ function compile(entry: string, outName: string): void {
     console.log(`compiling ${entry} → ${outFile}`)
     const r = spawnSync(
         'bun',
-        ['build', '--compile', entry, '--outfile', outFile],
+        ['build', '--compile', ...NO_FOLDER_CONFIG, entry, '--outfile', outFile],
         {
             cwd: compileCwd(repoRoot),
             stdio: 'inherit',

@@ -13,6 +13,7 @@ import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome, vaultCacheKey } from './bismuthHome'
 import { pidAlive } from './daemonState'
 import { AppError } from './error'
+import { toPosix } from './posixPath'
 import { standIn, whereStood } from './standIn'
 import { sleepSync } from './tmpFile'
 import {
@@ -50,6 +51,14 @@ export function copiesFolder(channel: VisibilityChannel, vault: string): string 
     // one vault has one folder, in whatever case its path was typed
     const id = process.platform === 'linux' ? real : normalizeForCompare(real)
     return join(copiesRoot(), `${channel}-${vaultCacheKey(id).slice(0, 16)}`)
+}
+
+/** The copies folder as a path from `root` with `/` between its parts, for a folder that holds it, such as a vault around the
+ *  temp folder. What is in it are second copies of notes, of this vault or of another, so nothing there is a note of `root`.
+ *  Undefined for a folder that does not hold it, one in it included. */
+export function copiesWithin(root: string): string | undefined {
+    const [top, copies] = [realOr(resolve(root)), copiesRoot()]
+    return copies !== top && isWithin(copies, top) ? toPosix(relative(top, copies)) : undefined
 }
 
 /** Where an earlier build put the copies of every vault for one channel. */
@@ -715,4 +724,19 @@ export function dropFromCopies(vaultRoot: string, entries: DenyEntry[], channel:
     }
     // a session that starts now would read what is hidden there
     if (kept.length) throw kept[0]
+}
+
+/** {@link dropFromCopies} for a session of `channel` that starts now, in every copy that one may read: a chat opens those of
+ *  the daemon as well. The folders of copies that still hold a hidden note, for the session to close: a note that stays in
+ *  one is no reason to start none. */
+export function dropFromSessionCopies(vaultRoot: string, entries: DenyEntry[], channel: VisibilityChannel): string[] {
+    return (channel === 'chat' ? CHANNELS : (['daemon'] as const)).flatMap(of => {
+        try {
+            dropFromCopies(vaultRoot, entries, of)
+            return []
+        } catch {
+            // said where it failed
+            return [copiesFolder(of, vaultRoot)]
+        }
+    })
 }

@@ -2,12 +2,14 @@
 // hidden ones, by any road to them.
 import { afterAll, describe, expect, test } from 'bun:test'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { guardWrites } from '../src/agentWriteGuard'
 import { writeReach } from '../src/agentWriteReach'
 import { bismuthHome } from '../src/bismuthHome'
-import { asideFolder, copiesFolder, copiesOf, copiesRoot, copiesShutTo, COPY_NOTE, copySeams, dropFromCopies, isInCopy, makeHiddenFreeCopy, readyCopiesFolders, removeHiddenFreeCopy } from '../src/hiddenFreeCopy'
+import { asideFolder, copiesFolder, copiesOf, copiesRoot, copiesShutTo, copiesWithin, COPY_NOTE, copySeams, dropFromCopies, dropFromSessionCopies, isInCopy, makeHiddenFreeCopy, readyCopiesFolders, removeHiddenFreeCopy } from '../src/hiddenFreeCopy'
 import { buildDenyPaths, machineDenyPaths } from '../src/visibility'
+import { listFiles, listMarkdown, listTree, walkDir } from '../src/files'
 import { makeVault } from './helpers'
 import { sweepTempDirs, tempDir } from './tempDirs'
 import { useOwnTemp } from './support/ownTemp'
@@ -97,6 +99,24 @@ describe('a copy without the hidden notes', () => {
         dropFromCopies(vault, await buildDenyPaths(vault, 'daemon'), 'daemon')
         expect(existsSync(join(copy, 'sub/b.md'))).toBe(false)
         expect(readFileSync(join(vault, 'open.md'), 'utf8')).toBe(HIDDEN)
+    })
+
+    test('is cleared for each kind of session in every copy that one may read, or closed to it whole', async () => {
+        const { vault } = vaultWith()
+        const [chats, daemons] = [await copyOf(vault, 'chat'), await copyOf(vault, 'daemon')]
+        const has = () => [chats, daemons].map(copy => existsSync(join(copy, 'sub/b.md')))
+        writeFileSync(join(vault, 'sub/b.md'), HIDDEN)
+        expect(dropFromSessionCopies(vault, await buildDenyPaths(vault, 'daemon'), 'daemon')).toEqual([])
+        expect(has()).toEqual([true, false])
+        expect(dropFromSessionCopies(vault, await buildDenyPaths(vault, 'chat'), 'chat')).toEqual([])
+        expect(has()).toEqual([false, false])
+
+        const kept = await copyOf(vault, 'daemon')
+        writeFileSync(join(vault, 'open.md'), HIDDEN)
+        rmSync(recordOf('daemon', kept))
+        mkdirSync(recordOf('daemon', kept))
+        expect(dropFromSessionCopies(vault, await buildDenyPaths(vault, 'chat'), 'chat')).toEqual([copiesFolder('daemon', vault)])
+        rmSync(recordOf('daemon', kept), { recursive: true })
     })
 
     test('is removed only where this process made it, and a link in it keeps what it leads to', async () => {
@@ -655,4 +675,22 @@ describe('a copy that is being made', () => {
         await expect(copyOf(vault, 'daemon', { copied: () => { throw new Error('half-way') } })).rejects.toThrow('half-way')
         expect(had()).toEqual(before)
     })
+})
+
+test('a vault around the temp folder does not list the copies as notes of its own', async () => {
+    const top = realpathSync(tmpdir())
+    writeFileSync(join(top, 'mine.md'), 'mine')
+    const copy = await copyOf(vaultWith().vault, 'daemon')
+    const rel = copiesWithin(top)!
+    expect(copy.startsWith(join(top, rel))).toBe(true)
+    const lists = [await listMarkdown(top), await listFiles(top), (await walkDir(top, () => true)).map(e => e.rel), (await listTree(top)).map(e => e.path)]
+    for (const list of lists) {
+        expect(list).toContain('mine.md')
+        expect(list.filter(p => p.startsWith(rel))).toEqual([])
+    }
+    // in the copy, and in a vault beside it, nothing is left out
+    expect(await listMarkdown(copy)).toContain('open.md')
+    expect(copiesWithin(copy)).toBeUndefined()
+    expect(copiesWithin(vaultWith().vault)).toBeUndefined()
+    expect(copiesWithin(copiesRoot())).toBeUndefined()
 })

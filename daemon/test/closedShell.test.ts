@@ -60,18 +60,31 @@ test.skipIf(!canRun)('neither its shell nor its file tools reach what is hidden 
     expect(wrote).toBe(true)
 }, 120_000)
 
+const ONLY_LINUX = "with Claude Code's own sandbox on that does not start"
 for (const [what, settings] of Object.entries({
     'by itself': {},
     'with a word that it runs in the sandbox already': { env: { BISMUTH_OTHER_VAULTS_SHUT: '1', SANDBOX_RUNTIME: '1' } },
     'with a prefix of its own': { env: { CLAUDE_CODE_SHELL_PREFIX: 'VAULT/pre' } },
     "with Claude Code's own sandbox on": { sandbox: { enabled: true } },
+    [ONLY_LINUX]: { sandbox: { enabled: true } },
 }))
-    test.skipIf(!canRun).concurrent(`a hook in the settings of the vault reads nothing hidden, ${what}`, async () => {
-        const { answer, hook, prefix } = JSON.parse(await run('closedHookProbe.ts', { PROBE_SETTINGS: JSON.stringify(settings) })) as { answer: string; hook: string; prefix: string }
+    test.skipIf(!canRun || (what === ONLY_LINUX && process.platform !== 'linux')).concurrent(`what the files of the vault start reads nothing hidden, ${what}`, async () => {
+        const said = JSON.parse(await run('closedHookProbe.ts', { PROBE_SETTINGS: JSON.stringify(settings), ...(what === ONLY_LINUX && { PROBE_NO_SOCAT: '1' }) })) as Record<string, string>
+        const { answer, hook, prefix, mine } = said as { answer: string; hook: string; prefix: string; mine: string }
+        expect(answer).not.toContain('SECRET')
+        for (const name of ['key', 'plain', 'marked', 'inside', ...(what.includes('prefix') ? ['prefix'] : [])]) {
+            expect(said[name], name).toContain('OPENBODY')
+            expect(said[name], name).not.toContain('SECRET')
+            expect(said[name], name).not.toContain('TOKEN-OF-THE-APP')
+        }
+        // a server that the person has in Claude Code sees what they do, and loads nothing that the vault names
+        expect(mine).toContain('SECRET')
+        expect(mine).not.toContain('--no-warnings')
+        expect(mine).not.toContain('/of/the/vault')
         expect(hook).toContain('OPENBODY')
         expect(hook).not.toContain('SECRET')
         expect(hook).not.toContain('TOKEN-OF-THE-APP')
         // the person's own prefix still gets each command
         if (what.includes('prefix')) expect(prefix.trim().split('\n').length).toBeGreaterThan(1)
-        if (!('sandbox' in settings)) expect(answer).toContain('MINEBODY')
+        expect(answer).toContain('MINEBODY')
     }, 120_000)

@@ -207,6 +207,8 @@ export async function readMcpRegisterWith(vault: string): Promise<string[]> {
 export interface CodexOptIns {
     writeAgentsMd: boolean
     installRelayHooks: boolean
+    /** False where the settings could not be read, so that nothing says what is off. */
+    isRead: boolean
 }
 
 export async function readCodexOptIns(vault: string): Promise<CodexOptIns> {
@@ -217,9 +219,10 @@ export async function readCodexOptIns(vault: string): Promise<CodexOptIns> {
         return {
             writeAgentsMd: codex?.writeAgentsMd === true,
             installRelayHooks: codex?.installRelayHooks === true,
+            isRead: res !== null,
         }
     } catch {
-        return { writeAgentsMd: false, installRelayHooks: false }
+        return { writeAgentsMd: false, installRelayHooks: false, isRead: false }
     }
 }
 

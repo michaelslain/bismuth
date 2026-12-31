@@ -56,6 +56,38 @@ describe('a search in a vault that hides notes', () => {
     })
 })
 
+describe('a file tool in a vault that hides notes', () => {
+    test('opens no hidden one, whatever rules the session has, and any other', async () => {
+        const { vault, entries } = await vaultWith()
+        const hooks = guardWrites(writeReach(vault, entries))
+        for (const file_path of ['Private/a.md', join(vault, 'Mixed/s.md'), 'mixed/../Mixed/s.md', 'Open/link.md', 'Private/new.md']) {
+            const out = await said(hooks, 'Read', { file_path }, vault)
+            expect(out?.permissionDecision, file_path).toBe('deny')
+            expect(out?.permissionDecisionReason).not.toMatch(/Private|s\.md|link/)
+        }
+        for (const file_path of ['Mixed/o.md', join(vault, 'Open/o.md'), '.settings', 'none.md', '/etc/hosts']) expect(await said(hooks, 'Read', { file_path }, vault), file_path).toBeUndefined()
+    })
+
+    test("where an organisation has only its own rules count, a mention of one is stopped and no search is taken to leave one out", async () => {
+        const { vault, entries } = await vaultWith()
+        const reach = writeReach(vault, entries)
+        reach.skipsHidden = true
+        const hooks = guardWrites(reach)
+        const mention = async (prompt: string) => ((await hooks.UserPromptSubmit!.at(-1)!.hooks[0]!({ prompt, cwd: vault } as never, undefined, { signal: new AbortController().signal })) as { decision?: string }).decision
+        const search = async () => (await said(hooks, 'Grep', { pattern: 'x', path: 'Mixed' }, vault))?.permissionDecision
+        expect([await mention('see @Mixed/s.md'), await search()]).toEqual([undefined, undefined])
+        const config = process.env.CLAUDE_CONFIG_DIR
+        process.env.CLAUDE_CONFIG_DIR = tempDir('config-')
+        try {
+            writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'remote-settings.json'), '{"allowManagedPermissionRulesOnly":true}')
+            expect([await mention('see @Mixed/s.md'), await mention('see @Mixed/o.md'), await search()]).toEqual(['block', undefined, 'deny'])
+        } finally {
+            if (config === undefined) delete process.env.CLAUDE_CONFIG_DIR
+            else process.env.CLAUDE_CONFIG_DIR = config
+        }
+    })
+})
+
 describe('a write of the settings', () => {
     test('that hides nothing less goes past the closed settings, and one that shows a note does not', async () => {
         const { vault, entries } = await vaultWith()

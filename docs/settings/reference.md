@@ -562,7 +562,7 @@ Opt-ins for the OpenAI Codex CLI. Both write into files you may edit by hand, so
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `writeAgentsMd` | boolean | `false` | Write and refresh a marker-delimited block in the vault's `AGENTS.md` with a persona and memory note. Text outside the markers is never touched. |
+| `writeAgentsMd` | boolean | `false` | Write and refresh a marker-delimited block in the vault's `AGENTS.md` with a persona and memory note. Text outside the markers is never touched. Off, the block is taken out. |
 | `installRelayHooks` | boolean | `false` | Write a project-scoped `.codex/hooks.json` and a small reporting script, so a Codex session in a Bismuth terminal tab or chat reports its lifecycle to Bismuth. |
 
 ```yaml

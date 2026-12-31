@@ -9,8 +9,10 @@ import { sweepTempDirs, tempDir } from '../../core/test/tempDirs'
 import type { HooksForQuery } from '../src/daemon/runHooks'
 import type { VaultContext } from '../src/lib/config'
 import { useOwnTemp } from '../../core/test/support/ownTemp'
+import { useOwnClaudeConfig } from '../../core/test/support/ownClaudeConfig'
 
 useOwnTemp()
+useOwnClaudeConfig()
 
 const reach = writeReach('/vault')
 const outside = { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: '/opt/no-such/a.plist' }, tool_use_id: 't1', cwd: '/vault' }

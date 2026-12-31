@@ -14,6 +14,7 @@ import { can } from '../agentBackends/catalog'
 import { turnHold } from '../agentBackends/confinement'
 import { withoutCloudEnv } from '../agentBackends/localModel'
 import { isTurnFolder } from '../agentBackends/localModelProbe'
+import { serversIn } from '../claudeServers'
 import { claudeHoldsFolders, closedByClaudeSettings, type SettingSource } from '../claudeSettings'
 import { chatWriteReach, holdHidden } from '../agentWriteReach'
 import { closedShell } from '../closedShell'
@@ -22,7 +23,7 @@ import { skillsAtStart, skillsFromElsewhere } from '../sessionSkills'
 import { guardOthersSettings, guardSearches, guardSettings, guardWrites, refusalFor, settingsVerdict, type SessionHooks } from '../agentWriteGuard'
 import { withinArgLimit } from '../claudeArgs'
 import { otherVaults } from '../strayLink'
-import { copiesShutTo, dropFromCopies, readyCopiesFolders } from '../hiddenFreeCopy'
+import { copiesShutTo, dropFromSessionCopies, readyCopiesFolders } from '../hiddenFreeCopy'
 import { askInChat } from '../chatProviders/outsideAsk'
 import {
     sessionAllowWrite,
@@ -138,7 +139,8 @@ export function spawnChatQuery(
     resume?: string,
 ): boolean {
     // Where the file tools may write in a vault that hides something: what its shell may (agentWriteReach.ts).
-    const closed = hidesAnything(denyEntries) ? copiesShutTo('chat', session.cwd, otherVaults(session.cwd)) : []
+    // A note hidden since a worktree copy was made is taken out of it first.
+    const closed = hidesAnything(denyEntries) ? [...dropFromSessionCopies(session.cwd, denyEntries, 'chat'), ...copiesShutTo('chat', session.cwd, otherVaults(session.cwd))] : []
     const rules = claudeRules(denyEntries, session.cwd, { claudeBin: session.bin, closed })
     const shellReach = hidesAnything(denyEntries) ? chatWriteReach(session.cwd, denyEntries) : undefined
     const reach = shellReach && rules.readOnlyShell ? holdHidden(shellReach, denyEntries) : shellReach
@@ -148,8 +150,6 @@ export function spawnChatQuery(
         // a write outside goes to the person on the card of the `bismuth` command, whatever the permission mode
         reach.ask = (asked, command) =>
             askInChat({ chatId: session.id, session }, asked, command, command.args[0]!, { input: { command: command.args.join(' ') } })
-        // a note hidden since a worktree copy was made is taken out of it
-        dropFromCopies(session.cwd, denyEntries, 'chat')
     }
 
     // canUseTool fires ONLY for tools not already allowed by the user's settings (pre-allowed tools
@@ -285,7 +285,8 @@ export function spawnChatQuery(
     try {
         const spawnEnv = claudeSpawnEnv(session.local ? withoutCloudEnv('claude', process.env) : process.env)
         // In a vault that hides nothing the shell has no sandbox: it is kept from what other vaults hide by this alone.
-        const shell = held ? undefined : closedShell(denyEntries, session.cwd, { env: spawnEnv, sources: tierIsLean(tier) ? CLAUDE_TURN_OPTIONS.settingSources : undefined })
+        const lean = !oneTurn && tierIsLean(tier) ? claudeLeanOptions(claudeMcpServers(findVaultRoot(session.cwd) ?? session.cwd, session.memoryDir ?? undefined)) : undefined
+        const shell = held ? undefined : closedShell(denyEntries, session.cwd, { env: spawnEnv, sources: tierIsLean(tier) ? CLAUDE_TURN_OPTIONS.settingSources : undefined, servers: serversIn(lean?.mcpServers) })
         q = query({
             prompt: session.input,
             options: withinArgLimit<Options>({
@@ -330,16 +331,7 @@ export function spawnChatQuery(
                 includePartialMessages: true,
                 // The lean profile (small window): the vault's own CLAUDE.md and skills, Bismuth's MCP
                 // server alone, five tools (claudeBudget.ts). A one-turn folder has none.
-                ...(oneTurn
-                    ? CLAUDE_TURN_OPTIONS
-                    : tierIsLean(tier)
-                      ? claudeLeanOptions(
-                            claudeMcpServers(
-                                findVaultRoot(session.cwd) ?? session.cwd,
-                                session.memoryDir ?? undefined,
-                            ),
-                        )
-                      : {}),
+                ...(oneTurn ? CLAUDE_TURN_OPTIONS : (lean ?? {})),
                 // resume an existing Claude Code session (keeps its history + session_id) when asked; a
                 // brand-new session simply omits it.
                 ...(resume ? { resume } : {}),

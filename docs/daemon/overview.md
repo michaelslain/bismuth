@@ -46,10 +46,10 @@ Run **Edit daemon identity** from the command palette to open it, and edit it li
 ## Choose the backend: Claude or Codex
 
 `daemon.backend` picks the agent CLI that runs a vault's daemon sessions: `claude` (the default) or `codex`. The key is a request, not a guarantee.
-In a vault with a `hidden` or `chat-only` note, Codex runs under its own permission profile, which each run checks first; when the check refuses, that run goes to Claude and says why ([visibility](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes)).
+In a vault with a `hidden` or `chat-only` note, Codex runs under its own permission profile, which each run checks first; when the check refuses, that run goes to Claude and says why. Beside another vault that hides something it is kept from those notes and from nothing else ([visibility](../vault/visibility.md#which-ai-backends-can-honour-hidden-notes)).
 The daemon logs it, and it appears in the result note of an approved page and in the notification of a cron with `notify: true`. Crons keep running.
 
-Codex runs through your own installed `codex` command. The daemon gives Codex its own home in `~/.bismuth/daemon/codex/<id>`, outside the vault, whose `auth.json` links to yours. A login kept in the OS keyring is not used: set `cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and run `codex login`. If you opt in with `codex.writeAgentsMd`, the daemon also keeps a managed block in the vault's `AGENTS.md`.
+Codex runs through your own installed `codex` command. The daemon gives Codex its own home in `~/.bismuth/daemon/codex/<id>`, outside the vault, whose `auth.json` links to yours. A login kept in the OS keyring is not used: set `cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and run `codex login`. If you opt in with `codex.writeAgentsMd`, the daemon also keeps a managed block in the vault's `AGENTS.md`, for as long as the vault's daemon runs on Codex.
 
 ## Let daemon sessions use your own MCP servers
 

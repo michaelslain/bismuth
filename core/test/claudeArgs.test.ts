@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentSettingsDir, withinArgLimit } from '../src/claudeArgs'
-import { hasManagedRulesOnly } from '../src/claudeSettings'
+import { hasManagedRulesOnly, managedFolder } from '../src/claudeSettings'
 import { machineDenyPaths } from '../src/visibility'
 import { tempDir } from './helpers'
 
@@ -20,11 +20,11 @@ const optionsWith = (n: number) => ({
 const made = (n: number, more = {}) => withinArgLimit({ ...optionsWith(n), ...more }, 'linux', () => false) as { settings?: unknown; managedSettings?: unknown; sandbox?: unknown; cwd: string }
 
 describe('withinArgLimit', () => {
-    test('leaves options that fit as they are, and all of them where one argument has no such limit', () => {
+    test('leaves options that fit as they are, and all of them on macOS, where one argument has no such limit', () => {
         const few = optionsWith(20)
         expect(withinArgLimit(few, 'linux', () => false)).toBe(few)
         const many = optionsWith(3000)
-        for (const platform of ['darwin', 'win32'] as const) expect(withinArgLimit(many, platform, () => false)).toBe(many)
+        expect(withinArgLimit(many, 'darwin', () => false)).toBe(many)
         expect(existsSync(agentSettingsDir())).toBe(false)
     })
 
@@ -70,9 +70,29 @@ describe('withinArgLimit', () => {
         expect(readdirSync(agentSettingsDir()).map(name => join(agentSettingsDir(), name)).sort()).toEqual([first, second, recent].sort())
     })
 
-    test('where only the rules of an organisation count, no rule moves to where it would not', () => {
-        const many = optionsWith(3000)
-        expect(withinArgLimit(many, 'linux', () => true)).toBe(many)
+    test('on Windows, where the whole line is short, a file holds them sooner', () => {
+        const on = (n: number) => withinArgLimit(optionsWith(n), 'win32', () => false) as unknown as { settings: unknown; managedSettings?: unknown; sandbox?: unknown }
+        const few = on(20)
+        expect(few).toEqual({ cwd: '/vault', settings: { permissions: { deny: rules(20) } }, sandbox: optionsWith(1).sandbox } as never)
+        const { settings, managedSettings, sandbox } = on(200)
+        expect([managedSettings, sandbox]).toEqual([undefined, undefined])
+        expect(JSON.parse(readFileSync(settings as string, 'utf8')).permissions.deny).toEqual(rules(200))
+        // nothing is hidden: nothing changes
+        const none = { cwd: '/vault', settings: { env: {} } }
+        expect(withinArgLimit(none, 'win32', () => false)).toBe(none)
+        expect(managedFolder('win32')).toBe('C:\\Program Files\\ClaudeCode')
+    })
+
+    test('where an organisation has settings, the rules go where they count, in a file when they are many', () => {
+        for (const platform of ['linux', 'darwin'] as const)
+            expect(withinArgLimit({ ...optionsWith(3), settings: { env: { A: 'b' } } }, platform, () => true)).toEqual({
+                cwd: '/vault', settings: { env: { A: 'b' }, permissions: { deny: rules(3) } }, sandbox: optionsWith(1).sandbox,
+            } as never)
+        const { settings } = withinArgLimit(optionsWith(3000), 'linux', () => true) as { settings?: unknown }
+        expect(JSON.parse(readFileSync(settings as string, 'utf8')).permissions.deny).toEqual(rules(3000))
+    })
+
+    test('an organisation can have only its own rules count, on the computer or by the account', () => {
         const managed = tempDir('managed-')
         expect(hasManagedRulesOnly(managed)).toBe(false)
         writeFileSync(join(managed, 'managed-settings.json'), '{"allowManagedPermissionRulesOnly":true}')

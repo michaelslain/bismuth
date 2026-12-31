@@ -2,7 +2,7 @@
 // A `.settings` that takes no key is left byte for byte as the person has it, and whoever wanted to change it is told:
 // a folder reported as hidden with no rule behind it would be read by agents.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
 import { readChatVisibility } from '@bismuth/memory'
@@ -91,7 +91,11 @@ describe('the routes', () => {
     const { vault, now } = vaultWith(BROKEN['a list'])
     let server: ReturnType<typeof createServer>
     beforeAll(() => void (server = createServer({ vault, port: 0 })))
-    afterAll(() => void server.stop(true))
+    afterAll(() => {
+        server.stop(true)
+        // the server put it on the list of vaults, where a vault with rules that cannot be read is closed to the others
+        rmSync(vault, { recursive: true, force: true })
+    })
 
     test.each([
         ['/set-setting', { path: ['editor', 'vimMode'], value: true }],

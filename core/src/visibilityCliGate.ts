@@ -1327,10 +1327,13 @@ function shutCopy(args: string[], roots: string[], env: Record<string, string | 
  * The argument of a command that names a place outside the vaults it works in, `roots`, that another vault of this
  * machine hides from `channel`: by itself or through a link, there already or to be made. A path counts from the working
  * directory and from each of `roots`, and a name that is none there only where the working directory has it. The other
- * vaults are read only when an argument leads outside. One whose rules cannot be read is closed whole.
+ * vaults are read only when an argument leads outside. One whose rules cannot be read is closed whole. A vault to work in is
+ * such an argument too, but for the session's own.
  */
-async function hiddenByOtherVault(args: string[], roots: string[], channel: VisibilityChannel): Promise<string | undefined> {
-    const outside = placesOutside(args, roots)
+async function hiddenByOtherVault(args: string[], roots: string[], env: Record<string, string | undefined>, channel: VisibilityChannel): Promise<string | undefined> {
+    const session = env.BISMUTH_VAULT || findVaultRoot(process.cwd())
+    const others = roots.filter(r => !session || place(r) !== place(session)).map(p => ({ p, places: [leadsTo(resolve(p))] }))
+    const outside = [...placesOutside(args, roots), ...others]
     if (outside.length === 0) return undefined
     const own = roots.map(place)
     const isIn = (at: string, folder: string) => at === folder || at.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
@@ -1374,7 +1377,7 @@ async function resolveAndDecide(
         const copy = safe ? undefined : shutCopy(args, roots, env, channel)
         if (copy !== undefined)
             return { allowed: false, reason: `Refused: "${copy}" is or leads to a copy of a vault that was made for another agent. Work on the vault itself.` }
-        const elsewhere = safe ? undefined : await hiddenByOtherVault(args, roots, channel)
+        const elsewhere = safe ? undefined : await hiddenByOtherVault(args, roots, env, channel)
         if (elsewhere !== undefined)
             return { allowed: false, reason: `Refused: "${elsewhere}" is or leads to what another vault on this computer marks off-limits to AI sessions. Do not try to reach it another way.` }
         const twice = safe ? undefined : await secondNameOutside(args, roots, env, channel)

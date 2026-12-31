@@ -6,20 +6,22 @@
 // place, and makes the copy that stands in for a git worktree (hiddenFreeCopy.ts).
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, resolve } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { readChatVisibilityFrom, readVaultSettingsDocSync, SETTINGS_SHAPES } from '@bismuth/memory'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { bismuthHome } from './bismuthHome'
 import { folderRulesOf } from './folderVisibility'
 import { agentSettingsDir } from './claudeArgs'
+import { hasManagedRulesOnly } from './claudeSettings'
 import { COPY_NOTE, isInCopy, makeHiddenFreeCopy, removeHiddenFreeCopy } from './hiddenFreeCopy'
 import { commandPrint, isInOwnFolder, takeOnce } from './outsideWriteStore'
+import { hiddenNamesIn, searchBudget } from './secondNames'
 import { settingsToolVerdict, type SettingsToolVerdict } from './settingsGuard'
 import { findProcessVaults, processVaults, processWriteRefusal } from './processWriteGuard'
 import { textAfter } from './toolEdit'
 import {
-    absDenyPaths, AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, holdsHiddenOfOthers, hasUnruledOfOthers, holdsUnruledOfOthers, isDeniedPath, isHiddenByOthers, isNoteEntry, hiddenByAnyName, hasNameOutside, leadsTo, normalizeForCompare,
+    absDenyPaths, AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, foldedOfOthers, holdsHiddenOfOthers, hasUnruledOfOthers, holdsUnruledOfOthers, isDeniedPath, isHiddenByOthers, isNoteEntry, hiddenByAnyName, hasNameOutside, leadsTo, normalizeForCompare,
     unseenForms, settingsOfOthers, vaultsThatHide, type DenyEntry,
 } from './visibility'
 import {
@@ -248,6 +250,7 @@ function searchedFolders(tool: string | undefined, { path, pattern }: { path?: u
 }
 
 const SEARCHES = /^(Grep|Glob)$/
+const READS = /^(Read|NotebookRead)$/
 /** The tools that open a file by its path, or search, and the shell, whose command may name one. */
 const OPENS = /^(Bash|Grep|Glob|Read|Write|Edit|MultiEdit|NotebookEdit|NotebookRead)$/
 
@@ -277,31 +280,77 @@ function realOf(path: string): string {
     }
 }
 
+/** Tells a place that the session's own vault hides, by the rules of the session and by the folders that are shut whole. With
+ *  `isFile`, for one file, a folder that is shut to the shell for some files of another vault in it does not count. */
+function hiddenHere(entries: DenyEntry[], vaultRoot: string, isFile = false): (path: string) => boolean {
+    const unhidden = new Set([...AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(vaultRoot, p))), ...(isFile ? foldedOfOthers(entries) : [])].map(p => normalizeForCompare(p)))
+    const places = closedPlaces(entries, vaultRoot).map(p => normalizeForCompare(p)).filter(p => !unhidden.has(p))
+    const names = (path: string) => isDeniedPath(entries, path) || places.some(p => isWithin(normalizeForCompare(path), p))
+    return path => names(path) || names(realOf(path))
+}
+
 /** Why a search of `folders` may not run. `own` is what the session's own vault hides. A Claude Code that leaves hidden
  *  files out of a search (`skipsHidden`) is refused only a search that names a hidden place; another one, a search of
  *  a folder that holds one. What another
  *  vault hides is in `entries` and goes by the same rule. */
-function searchRefusal(folders: string[], entries: DenyEntry[], own: SearchIn): string | undefined {
-    const unhidden = new Set(AGENT_PROTECTED_PATHS.flatMap(p => bothSpellings(join(own.vaultRoot, p))).map(p => normalizeForCompare(p)))
+function searchRefusal(folders: string[], entries: DenyEntry[], own: SearchIn, opens?: { glob?: unknown }): string | undefined {
     const notes = entries.filter(e => (isNoteEntry(e) || e.kind === 'chat') && !e.abs.endsWith('/.git'))
-    const places = closedPlaces(entries, own.vaultRoot).map(p => normalizeForCompare(p)).filter(p => !unhidden.has(p))
-    const names = (folder: string) => isDeniedPath(entries, folder) || places.some(p => isWithin(normalizeForCompare(folder), p))
-    if (folders.some(f => names(f) || names(realOf(f)))) return NAMES_HIDDEN
+    if (folders.some(hiddenHere(entries, own.vaultRoot))) return NAMES_HIDDEN
     if (folders.some(folder => holdsUnruledOfOthers(entries, folder))) return HOLDS_OTHERS
     if (folders.some(hiddenByAnyName(entries, own.vaultRoot))) return SECOND_NAME
-    if (own.skipsHidden) return undefined
+    const twice = opens ? secondNamesUnder(folders, entries, own.vaultRoot) : []
+    if (twice.some(p => !leavesOut(patternsIn(opens?.glob), basename(p)))) {
+        const names = patternsFor(twice)
+        return leaveOut(twice, `with the glob \`!${names.length > 1 ? `{${names.join(',')}}` : names[0]}\``)
+    }
+    if (own.skipsHidden && !hasManagedRulesOnly()) return undefined
     const hidden = [...absDenyPaths(notes), ...unseenForms(entries)].map(p => normalizeForCompare(p))
     const holds = (folder: string) => hidden.some(p => isWithin(p, normalizeForCompare(folder)))
     if (folders.some(f => holds(f) || holds(realOf(f)))) return HOLDS_HIDDEN
     return folders.some(folder => holdsHiddenOfOthers(entries, folder)) ? HOLDS_OTHERS : undefined
 }
 
-/** Why a file tool may not open what it names: another vault hides it. Not every such file has a rule (`withOtherVaults`). */
-function fileRefusal(input: unknown, cwd: string, entries: DenyEntry[], vaultRoot: string): string | undefined {
+/** The files under `folders` that are hidden under another name, outside every vault. In a vault the rules leave them out. */
+function secondNamesUnder(folders: string[], entries: DenyEntry[], vaultRoot: string): string[] {
+    if (!hasNameOutside(entries)) return []
+    const vaults = [vaultRoot, ...vaultsThatHide(entries)].map(realOf)
+    const isHidden = hiddenByAnyName(entries, vaultRoot)
+    const budget = searchBudget()
+    return Array.from(new Set(folders.map(realOf))).flatMap(folder => hiddenNamesIn(folder, isHidden, at => vaults.some(v => isWithin(at, v)), budget))
+}
+
+/** `name` as a pattern for file names, with no sign in it that a shell or a search reads as another. */
+const asPattern = (name: string) => name.replace(/[^\p{L}\p{N}._-]/gu, '?')
+
+/** Whether `patterns` for file names, in their order, leave out the files called `name`. The last that fits one decides, and one
+ *  with a folder in it is taken to fit where that cannot be told. */
+function leavesOut(patterns: { pattern: string; isOut: boolean }[], name: string): boolean {
+    const last = patterns.findLast(({ pattern, isOut }) => {
+        const tail = pattern.slice(pattern.lastIndexOf('/') + 1)
+        if (isOut) return !/^!|\//.test(pattern) && new Bun.Glob(pattern).match(name)
+        return /\{[^}]*\//.test(pattern) || new Bun.Glob(tail).match(name)
+    })
+    return last ? last.isOut : patterns.some(p => !p.isOut)
+}
+
+/** What the `glob` of a search says, which may be more than one with spaces or commas between them. */
+const patternsIn = (glob: unknown) =>
+    (typeof glob === 'string' ? glob.split(/\s+/).filter(Boolean).flatMap(g => (g.includes('{') ? [g] : g.split(',').filter(Boolean))) : []).map(g => (g.startsWith('!') ? { pattern: g.slice(1), isOut: true } : { pattern: g, isOut: false }))
+
+const patternsFor = (paths: string[]): string[] => Array.from(new Set(paths.map(p => asPattern(basename(p)))))
+
+const leaveOut = (names: string[], how: string) =>
+    `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} ${names.length > 1 ? 'are' : 'is'} hidden from AI sessions under another name. The rest can be searched: do it ${how}, or in a narrower folder.`
+
+/** Why a file tool may not open what it names: this vault or another one hides it. Not every such file has a rule
+ *  (`withOtherVaults`), and where an organisation has Claude Code take no rules but its own, none has. A write in this vault has
+ *  a check of its own ({@link guardWrites}). */
+function fileRefusal(input: unknown, cwd: string, entries: DenyEntry[], vaultRoot: string, isRead: boolean): string | undefined {
     const { file_path, notebook_path } = (input ?? {}) as Record<string, unknown>
     const named = [file_path, notebook_path].filter(p => typeof p === 'string').flatMap(p => [p, p.trim()])
     const places = named.map(p => resolve(cwd, fromHome(p)))
     if (places.some(p => isHiddenByOthers(entries, p) || isHiddenByOthers(entries, realOf(p)))) return OTHERS_FILE
+    if (isRead && places.some(hiddenHere(entries, vaultRoot, true))) return NAMES_HIDDEN
     return places.some(hiddenByAnyName(entries, vaultRoot)) ? SECOND_NAME : undefined
 }
 
@@ -319,20 +368,16 @@ const LONGEST_PATH = 4_096
 function commandRefusal(input: unknown, cwd: string, entries: DenyEntry[], vaultRoot: string): string | undefined {
     const { command } = (input ?? {}) as { command?: unknown }
     if (typeof command !== 'string' || !hasNameOutside(entries)) return undefined
-    const words = Array.from(new Set(wordsOf(command)))
+    // a name that is there to be left out is opened by nothing
+    const isLeftOut = (w: string, i: number, part: string[]) => /^--(exclude|ignore)=/.test(w) || (i > 1 && /^--(exclude|ignore)$/.test(part[i - 1]!)) || (part[i - 1] === '-name' && isNot(part[i - 2]) && part.slice(0, i).some(p => basename(p) === 'find'))
+    const parts = partsOf(command)
+    const words = Array.from(new Set(parts.flatMap(part => part.filter((w, i) => !isLeftOut(w, i, part)))))
         .filter(w => w.length <= LONGEST_PATH)
         .slice(0, MOST_WORDS)
         .flatMap(w => (/^[\w-]+=./.test(w) ? [w, w.slice(w.indexOf('=') + 1)] : [w]))
-        .map(w => fromHome(w.replace(/^\$HOME(?=\/|$)/, homedir())))
-    const isFolder = (p: string) => {
-        try {
-            return statSync(p).isDirectory()
-        } catch {
-            return false
-        }
-    }
+        .map(ofHome)
     // a word may start in a folder that another one names, as after `cd`
-    const from = [cwd, ...words.map(w => resolve(cwd, literal(w))).filter(isFolder).slice(0, 20)]
+    const from = [cwd, ...words.flatMap(w => folderIn(cwd, w)).slice(0, 20)]
     const isHidden = hiddenByAnyName(entries, vaultRoot)
     const budget = { left: MOST_LOOKED_AT, choices: MOST_CHOICES }
     for (const folder of from)
@@ -340,14 +385,149 @@ function commandRefusal(input: unknown, cwd: string, entries: DenyEntry[], vault
             const found = filesOf(resolve(quoted(folder), w), budget).find(isHidden)
             if (found !== undefined) return `The command names ${found}. ${SECOND_NAME} Run the command without it.`
         }
-    return undefined
+    return walkRefusal(parts, Array.from(new Set(from)), entries, vaultRoot)
 }
 
-/** The words of a command without their quotes. A sign of a pattern that stands in quotes is a letter of the name, and comes as
+const ofHome = (word: string) => fromHome(word.replace(/^\$HOME(?=\/|$)/, homedir()))
+
+/** The folder that a word names from `cwd`, or that its pattern starts in. */
+function folderIn(cwd: string, word: string): string[] {
+    const sign = word.search(/[*?[{]/)
+    const at = resolve(cwd, literal(sign < 0 ? word : word.slice(0, word.lastIndexOf('/', sign) + 1)))
+    try {
+        return statSync(at).isDirectory() ? [at] : []
+    } catch {
+        return []
+    }
+}
+
+const isNot = (word: string | undefined) => word === '!' || word === '-not'
+
+/** The programs that open every file of a folder, by themselves or with an option, and how each is told to leave files out. A
+ *  pattern after `!` is one to leave out for those of `glob`. */
+const SEARCHERS: { program: RegExp; option?: RegExp; out?: RegExp; also?: RegExp; glob?: RegExp }[] = [
+    { program: /^rg$/, glob: /^(--i?glob(?:=|$)|-[a-zA-Z0-9]*?g)(.*)$/s },
+    { program: /^(ugrep|ug)$/, out: /^(--exclude(?:=|$))(.*)$/s, also: /^(--include(?:=|$))(.*)$/s, glob: /^(--i?glob(?:=|$)|-[a-zA-Z0-9]*?g)(.*)$/s },
+    { program: /^(ag|ack)$/, out: /^(--ignore(?:=|$))(.*)$/s },
+    { program: /^rgrep$/, out: /^(--exclude(?:=|$))(.*)$/s, also: /^(--include(?:=|$))(.*)$/s },
+    { program: /^[efz]?grep$/, option: /^(-[a-zA-Z0-9]*[rR][a-zA-Z0-9]*|--(dereference-)?recursive|--directories=recurse|(-[a-zA-Z]*d)?recurse)$/, out: /^(--exclude(?:=|$))(.*)$/s, also: /^(--include(?:=|$))(.*)$/s },
+    { program: /^find$/, option: /^(-exec(dir)?|xargs|read)$/ },
+    { program: /^fd$/, option: /^(-x|-X|--exec(-batch)?|xargs)$/, out: /^(--exclude(?:=|$)|-E)(.*)$/s },
+]
+/** A word that runs the command after it, and one that may stand before a command. */
+const STARTS = /^(xargs|env|timeout|sudo|nice|ionice|nohup|setsid|stdbuf|time|exec|command|builtin|parallel)$/
+const BEFORE = /^(if|then|else|elif|while|until|do|!|\{|\w+=.*|\$)$/s
+
+/** The program of a part of a command that searches, by where it stands: a word further on is what is looked for. */
+function searcherOf(part: string[]): { at: number; searcher: (typeof SEARCHERS)[number] } | undefined {
+    const first = part.findIndex(w => !BEFORE.test(w))
+    const at = part.findIndex((w, i) => SEARCHERS.some(s => s.program.test(basename(w))) && (i === first || (!(part[i - 2] === 'command' && /^-[vV]$/.test(part[i - 1]!)) && part.slice(first, i).some(p => STARTS.test(basename(p))))))
+    return at < 0 ? undefined : { at, searcher: SEARCHERS.find(s => s.program.test(basename(part[at]!)))! }
+}
+
+/** The patterns by which a `part` of a command that searches leaves files out, and those that take some in again. One that
+ *  takes some in is no reason to think the rest is left out: that goes by the program and the order. */
+function patternsOfPart(part: string[], { program, out, also, glob }: (typeof SEARCHERS)[number]): { pattern: string; isOut: boolean }[] {
+    if (program.test('find')) {
+        // only what stands before the action holds for it, and none of it for sure beside an `or`
+        const end = part.findIndex(w => /^-(exec|ok)/.test(w))
+        if (part.some(w => /^(-o|-or|,)$/.test(w))) return []
+        return part.slice(0, end < 0 ? part.length : end).flatMap((w, i) => (part[i - 1] === '-name' && isNot(part[i - 2]) && !isNot(part[i - 3]) ? [{ pattern: w, isOut: true }] : []))
+    }
+    return part.flatMap((w, i) => {
+        const of = (option?: RegExp) => {
+            const [, , value] = option?.exec(w) ?? []
+            return value === undefined ? undefined : value || (part[i + 1] ?? '')
+        }
+        const [left, taken, either] = [of(out), of(also), of(glob)]
+        if (left !== undefined) return [{ pattern: left, isOut: true }]
+        if (taken !== undefined) return [{ pattern: taken, isOut: false }]
+        return either === undefined ? [] : [{ pattern: either.replace(/^=?!/, ''), isOut: /^=?!/.test(either) }]
+    })
+}
+
+/** The folders that a search of these words goes through from `here`, or none where that is not sure. The first word that is no
+ *  option is what is looked for, but for `find`, which has its folders before the first option. */
+function placesOf(words: string[], isFind: boolean, here: string): string[] {
+    const from = isFind ? words.slice(words.findIndex(w => !/^-([HLP]|O\d?)$/.test(w))) : []
+    const end = from.findIndex(w => /^([-!]|\{\}$)/.test(w))
+    const said = isFind ? from.slice(0, end < 0 ? from.length : end) : words.filter((w, i) => !w.startsWith('-') && !/^(-[a-zA-Z0-9]*g|--(i?glob|include|exclude|ignore))$/.test(words[i - 1] ?? ''))
+    const given = isFind ? said : said.slice(1)
+    const places = given.flatMap(w => folderIn(here, ofHome(w)))
+    if (given.length > 0 || said.some(w => w.includes('$') || folderIn(here, ofHome(w)).some(p => p !== here))) return places
+    return [here]
+}
+
+/** Why a command that searches whole folders may not run: a file in one of them is hidden under another name, and a search
+ *  does not leave it out. Another program that opens each file of a folder is not told from one that does not. */
+function walkRefusal(words: string[][], folders: string[], entries: DenyEntry[], vaultRoot: string): string | undefined {
+    const parts = words.map(part => part.map(literal))
+    // `read` takes what another program lists only in a loop
+    const isLoop = parts.some(part => part.includes('while') && part.includes('read'))
+    const said = parts.flat().filter(w => isLoop || w !== 'read')
+    const here = folders[0]!
+    const found = parts.flatMap((part, n) => {
+        const { at, searcher } = searcherOf(part) ?? {}
+        if (at === undefined || !searcher) return []
+        // what `find` finds may be opened by a later part
+        if (searcher.option && !(/^(find|fd)$/.test(basename(part[at]!)) ? said : part).some(o => searcher.option!.test(o))) return []
+        return [{ patterns: patternsOfPart(part, searcher), places: placesOf(words[n]!.slice(at + 1), searcher.program.test('find'), here) }]
+    })
+    if (found.length === 0) return undefined
+    const walks = found.map(f => f.patterns)
+    // a program that is given no folder searches the working one, and after `cd` any may be that. Those of the search come
+    // first, since only so many files are looked at
+    const places = found.flatMap(f => f.places)
+    const isSure = found.every(f => f.places.length > 0) && !said.some(w => /^(cd|pushd|popd)$/.test(w))
+    const twice = secondNamesUnder(Array.from(new Set(isSure ? places : [...places, ...folders])), entries, vaultRoot)
+    const isLeftOut = (name: string) => walks.every(patterns => patterns.some(p => p.isOut) && leavesOut(patterns, name) && patterns.some(p => p.isOut && leavesOut([p], name)))
+    if (twice.every(p => isLeftOut(basename(p)))) return undefined
+    const all = (word: (name: string) => string) => `\`${patternsFor(twice).map(word).join(' ')}\``
+    return leaveOut(twice, `with ${all(n => `--exclude='${n}'`)} for grep, ${all(n => `-g '!${n}'`)} for rg or ${all(n => `-not -name '${n}'`)} for find, before what it runs and without \`-o\``)
+}
+
+/** The commands that stand in `$(…)` or between backticks in another, within quotes as well. One in one of them is part of it. */
+function substituted(command: string): string[] {
+    const found = Array.from(command.matchAll(/`([^`]*)`/g), m => m[1]!)
+    for (let start = command.indexOf('$('); start >= 0; ) {
+        let open = 1
+        let end = start + 2
+        for (; end < command.length && open > 0; end++) {
+            const c = command[end]
+            if (c === '\\') end++
+            else if (c === "'" || c === '"') {
+                const closing = c === "'" ? command.indexOf(c, end + 1) : end + (/^"(?:\\.|[^"\\])*"/s.exec(command.slice(end))?.[0].length ?? 0) - 1
+                if (closing > end) end = closing
+            } else if (c === '(') open++
+            else if (c === ')') open--
+        }
+        found.push(command.slice(start + 2, open > 0 ? end : end - 1))
+        start = command.indexOf('$(', end)
+    }
+    return found
+}
+
+/** The words of each part of a command, as {@link unquotedWord}: a part ends where another program may start. A text that a
+ *  shell is given to run, and a command within quotes, are parts as well. */
+function partsOf(command: string, depth = 0): string[][] {
+    const parts: string[][] = [[]]
+    const within = substituted(command)
+    for (const [token] of command.replaceAll('${HOME}', '$HOME').matchAll(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;|&<>()`"'\\])+|[;|&()`\n]/gs)) {
+        if (/^[;|&()`\n]$/.test(token)) {
+            parts.push([])
+            continue
+        }
+        const part = parts.at(-1)!
+        const word = unquotedWord(token)
+        if (/^-[a-z]*c$/.test(part.at(-1) ?? '') && part.some(p => /^(ba|z|da|k)?sh$/.test(basename(p)))) within.push(literal(word))
+        part.push(word)
+    }
+    return [...parts, ...(depth < 3 ? within.flatMap(text => partsOf(text, depth + 1)) : [])].filter(part => part.length > 0)
+}
+
+/** A word of a command without its quotes. A sign of a pattern that stands in quotes is a letter of the name, and comes as
  *  another character ({@link quoted}). `${HOME}` comes as `$HOME`. */
-const wordsOf = (command: string): string[] =>
-    Array.from(command.replaceAll('${HOME}', '$HOME').matchAll(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;|&<>()"'\\])+/gs), ([w]) =>
-        w.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'|\\(.)/gs, (_, a, b, c) => quoted(a?.replace(/\\(["\\$`])/g, '$1') ?? b ?? c)))
+const unquotedWord = (word: string): string => word.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'|\\(.)/gs, (_, a, b, c) => quoted(a?.replace(/\\(["\\$`])/g, '$1') ?? b ?? c))
 
 const QUOTED = 0xe000
 const quoted = (text: string) => text.replace(/[*?[\]{}]/g, c => String.fromCharCode(QUOTED + c.charCodeAt(0)))
@@ -402,24 +582,24 @@ function mentionGuard(entries: DenyEntry[], own: SearchIn): PreToolUse {
     return async input => {
         const { prompt = '', cwd = '' } = input as unknown as { prompt?: string; cwd?: string }
         // Claude Code goes by the rules, so this is for what has none
-        if (!hasUnruledOfOthers(entries) && !hasNameOutside(entries)) return {}
+        if (!hasUnruledOfOthers(entries) && !hasNameOutside(entries) && !hasManagedRulesOnly()) return {}
         const named = new Set(Array.from(prompt.matchAll(/@(?:"([^"]+)"|((?:\\.|\S)+))/g), m => (m[1] ? [m[1]] : [m[2]!, m[2]!.replace(/\\(.)/g, '$1')])).flat())
         const at = cwd || own.vaultRoot
         const paths = Array.from(named).flatMap(readingsOf).filter(p => existsSync(resolve(at, fromHome(p))))
-        const isHidden = paths.some(p => fileRefusal({ file_path: p }, at, entries, own.vaultRoot) !== undefined)
+        const isHidden = paths.some(p => fileRefusal({ file_path: p }, at, entries, own.vaultRoot, true) !== undefined)
         return isHidden ? ({ decision: 'block', reason: 'The file that this message points at is hidden from AI sessions.' } as never) : {}
     }
 }
 
 function searchGuard(entries: DenyEntry[], own: SearchIn): PreToolUse {
     return async input => {
-        const { tool_name, tool_input, cwd = '' } = input as unknown as { tool_name?: string; tool_input?: { path?: unknown; pattern?: unknown }; cwd?: string }
+        const { tool_name, tool_input, cwd = '' } = input as unknown as { tool_name?: string; tool_input?: { path?: unknown; pattern?: unknown; glob?: unknown }; cwd?: string }
         try {
             const reason = tool_name === 'Bash'
                 ? commandRefusal(tool_input, cwd || own.vaultRoot, entries, own.vaultRoot)
                 : tool_name !== undefined && !SEARCHES.test(tool_name)
-                ? fileRefusal(tool_input, cwd || own.vaultRoot, entries, own.vaultRoot)
-                : searchRefusal(searchedFolders(tool_name, tool_input ?? {}, cwd || own.vaultRoot), entries, own)
+                ? fileRefusal(tool_input, cwd || own.vaultRoot, entries, own.vaultRoot, READS.test(tool_name))
+                : searchRefusal(searchedFolders(tool_name, tool_input ?? {}, cwd || own.vaultRoot), entries, own, tool_name === 'Glob' ? undefined : { glob: tool_input?.glob })
             return reason === undefined ? {} : answer('deny', reason)
         } catch (e) {
             return answer('deny', failed(e))

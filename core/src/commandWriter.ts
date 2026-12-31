@@ -13,8 +13,9 @@ export type LineProc = { pid: number; group: number; startedAt: number; isSystem
 
 /** `line`: the command and all that is above it, up to the system's first process, which is left out. `from`: what the
  *  system says the command goes back to, the process responsible for it on a Mac and its place among the services on Linux.
- *  `isPage`: it asked as a page does, so it may be the person's own window. */
-export type CommandWriter = { line: LineProc[]; from?: number | string; isPage?: true }
+ *  `isPage`: it asked as a page does, so it may be the person's own window. `isGone`: it hung up before anyone could look at
+ *  it, so `line` is what it said of itself, or empty. */
+export type CommandWriter = { line: LineProc[]; from?: number | string; isPage?: true; isGone?: true }
 
 /** `[[days-]hours:]minutes:seconds`, as `ps` gives the age of a process. */
 export function ageOf(etime: string): number {
@@ -123,14 +124,18 @@ export const writerHeader = (): Record<string, string> => {
     return its ? { [WRITER_HEADER]: Buffer.from(JSON.stringify(its)).toString('base64') } : {}
 }
 
-/** Runs `run`, which answers a request with this {@link WRITER_HEADER}; what it notes is of that command. */
-export function forWriter<T>(header: string | null, run: () => T): T {
-    let its: CommandWriter | undefined
+function writerOfHeader(header: string | null): CommandWriter | undefined {
     try {
-        its = header === null ? undefined : asWriter(JSON.parse(Buffer.from(header, 'base64').toString('utf8')))
+        return header === null ? undefined : asWriter(JSON.parse(Buffer.from(header, 'base64').toString('utf8')))
     } catch {
         // no command of ours sent it
+        return undefined
     }
+}
+
+/** Runs `run`, which answers a request with this {@link WRITER_HEADER}; what it notes is of that command. */
+export function forWriter<T>(header: string | null, run: () => T): T {
+    const its = writerOfHeader(header)
     return its ? asked.run(its, run) : run()
 }
 
@@ -146,12 +151,14 @@ const ALWAYS_THE_PERSONS = '/gcal/sync'
 
 /** Runs `run`, which answers a request of the owner to `path` with these headers, for the command that made it or had a window make
  *  it (`writerOf` knows that by its id), or for the person in a window. `sender` is the process that the system says sent it
- *  (connectionWriter.ts), which goes before what the request says of itself. */
+ *  (connectionWriter.ts), which goes before what the request says of itself. A page that is gone is the person's window, which
+ *  saves as it closes; any other sender that is gone stays marked so, since a command of ours waits for its answer. */
 export function forRequest<T>(path: string, headers: Headers, writerOf: (id: string) => CommandWriter | undefined, run: () => T, sender?: CommandWriter): T {
     if (path === ALWAYS_THE_PERSONS) return asked.run(null, run)
-    const its = writerOf(headers.get(FOR_HEADER) ?? '') ?? (sender && isFromPage(headers) ? { ...sender, isPage: true as const } : sender)
-    if (its) return asked.run(its, run)
     const header = headers.get(WRITER_HEADER)
+    const sent = sender?.isGone ? (isFromPage(headers) ? undefined : { ...sender, ...writerOfHeader(header), isGone: true as const }) : sender && isFromPage(headers) ? { ...sender, isPage: true as const } : sender
+    const its = writerOf(headers.get(FOR_HEADER) ?? '') ?? sent
+    if (its) return asked.run(its, run)
     if (header !== null) return forWriter(header, run)
     return isFromPage(headers) ? asked.run(null, run) : run()
 }
@@ -169,11 +176,11 @@ export function commandWriter(): CommandWriter | undefined {
 export const isSameStarter = (a: CommandWriter | undefined, b: CommandWriter | undefined): boolean => starterOf(a) === starterOf(b)
 
 /** What started a command, as text to compare. */
-export const starterOf = (its: CommandWriter | undefined): string => (its ? JSON.stringify([its.from, its.isPage, its.line.slice(1).map(p => p.pid)]) : '')
+export const starterOf = (its: CommandWriter | undefined): string => (its ? JSON.stringify([its.from, its.isPage, its.isGone, its.line.slice(1).map(p => p.pid)]) : '')
 
 /** `value`, read from a file, as a {@link CommandWriter}; undefined for anything else. */
 export function asWriter(value: unknown): CommandWriter | undefined {
-    const { line, from, isPage } = (value ?? {}) as Partial<CommandWriter>
-    if (!Array.isArray(line) || line.length === 0 || !line.every(p => [p?.pid, p?.group, p?.startedAt].every(Number.isFinite))) return undefined
-    return { line, ...((typeof from === 'number' || typeof from === 'string') && { from }), ...(isPage === true && { isPage }) }
+    const { line, from, isPage, isGone } = (value ?? {}) as Partial<CommandWriter>
+    if (!Array.isArray(line) || (line.length === 0 && isGone !== true) || !line.every(p => [p?.pid, p?.group, p?.startedAt].every(Number.isFinite))) return undefined
+    return { line, ...((typeof from === 'number' || typeof from === 'string') && { from }), ...(isPage === true && { isPage }), ...(isGone === true && { isGone }) }
 }

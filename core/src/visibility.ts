@@ -43,6 +43,7 @@ import { ownPlace } from './ownName'
 import { otherVaults, otherVaultsCheck, protectedPlaces } from './strayLink'
 import { ownerTokenDenyPaths } from './ownerToken'
 import { runRecordPath, shellRecordPath, shellRegistryDir } from './runRegistry'
+import { knownNamesOf } from './secondNames'
 import { OTHERS_SHUT } from './shellKey'
 import { trashLedgerDir, trashLedgerFile, trashOrigins, type TrashOrigin } from './trashOrigins'
 import { modConsentDir } from './mods/modConsent'
@@ -1550,6 +1551,11 @@ export async function withOtherVaults(entries: DenyEntry[], vault: string, chann
             return { root, top, was: told && new Set(told.paths), places: root === top ? places : { ...places, paths: places.paths.filter(p => !isWithin(p, root)), alone: places.alone.filter(p => !isWithin(p, root)) } }
         }),
     )
+    // A vault in a place that another one hides is hidden with it: what Bismuth keeps of it elsewhere, its copies and the key of
+    // its app, is closed as that of one that hides something
+    const isHidden = (top: string) => found.some(f => f.top !== top && isUnder(top, new Set(f.places.alone)))
+    const hiddenOnes = found.filter(f => f.places.paths.length + f.places.unseen.length === 0 && isHidden(f.top)).map(f => ({ f, whole: closedWhole(f.top, own) }))
+    for (const { f, whole } of hiddenOnes) f.places = withAgentFolders({ ...NONE, paths: whole, alone: whole }, f.root, own)
     const queue = found.filter(f => f.places.paths.length + f.places.unseen.length > 0).sort((a, b) => a.places.paths.length - b.places.paths.length)
     const listOf = ({ root, top, places }: (typeof queue)[number], paths = places.paths) => {
         const byLink = root === top ? [] : paths.filter(p => isWithin(p, top)).map(p => join(root, relative(top, p)))
@@ -3520,7 +3526,8 @@ export function sandboxDenyRead(
                   ...unseen.flatMap(f => [f, join(f, '.git')]),
               ]
             : []),
-        ...(others ? hiddenByOthers(others) : []),
+        ...(others ? [...hiddenByOthers(others), ...knownNamesOf(others.twice.keys())] : []),
+        ...knownNamesOf(twiceByList.get(entries)?.keys() ?? []),
     ]
 }
 
@@ -3560,7 +3567,7 @@ export function shutPlacesOfOthers(entries: DenyEntry[]): string[] {
         const hasNotes = unseenForms(list).length > 0 || list.some(isNoteEntry)
         return [...alone, ...unseenForms(list), ...(hasNotes ? runFolders(root) : [])]
     })
-    others.shut = new Set([...hidden.filter(p => !isWithin(own, p)), ...storesOfOthers(entries)])
+    others.shut = new Set([...hidden.filter(p => !isWithin(own, p)), ...knownNamesOf(others.twice.keys()), ...storesOfOthers(entries)])
     // with a key out of these a script could have the app start a shell that nothing holds. It has one of its own (shellKey.ts).
     // The layouts of every vault's graph are one folder that only the app reads, and they name each note
     const machineWide = [...ownerTokenDenyPaths(), ...bothSpellings(layoutCacheDir())]

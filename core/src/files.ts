@@ -38,6 +38,7 @@ import { entryAt, isSame } from './protectedCopy'
 import { isSamePlace } from './samePlace'
 import { standIn } from './standIn'
 import { leadsTo } from './visibility'
+import { copiesWithin } from './hiddenFreeCopy'
 import { fileKey, forgetNote, noteMoved, noteWritten } from './noteIdentity'
 import { checkHoldKept } from './noteWriteLock'
 import { toPosix } from './posixPath'
@@ -75,6 +76,7 @@ const THEME_FILE_RE = /^\.themes\/[^/]+\.yaml$/
  * - Returns `{ data: ... }` to include the entry with attached data
  *
  * Directories are always recursed; filtering only applies to whether they're included in results.
+ * The folder of the copies made for agents is passed by (hiddenFreeCopy.ts).
  */
 export async function walkDir<T>(
     absRoot: string,
@@ -83,6 +85,7 @@ export async function walkDir<T>(
 ): Promise<Array<{ name: string; rel: string; isDir: boolean; data?: T }>> {
     const out: Array<{ name: string; rel: string; isDir: boolean; data?: T }> =
         []
+    const copies = copiesWithin(absRoot)
 
     const walk = async (absDir: string, relDir: string) => {
         let entries: Dirent[]
@@ -99,6 +102,7 @@ export async function walkDir<T>(
             // while their internal dot-state (e.g. .daemon/crons/.last-fired.json) stays
             // hidden and the knowledge graph (listMarkdown, dot:false) is unaffected.
             if (d.name.startsWith('.') && !allowDot(rel)) continue
+            if (rel === copies) continue
 
             if (d.isDirectory()) {
                 const result = filter(d, rel)
@@ -142,7 +146,8 @@ export async function walkDir<T>(
 }
 
 /** The one vault scan behind every list helper: dot-dirs and dotfiles skipped, paths relative to
- *  `root`. The scan options (dot handling, which entries count) live here and nowhere else. */
+ *  `root`. The scan options (dot handling, which entries count) live here and nowhere else. The copies made for agents are no
+ *  notes of the vault (hiddenFreeCopy.ts). */
 async function scanVault(
     root: string,
     pattern: string,
@@ -158,6 +163,8 @@ async function scanVault(
             ...opts,
         }))
             out.push(toPosix(rel))
+        const copies = copiesWithin(root)
+        if (copies !== undefined) return out.filter(rel => !`${rel}/`.startsWith(`${copies}/`))
     } catch (e) {
         const code = (e as NodeJS.ErrnoException).code
         // An agent's own sandbox shuts a wholly hidden folder, and the glob ends at the first folder it cannot

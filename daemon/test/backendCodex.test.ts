@@ -178,3 +178,40 @@ describe('a daemon on codex in a vault that hides a note', () => {
         expect(profileOf(calls()[0]!)).not.toContain(join(tmp, 'user', 'auth.json'))
     }, 60_000)
 })
+
+describe('a daemon on codex in a vault that hides nothing, beside one that does', () => {
+    const other = () => join(tmp, 'other')
+    beforeEach(() => {
+        mkdirSync(other())
+        mkdirSync(join(tmp, 'machine'), { recursive: true })
+        writeFileSync(join(other(), 'theirs.md'), HIDDEN)
+        writeFileSync(join(tmp, 'machine', 'vaults.json'), JSON.stringify([root, other()]))
+    })
+
+    test('is kept from that note alone: its hooks, plugins, servers and notify program stay', async () => {
+        const res = await send()
+        expect([res.result, res.backendRefusal, claudeRuns]).toEqual(['from codex', undefined, 0])
+        const [run] = calls()
+        expect(profileOf(run!)).toContain(`"${join(other(), 'theirs.md')}"="none"`)
+        expect(profileOf(run!)).not.toContain(`"${root}`)
+        expect(run!.args.filter(a => /^(mcp_servers|notify|features\.|plugins)/.test(a))).toEqual([])
+        const told = run!.args.find(a => a.startsWith('developer_instructions='))!
+        expect(told).toContain('may write in the working directory')
+        expect(told).not.toContain('theirs')
+
+        await send()
+        expect(resumed(calls()[1]!)).toBe('t1')
+        // a thread from before the next note was hidden may hold it
+        writeFileSync(join(other(), 'more.md'), HIDDEN)
+        await send()
+        expect(resumed(calls()[2]!)).toBeUndefined()
+    }, 60_000)
+
+    test('goes to Claude where the profile does not hold', async () => {
+        fakeCodex(false)
+        const res = await sendMessage('go', ctx)
+        expect([res.result, claudeRuns]).toEqual(['from claude', 1])
+        expect(res.backendRefusal).toContain('Another vault on this computer hides files')
+        expect(calls()).toEqual([])
+    }, 60_000)
+})

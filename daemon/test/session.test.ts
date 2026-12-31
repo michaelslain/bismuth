@@ -20,11 +20,14 @@ import { ownerTokenDenyPaths } from '../../core/src/ownerToken.ts'
 import { buildDenyPaths, claudeSandboxDenyRead, withOtherVaults } from '../../core/src/visibility.ts'
 import { holds, ruled } from '../../core/test/support/agentRules.ts'
 import { tempDir } from '../../core/test/tempDirs.ts'
+import { useOwnClaudeConfig } from '../../core/test/support/ownClaudeConfig.ts'
 import {
     BISMUTH_BIN_DIR,
     HOST_CLAUDE_SESSION_VARS,
 } from '../../core/src/claudeWhich.ts'
 import { agentEnvFilePath } from '../../core/src/agentEnvFile.ts'
+
+useOwnClaudeConfig()
 
 const ctx = {
     root: '/vault',

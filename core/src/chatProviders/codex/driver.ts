@@ -92,7 +92,7 @@ import {
     isTurnFolder,
     resolveLocalSpawn,
 } from '../../agentBackends/localModelProbe'
-import { writeAgentsMdBlock } from '../../agentBackends/agentsMd'
+import { CHAT_BLOCK_START, removeAgentsMdBlock, writeAgentsMdBlock } from '../../agentBackends/agentsMd'
 import { writeCodexHooksFiles } from '../../agentBackends/codexHooks'
 import { emitPromptTitle } from '../titleFromPrompt'
 import { eraseCodexThread, privateChats } from '../privateErase'
@@ -325,7 +325,7 @@ export function dropOldPrompts(dir: string, keep: string): void {
  * `bismuth docs read`.
  */
 export const CODEX_AGENTS_MD_CONTENT = [
-    'This is a Bismuth-managed vault: a personal knowledge base of markdown notes linked with',
+    `${CHAT_BLOCK_START} a personal knowledge base of markdown notes linked with`,
     "[[wikilinks]] and #tags. Treat it as the user's second brain — read existing notes before",
     'creating new ones, and prefer linking to an existing note over duplicating its content.',
     '',
@@ -351,7 +351,7 @@ async function applyCodexOptIns(cwd: string): Promise<void> {
         const optIns = await readCodexOptIns(cwd)
         if (optIns.writeAgentsMd) {
             writeAgentsMdBlock(cwd, CODEX_AGENTS_MD_CONTENT)
-        }
+        } else if (optIns.isRead) removeAgentsMdBlock(cwd)
         if (optIns.installRelayHooks) writeCodexHooksFiles(cwd)
     } catch {
         /* best-effort only — never blocks session open */

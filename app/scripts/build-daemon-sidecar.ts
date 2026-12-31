@@ -17,7 +17,7 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertBuiltBinary, compileCwd, exeSuffix } from './buildUtils'
+import { assertBuiltBinary, compileCwd, exeSuffix, NO_FOLDER_CONFIG } from './buildUtils'
 import { findSigningIdentity } from './signingIdentity'
 
 const here = import.meta.dir
@@ -34,6 +34,7 @@ const build = spawnSync(
     [
         'build',
         '--compile',
+        ...NO_FOLDER_CONFIG,
         // The daemon runs in the background: on Windows it must not own a console window.
         ...(process.platform === 'win32' ? ['--windows-hide-console'] : []),
         daemonEntry,

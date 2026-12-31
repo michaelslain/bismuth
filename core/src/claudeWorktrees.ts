@@ -41,7 +41,7 @@ function filesIn(folder: string, ending: string, seen = new Set<string>()): stri
 }
 
 /** Where each plugin the person has turned on is installed. */
-function pluginFolders(vaultRoot: string, sources?: readonly SettingSource[]): string[] {
+export function pluginFolders(vaultRoot: string, sources?: readonly SettingSource[]): string[] {
     const on = loadedSettings(vaultRoot, sources).map(s => s.enabledPlugins ?? {})
     const installed = jsonAt(join(claudeConfigDir(), 'plugins/installed_plugins.json')).plugins
     return Object.entries(installed !== null && typeof installed === 'object' ? installed : {})

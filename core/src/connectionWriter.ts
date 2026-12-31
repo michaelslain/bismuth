@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { outputOf, writerOfPid, type CommandWriter } from './commandWriter'
 import { isRecording } from './daemonRuns/userWrites'
+import { pidAlive } from './daemonState'
 import { daemonMachineDir } from './vaultRegistry'
 
 /** How long the holder of a connection is taken for the same: a page sends many requests by one. */
@@ -23,6 +24,10 @@ export function socketIn(table: string, client: number, server: number): string 
     }
     return undefined
 }
+
+/** Whether `table`, of the same form, shows the end that the server has of that connection, with the other end still there. */
+const isOpenIn = (table: string, client: number, server: number): boolean => new RegExp(`:${hexPort(server)} \\S+:${hexPort(client)} 01 `, 'i').test(table)
+const hexPort = (port: number) => port.toString(16).padStart(4, '0')
 
 /** The process in what `lsof -Fpn` printed whose end of a connection is the port `client`, with the port `server` at the other. */
 export function holderIn(listed: string, client: number, server: number): number | undefined {
@@ -51,9 +56,13 @@ const namesOr = (dir: string): string[] => {
     }
 }
 
-function holderOnLinux(client: number, server: number): number | undefined {
-    const inode = ['tcp', 'tcp6'].map(t => socketIn(textOr(`/proc/net/${t}`), client, server)).find(i => i !== undefined)
-    if (inode === undefined) return undefined
+/** The process that holds a connection; `gone` where the system shows that nobody does, and undefined where it does not say. */
+type Holder = number | 'gone' | undefined
+
+function holderOnLinux(client: number, server: number): Holder {
+    const tables = ['tcp', 'tcp6'].map(t => textOr(`/proc/net/${t}`))
+    const inode = tables.map(t => socketIn(t, client, server)).find(i => i !== undefined)
+    if (inode === undefined) return tables[0] !== '' && !tables.some(t => isOpenIn(t, client, server)) ? 'gone' : undefined
     const isIt = (fd: string) => {
         try {
             return readlinkSync(fd) === `socket:[${inode}]`
@@ -65,13 +74,22 @@ function holderOnLinux(client: number, server: number): number | undefined {
     return pid === undefined ? undefined : Number(pid)
 }
 
-const holderOnMac = async (client: number, server: number): Promise<number | undefined> =>
-    holderIn(await outputOf('/usr/sbin/lsof', ['-nP', `-iTCP:${client}`, '-sTCP:ESTABLISHED', '-Fpn'], LIMIT_MS), client, server)
+/** {@link Holder} by what `lsof` printed for all connections of the port `server`. Its own listening socket shows that `lsof` could look. */
+export function holderListed(listed: string, client: number, server: number): Holder {
+    const pid = holderIn(listed, client, server)
+    if (pid !== undefined) return pid
+    return new RegExp(`^n\\S+:${server}$`, 'm').test(listed) && !new RegExp(`:${server}->.*:${client}$`, 'm').test(listed) ? 'gone' : undefined
+}
+
+const holderOnMac = async (client: number, server: number): Promise<Holder> =>
+    holderListed(await outputOf('/usr/sbin/lsof', ['-nP', `-iTCP:${server}`, '-sTCP:LISTEN,ESTABLISHED', '-Fpn'], LIMIT_MS), client, server)
 
 async function look(client: number, server: number): Promise<CommandWriter | undefined> {
     try {
-        const pid = process.platform === 'linux' ? holderOnLinux(client, server) : process.platform === 'darwin' ? await holderOnMac(client, server) : undefined
-        return pid === undefined ? undefined : await writerOfPid(pid, LIMIT_MS)
+        const holder = process.platform === 'linux' ? holderOnLinux(client, server) : process.platform === 'darwin' ? await holderOnMac(client, server) : undefined
+        if (holder === 'gone') return { line: [], isGone: true }
+        // it can be over between the two looks
+        return holder === undefined ? undefined : ((await writerOfPid(holder, LIMIT_MS)) ?? (pidAlive(holder) ? undefined : { line: [], isGone: true }))
     } catch {
         return undefined
     }
@@ -80,7 +98,7 @@ async function look(client: number, server: number): Promise<CommandWriter | und
 const known = new Map<string, { at: number; its: Promise<CommandWriter | undefined> }>()
 
 /** The process that holds the port `client` of a connection to the port `server` of this computer, and what started it.
- *  Undefined where the system does not say, as on Windows. */
+ *  One that hung up at once is `isGone`. Undefined where the system does not say, as on Windows. */
 export function writerOfConnection(client: number, server: number): Promise<CommandWriter | undefined> {
     const now = performance.now()
     for (const [key, { at }] of known) if (now - at >= KNOWN_MS) known.delete(key)

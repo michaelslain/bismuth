@@ -200,7 +200,7 @@ process.chdir(compileCwd(repoRoot))
 const build = await Bun.build({
     entrypoints: [serverEntry, layoutWorkerEntry, pdfTextWorkerEntry, ankiImportWorkerEntry],
     // The sidecar is a child of the GUI app: on Windows it must not flash a console window.
-    compile: { outfile: outFile, windows: { hideConsole: true } },
+    compile: { outfile: outFile, autoloadBunfig: false, autoloadDotenv: false, windows: { hideConsole: true } },
     plugins: [semanticPatches],
 })
 if (!build.success) {

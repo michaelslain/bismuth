@@ -2,7 +2,9 @@ import { tempDir } from '../helpers'
 // core/test/agentBackends/agentsMd.test.ts
 import { describe, expect, test, afterEach } from 'bun:test'
 import {
+    lstatSync,
     rmSync,
+    symlinkSync,
     readFileSync,
     writeFileSync,
     existsSync,
@@ -10,8 +12,12 @@ import {
     utimesSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { followAgentsMd } from '../../src/agentBackends/agentsMdSync'
 import {
+    isOurs,
+    removeAgentsMdBlock,
     upsertAgentsMdBlock,
+    withoutAgentsMdBlock,
     writeAgentsMdBlock,
 } from '../../src/agentBackends/agentsMd'
 import { CODEX_AGENTS_MD_CONTENT } from '../../src/chatProviders/codex/driver'
@@ -165,4 +171,91 @@ describe('writeAgentsMdBlock (effectful, tmp dir)', () => {
             writeAgentsMdBlock('/nonexistent-\0-vault', 'x'),
         ).not.toThrow()
     })
+})
+
+const CHAT = CODEX_AGENTS_MD_CONTENT
+const DAEMON = 'You are Atlas, a Bismuth daemon brain running on OpenAI Codex.\n\nBe a lighthouse keeper.'
+const START = '<!-- bismuth:managed:start -- do not edit below, this block is regenerated automatically -->'
+
+describe('the block is taken out again', () => {
+    const vaultWith = (settings: string, text?: string) => {
+        const dir = tempDir('bismuth-agentsmd-')
+        writeFileSync(join(dir, '.settings'), settings)
+        if (text !== undefined) writeFileSync(join(dir, 'AGENTS.md'), text)
+        return dir
+    }
+    const read = (dir: string) => readFileSync(join(dir, 'AGENTS.md'), 'utf8')
+
+    test("what the person wrote is there as it was before, byte for byte", () => {
+        for (const text of ['# Mine\n', '# Mine\n\nlist\n\n\n- a  \n', 'one line\n'])
+            for (const block of [CHAT, DAEMON]) expect(withoutAgentsMdBlock(upsertAgentsMdBlock(text, block), isOurs)).toBe(text)
+        const between = `# Above\n\n${upsertAgentsMdBlock(null, CHAT)}\n  below, indented\n\n`
+        expect(withoutAgentsMdBlock(between, isOurs)).toBe('# Above\n\n  below, indented\n\n')
+        expect(withoutAgentsMdBlock(`${upsertAgentsMdBlock(null, CHAT)}\nbelow\n`, isOurs)).toBe('below\n')
+        const windows = `# Mine\r\n\r\n${upsertAgentsMdBlock(null, CHAT).trimEnd().replaceAll('\n', '\r\n')}\r\n`
+        expect(withoutAgentsMdBlock(windows, isOurs)).toBe('# Mine\r\n')
+        expect(withoutAgentsMdBlock('# Mine\n', isOurs)).toBe('# Mine\n')
+    })
+
+    test('text of theirs between markers that lost their other half stays, also when the block is written again', () => {
+        const broken = upsertAgentsMdBlock(`${START}\nmine, below a marker with no end\n`, CHAT)
+        expect(broken).toContain('mine, below')
+        const again = upsertAgentsMdBlock(broken, DAEMON)
+        expect(again).toContain('mine, below')
+        expect(again).not.toContain(CHAT)
+        expect(withoutAgentsMdBlock(again, isOurs)).toBe(`${START}\nmine, below a marker with no end\n`)
+        const own = upsertAgentsMdBlock('# Mine\n', 'my own words in the block')
+        expect(withoutAgentsMdBlock(own, isOurs)).toBe(own)
+    })
+
+    test('a file with text below the block does not grow with each write', () => {
+        const once = upsertAgentsMdBlock(`${upsertAgentsMdBlock(null, 'a')}\nbelow\n`, 'b')
+        expect(once.endsWith('\n\nbelow\n')).toBe(true)
+        expect(upsertAgentsMdBlock(once, 'b')).toBe(once)
+    })
+
+    test('it goes by the settings: whole when turned off, the part of the daemon when that is on another agent', async () => {
+        const mine = '# Mine\n'
+        const on = 'codex:\n  writeAgentsMd: true\n'
+        const left = async (settings: string, block: string) => {
+            const dir = vaultWith(settings, upsertAgentsMdBlock(mine, block))
+            await followAgentsMd(dir)
+            return read(dir) === mine ? 'gone' : 'stays'
+        }
+        expect([await left('', CHAT), await left('', DAEMON)]).toEqual(['gone', 'gone'])
+        expect([await left(on, CHAT), await left(on, DAEMON)]).toEqual(['stays', 'gone'])
+        const daemon = (backend: string, enabled = true) => `${on}daemon:\n  enabled: ${enabled}\n  backend: ${backend}\n`
+        expect([await left(daemon('codex'), DAEMON), await left(daemon('claude'), DAEMON), await left(daemon('codex', false), DAEMON)]).toEqual(['stays', 'gone', 'gone'])
+        // half a save says nothing
+        expect(await left('codex: {writeAgentsMd: tr', CHAT)).toBe('stays')
+    })
+
+    test('a file that held nothing else goes, a link and what it leads to stay', async () => {
+        const dir = vaultWith('', upsertAgentsMdBlock(null, CHAT))
+        await followAgentsMd(dir)
+        expect(existsSync(join(dir, 'AGENTS.md'))).toBe(false)
+
+        const linked = vaultWith('')
+        writeFileSync(join(linked, 'CLAUDE.md'), upsertAgentsMdBlock('# Mine\n', CHAT), { mode: 0o640 })
+        symlinkSync('CLAUDE.md', join(linked, 'AGENTS.md'))
+        await followAgentsMd(linked)
+        expect([read(linked), lstatSync(join(linked, 'AGENTS.md')).isSymbolicLink(), statSync(join(linked, 'CLAUDE.md')).mode & 0o777]).toEqual(['# Mine\n', true, 0o640])
+        writeFileSync(join(linked, 'CLAUDE.md'), upsertAgentsMdBlock(null, CHAT))
+        await followAgentsMd(linked)
+        expect(read(linked)).toBe('')
+    })
+})
+
+test('a file with bytes that are not UTF-8 is left as it is', () => {
+    const vault = tempDir('agents-bytes-')
+    const path = join(vault, 'AGENTS.md')
+    const had = Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9]), Buffer.from(`\n\n${upsertAgentsMdBlock(null, CODEX_AGENTS_MD_CONTENT)}`)])
+    writeFileSync(path, had)
+    expect(removeAgentsMdBlock(vault)).toBe(false)
+    expect(writeAgentsMdBlock(vault, 'other')).toBe(false)
+    expect(readFileSync(path)).toEqual(had)
+    // the sign that stands for such bytes is text as any other
+    writeFileSync(path, `\uFFFD\n\n${upsertAgentsMdBlock(null, CODEX_AGENTS_MD_CONTENT)}`)
+    expect(removeAgentsMdBlock(vault)).toBe(true)
+    expect(readFileSync(path, 'utf8')).toBe('\uFFFD\n')
 })

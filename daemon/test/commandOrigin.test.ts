@@ -177,6 +177,9 @@ test('a command is judged by what it was under, and on its own by what the syste
     const originOf = () => undefined
     const [daemon, D] = [process.pid, 900_001]
     expect(isOfSession(line(5, 6, daemon), { since, originOf })).toBe(true)
+    // a sender that hung up before it was looked at is no window and no command of the person's
+    expect(isOfSession({ line: [], isGone: true }, { since, originOf })).toBe(true)
+    expect(isOfSession({ line: [], isGone: true }, { since, daemon: 1 })).toBe(true)
     // the daemon's own command
     expect(isOfSession(line(5, daemon), { since, originOf })).toBe(false)
     // a daemon before this one ran it

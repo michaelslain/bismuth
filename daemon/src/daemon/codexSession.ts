@@ -15,6 +15,7 @@ import { MACHINE_DIR, type VaultContext } from '../lib/config.ts'
 import { whichBinary } from '../../../core/src/claudeWhich.ts'
 import { augmentPath } from '../lib/childEnv.ts'
 import { writeAgentsMdBlock } from '../../../core/src/agentBackends/agentsMd.ts'
+import { followAgentsMd } from '../../../core/src/agentBackends/agentsMdSync.ts'
 import { resolveConfinement } from '../../../core/src/agentBackends/confinement.ts'
 import { codexConfinedExtras } from '../../../core/src/chatProviders/codex/mcpConfinement.ts'
 import { identityForChat } from '../../../core/src/identityFile.ts'
@@ -172,9 +173,9 @@ async function saveCodexThreadId(ctx: VaultContext, id: string): Promise<void> {
 /** Best-effort refresh of the vault's AGENTS.md managed block with this vault's identity + memory
  *  guidance — an OPTIONAL extra (Cursor/Amp/Droid read the same file); the persona itself already
  *  reaches Codex through `developer_instructions` (see buildCodexExecArgs). Gated by
- *  ctx.codexWriteAgentsMd (settings.codex.writeAgentsMd); a no-op when off. */
+ *  ctx.codexWriteAgentsMd (settings.codex.writeAgentsMd); when off, a block from before goes. */
 async function refreshIdentityAgentsMd(ctx: VaultContext): Promise<void> {
-    if (!ctx.codexWriteAgentsMd) return
+    if (!ctx.codexWriteAgentsMd) return followAgentsMd(ctx.root)
     // every agent may read AGENTS.md, so it holds only what a chat may see of the identity
     const { name, text, leftOut } = identityForChat(ctx.root)
     // a link is left to each agent to open, held to what it may read
@@ -435,14 +436,16 @@ export async function sendCodexMessage(
     if (confinement.kind !== 'open' && confinement.kind !== 'codex')
         throw new CodexUnconfinedError(confinement.kind === 'refused' ? confinement.message : 'Codex has no sandbox profile to run under.')
     let mcpConfinedArgs: string[] | undefined
-    if (confinement.kind === 'codex') {
+    // where another vault alone hides something, what codex starts outside its sandbox stays as the person set it up
+    if (confinement.kind === 'codex' && !confinement.elsewhere) {
         // What codex starts outside its sandbox runs behind the same hidden set, or not at all.
         const extras = await codexConfinedExtras({ bin, cwd: ctx.root, env, profilePath: confinement.profilePath, ours: [] })
         if (!extras.ok) throw new CodexUnconfinedError(extras.message)
         mcpConfinedArgs = extras.args
     }
 
-    const developerInstructions = await buildDaemonPersona(ctx, denyEntries)
+    const told = confinement.kind === 'codex' ? confinement.told : undefined
+    const developerInstructions = [await buildDaemonPersona(ctx, denyEntries), told].filter(Boolean).join('\n\n')
 
     // A thread holds whatever it could read when it ran, so a confined run resumes only one that ran under
     // the same hidden set.

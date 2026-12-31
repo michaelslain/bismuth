@@ -28,6 +28,7 @@ import {
     flushDelayMs,
 } from '../changeClassifier'
 import { fullAutoOf } from '../fullAuto'
+import { followAgentsMd } from '../agentBackends/agentsMdSync'
 import { loadAppConfig, type AppConfig } from '../settings'
 import { readVaultSettingsDoc } from '@bismuth/memory'
 import { followHiddenNotes, invalidateChatVisibility } from '../chat'
@@ -316,6 +317,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                 await followRules()
                 // turned off by hand, it takes the person to turn it on again (fullAuto.ts)
                 fullAutoOf(cfg.vault)
+                void followAgentsMd(cfg.vault)
                 // settings.yaml drives the property registry + appearance — both graph
                 // and tree consumers should refetch; /schema reads it fresh on demand.
                 // Also refresh the backend runtime config (debounce, heartbeat, …).

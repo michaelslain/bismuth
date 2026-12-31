@@ -71,6 +71,10 @@ function sweep(dir: string): void {
     }
 }
 
+// Options of `bun build --compile` for a program that reads no `bunfig.toml` and no `.env` of the folder it is started in: that is
+// often a vault, and either file could have it load other code.
+export const NO_FOLDER_CONFIG = ['--no-compile-autoload-bunfig', '--no-compile-autoload-dotenv']
+
 // Smoke-check a `bun build --compile` output: the file must exist and be non-trivial in size
 // (a too-small binary usually means the compile silently produced a stub/error page instead of
 // a real executable). Exits the process on failure; logs a success line with the size otherwise.

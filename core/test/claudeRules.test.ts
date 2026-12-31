@@ -299,7 +299,8 @@ describe('the file tools beside a shell that may not write', () => {
             await openSession(id, vault, () => {})
             const { filesystem } = options!.sandbox
             expect(filesystem.denyWrite.includes(vault)).toBe(readOnly)
-            const deny: string[] = options!.managedSettings.permissions.deny
+            // among the settings where an organisation has some on this computer (claudeArgs.ts)
+            const deny: string[] = (options!.managedSettings ?? options!.settings).permissions.deny
             expect(deny.some(r => r.startsWith('Edit('))).toBe(!readOnly)
             expect(String(options!.systemPrompt.append).includes(READ_ONLY_SHELL_NOTE)).toBe(readOnly)
             const write = options!.hooks.PreToolUse[0].hooks[0]

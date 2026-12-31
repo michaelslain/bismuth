@@ -42,7 +42,7 @@ import { otherVaults } from '../strayLink'
 import { profileForOthers, shutMarker } from '../closedShell'
 import { OTHERS_SHUT } from '../shellKey'
 import { agentSettingsDir } from '../claudeArgs'
-import { copiesOf, copiesShutTo, copyRecordsDir, readyAsideFolder, strayCheck, strayCopies } from '../hiddenFreeCopy'
+import { copiesOf, copiesShutTo, copyRecordsDir, dropFromSessionCopies, readyAsideFolder, strayCheck, strayCopies } from '../hiddenFreeCopy'
 import { BACKENDS, type BackendId } from './catalog'
 import { codexWorkspace, type CodexWorkspace } from './codexWorkspace'
 import {
@@ -343,11 +343,11 @@ function binaryStamp(bin: string): string {
 
 /** For an agent in a vault that hides nothing: a profile that keeps it from what the other vaults of this computer hide and
  *  leaves all else as it is. Open where the system has none for it, since a chat in such a vault works there all the same. */
-async function keptFromOthers(backendId: BackendId, cwd: string, bin: string, env: AgentEnv): Promise<Confinement> {
+async function keptFromOthers(backendId: BackendId, cwd: string, bin: string, env: AgentEnv, runs: VisibilityChannel, alsoClosed: string[]): Promise<Confinement> {
     const { visibilityGate, selfSandboxes } = BACKENDS[backendId].capabilities
-    if (backendId === 'codex') return codexKeptFromOthers(cwd, bin, env)
+    if (backendId === 'codex') return codexKeptFromOthers(cwd, bin, env, runs, alsoClosed)
     if (visibilityGate.chat !== 'wrapper-macos' || !checkSandboxWrapperAvailability({ selfSandboxes }).available) return { kind: 'open' }
-    const others = await withOtherVaults([], cwd, 'chat').catch(() => undefined)
+    const others = await withOtherVaults([], cwd, runs).catch(() => undefined)
     if (!others) {
         console.warn('[visibility] this agent can read what other vaults hide: what that is could not be told')
         return { kind: 'open' }
@@ -369,17 +369,21 @@ const codexToldInstead = (cwd: string, own: CodexWorkspace): string =>
     ].join('\n')
 
 /** {@link keptFromOthers} for codex, whose own sandbox takes the places. Hooks, plugins, MCP servers and `notify` run outside
- *  that one, and stay as the person set them up. */
-async function codexKeptFromOthers(cwd: string, bin: string, env: AgentEnv): Promise<Confinement> {
-    const others = await withOtherVaults([], cwd, 'chat').catch(() => undefined)
-    if (!others) {
-        console.warn('[visibility] this agent can read what other vaults hide: what that is could not be told')
+ *  that one, and stay as the person set them up. A run of the daemon that cannot be kept from them is refused: nobody watches
+ *  it, and its caller has Claude for it. */
+async function codexKeptFromOthers(cwd: string, bin: string, env: AgentEnv, runs: VisibilityChannel, alsoClosed: string[]): Promise<Confinement> {
+    const unheld = (why: string): Confinement => {
+        if (runs === 'daemon') return { kind: 'refused', message: `Another vault on this computer hides files from AI sessions, and ${why}.` }
+        console.warn(`[visibility] this agent can read what other vaults hide: ${why}`)
         return { kind: 'open' }
     }
+    const others = await withOtherVaults([], cwd, runs).catch(() => undefined)
+    if (!others) return unheld('what that is could not be told')
     const isLinux = process.platform === 'linux'
     // bubblewrap would make a file in place of a missing one, and mounts nothing on a link
     const there = (paths: string[]) => (isLinux ? Array.from(new Set(paths.map(leadsTo))).filter(p => existsSync(p)) : paths)
-    const all = there(shutPlacesOfOthers(others))
+    const places = shutPlacesOfOthers(others)
+    const all = there(places.length > 0 ? [...places, ...alsoClosed] : places)
     const kept = there(settingsOfOthers(others))
     // the rules of sessions alone, left from a time when something was hidden, are no reason to hold it
     if (all.length === 0 && vaultsThatHide(others).length === 0) return { kind: 'open' }
@@ -413,8 +417,7 @@ async function codexKeptFromOthers(cwd: string, bin: string, env: AgentEnv): Pro
         if (!all.every(isHoldable) || shut === choices[2]) console.warn('[visibility] this agent can read some of what other vaults hide: Codex holds no rule for some names with [, ], * or ?')
         return { kind: 'codex', key, args, profilePath: null, elsewhere: true, told: codexToldInstead(cwd, own) }
     }
-    console.warn('[visibility] this agent can read what other vaults hide: the sandbox of Codex did not take the places or did not hold')
-    return { kind: 'open' }
+    return unheld('the sandbox of Codex did not take the places or did not hold')
 }
 
 export async function resolveConfinement(
@@ -447,23 +450,12 @@ export async function resolveConfinement(
             const unnamed = unnamedRefusal(plan.entries, runs)
             if (unnamed) return { kind: 'refused', message: unnamed }
             if (!hidesAnything(plan.entries)) {
-                if (runs !== 'daemon' || hold) continue
-                // Nothing of its own to hide, and an unattended run still keeps to what the other vaults here hide.
-                for (const other of otherVaultsOf(await withOtherVaults(plan.entries, vault, channel))) {
-                    const theirs = await resolveDenyPlan(other, channel)
-                    // the reason can name a file there, and this message is kept where the run's agent reads
-                    if (!theirs.determined)
-                        return { kind: 'refused', message: "Bismuth couldn't read what another vault on this computer hides." }
-                    const unnamedThere = unnamedRefusal(theirs.entries, runs)
-                    if (unnamedThere) return { kind: 'refused', message: unnamedThere }
-                    if (hidesAnything(theirs.entries)) plans.push({ vault: other, entries: theirs.entries })
-                }
                 continue
             }
             // its sandbox closes what the other vaults here hide too. A held turn has the lists of its vaults
             plans.push({ vault, entries: vault === cwd ? await withOtherVaults(plan.entries, vault, channel) : plan.entries })
         }
-        if (plans.length === 0) return hold || (backendId === 'codex' && runs !== 'chat') ? { kind: 'open' } : await keptFromOthers(backendId, cwd, bin, env)
+        if (plans.length === 0) return hold ? { kind: 'open' } : await keptFromOthers(backendId, cwd, bin, env, runs, alsoClosed)
         const { notes, chats } = hiddenCounts(plans.flatMap(p => p.entries))
         const backend = BACKENDS[backendId]
         const gate = backend.capabilities.visibilityGate[runs]
@@ -475,7 +467,11 @@ export async function resolveConfinement(
         // One list, made from every hidden file. The rules are that list folded, and the check tries all of it.
         // The copies made for agents are closed too, but for those the run may work in (hiddenFreeCopy.ts).
         const known = [...plans.flatMap(p => [p.vault, ...otherVaultsOf(p.entries)]), cwd, ...(otherVaults(realOr(cwd)) ?? [])]
-        const copies = [...plans.flatMap(p => (p.vault === cwd ? copiesShutTo(channel, cwd, otherVaults(realOr(cwd))) : copiesOf(p.vault))), ...strayCopies(known)]
+        const copies = [
+            // a note hidden since a copy was made is taken out of it first
+            ...plans.flatMap(p => (p.vault === cwd ? [...copiesShutTo(channel, cwd, otherVaults(realOr(cwd))), ...dropFromSessionCopies(cwd, p.entries, channel)] : copiesOf(p.vault))),
+            ...strayCopies(known),
+        ]
         const hidden = Array.from(new Set([...plans.flatMap(p => buildSandboxDenyPaths(p.entries, p.vault)), ...copies]))
         const whole = await Promise.all(plans.map(p => wholeFolders(p.entries, p.vault, channel)))
         const denyPaths = foldInto(hidden, whole.flat())

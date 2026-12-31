@@ -16,6 +16,8 @@ import {
 import { isSettingsPath } from '../changeClassifier'
 import { SETTINGS_FILE } from '../settings'
 import type { CoreConfig } from '../server'
+import { copiesWithin } from '../hiddenFreeCopy'
+import { toPosix } from '../posixPath'
 import { OWED_DIR } from '../linkFix/owedMoves'
 import { isDaemonRuntimeNoise } from './daemonNoise'
 
@@ -99,6 +101,7 @@ export function startWatchers(
             return false // removed again before the watch opened; the next event retries
         }
     }
+    const copies = copiesWithin(cfg.vault)
     // watchLive, not a bare fs.watch: a change made while the watch is still starting (this server's
     // own boot writes, an agent editing as the app launches) is otherwise never reported.
     try {
@@ -118,6 +121,8 @@ export function startWatchers(
                     if (filename?.startsWith(OWED_DIR)) on.movesOwed()
                     if (filename && isAiLinesPath(filename) && isOwnLedgerSave(cfg.vault, filename)) return
                     if (filename && isDaemonRuntimeNoise(filename)) return // drop daemon runtime churn early
+                    // the copies made for agents, in a vault around the temp folder, are none of its notes
+                    if (filename && copies !== undefined && `${toPosix(filename)}/`.startsWith(`${copies}/`)) return
                     if (
                         filename &&
                         !isSystemFolderPath(filename) &&

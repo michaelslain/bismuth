@@ -34,14 +34,16 @@ import { resolveTier } from './tier.ts'
 import { buildDaemonPersona, DAEMON_PERSONA_CHANNELS } from './persona.ts'
 import { armSessionTimeout } from './awakeTimeout.ts'
 import { recorderHooks, type HooksForQuery } from './runHooks.ts'
+import { serversIn } from '../../../core/src/claudeServers.ts'
 import { claudeHoldsFolders, closedByClaudeSettings } from '../../../core/src/claudeSettings.ts'
 import { guardOthersSettings, guardSearches, guardSettings, guardWrites } from '../../../core/src/agentWriteGuard.ts'
 import { withinArgLimit } from '../../../core/src/claudeArgs.ts'
 import { otherVaults } from '../../../core/src/strayLink.ts'
-import { copiesShutTo, dropFromCopies, readyCopiesFolders } from '../../../core/src/hiddenFreeCopy.ts'
+import { copiesShutTo, dropFromSessionCopies, readyCopiesFolders } from '../../../core/src/hiddenFreeCopy.ts'
 import { holdHidden, writeReach } from '../../../core/src/agentWriteReach.ts'
 import { claudeRules, claudeSearchesSkipHidden, READ_ONLY_SHELL_NOTE } from '../../../core/src/claudeRules.ts'
 import { closedShell } from '../../../core/src/closedShell.ts'
+import { followAgentsMd } from '../../../core/src/agentBackends/agentsMdSync.ts'
 import type { RunRecorder } from '../../../core/src/daemonRuns/recorder.ts'
 
 // The compiled daemon binary doesn't bundle the Agent SDK's native CLI, and runs under launchd with
@@ -378,8 +380,9 @@ export function buildQueryOptions(
     // guard as everything else here, so an unrestricted vault is unaffected.
     if (hidesAnything(denyEntries)) {
         // the copies made for its chats hold chat-only notes, which are hidden here
-        const rules = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin, readOnly: vaultWriteProtectedPaths(ctx.root), closed: copiesShutTo('daemon', ctx.root, otherVaults(ctx.root)) })
-        dropFromCopies(ctx.root, denyEntries, 'daemon')
+        // a note hidden since a worktree copy was made is taken out of it first
+        const closed = [...dropFromSessionCopies(ctx.root, denyEntries, 'daemon'), ...copiesShutTo('daemon', ctx.root, otherVaults(ctx.root))]
+        const rules = claudeRules(denyEntries, ctx.root, { claudeBin: tools.claudeBin, readOnly: vaultWriteProtectedPaths(ctx.root), closed })
         options.managedSettings = {
             permissions: { deny: rules.deny },
         }
@@ -413,7 +416,7 @@ export function buildQueryOptions(
     } else {
         // Nothing of its own to hide: it gets the rules for what the other vaults of this machine hide, and a shell that
         // is kept out of it.
-        const shell = closedShell(denyEntries, ctx.root, { env: options.env, sources: options.settingSources })
+        const shell = closedShell(denyEntries, ctx.root, { env: options.env, sources: options.settingSources, servers: serversIn(options.mcpServers) })
         if (shell) {
             options.env = { ...options.env, ...shell.env }
             options.settings = shell.settings
@@ -516,6 +519,9 @@ export async function sendMessage(
             `daemon backend "${backend}" is not implemented — only "claude" and "codex" can run a vault brain today`,
         )
     }
+
+    // what a run on Codex wrote of this daemon in AGENTS.md goes once it runs here
+    if (ctx.backend !== 'codex') await followAgentsMd(ctx.root)
 
     // existsSync-gated: absent (the GUI app never installed the bundled tools) → no MCP block.
     // "Graceful degrade" undersells what is lost, which is why this is logged rather than silent:

@@ -77,6 +77,7 @@ import { default as tasksRoutes, tasksMutatingRoutes } from './routes/tasks'
 import { default as vaultRoutes, vaultMutatingRoutes } from './routes/vault'
 import { default as voiceRoutes } from './routes/voice'
 import { createInvalidation } from './server/invalidation'
+import { followAgentsMd } from './agentBackends/agentsMdSync'
 import { createDenyEntries } from './server/denyMemo'
 import { createMutatingHandler } from './server/mutatingHandler'
 import { beginUserWrite } from './daemonRuns/userWrites'
@@ -380,6 +381,8 @@ export function createServer(cfg: CoreConfig) {
             // Boot-time: make Bismuth.app a login item or not, per `app.openAtLogin`. No-op in
             // dev (no BISMUTH_APP_PATH) and off macOS.
             void syncOpenAtLogin(c)
+            // Bismuth's block in AGENTS.md may be left from other settings, changed while the app was closed.
+            void followAgentsMd(cfg.vault)
             // First boot after upgrade: if this vault's daemon is enabled, copy any legacy
             // ~/.claude-bot brain into <vault>/.daemon (copy-only — never deletes the source).
             // Machine-marker-gated, so it lands in exactly one vault. Runs before the cache

@@ -140,14 +140,17 @@ describe('resolveConfinement for codex', () => {
         expect(daemon.kind === 'codex' && daemon.held).not.toBe(chat.kind === 'codex' && chat.held)
     })
 
-    onLinux('a daemon run of a vault that hides nothing keeps to what another vault hides', async () => {
-        const other = vaultWith({ 'theirs.md': HIDDEN })
+    onLinux('a daemon run of a vault that hides nothing is kept from what another vault hides, and from nothing else', async () => {
+        const other = vaultWith({ 'theirs.md': HIDDEN, '.settings': 'folderVisibility:\n  Private: hidden\n' })
         const vault = vaultWith({ 'mine.md': 'x' })
         writeFileSync(join(machine, 'vaults.json'), JSON.stringify([vault, other]))
         const bin = bwrapCodex()
         const daemon = await resolveConfinement('codex', vault, bin, process.env, 'daemon')
         expect(rulesIn(daemon)).toContain(`"${join(other, 'theirs.md')}"="none"`)
-        expect(rulesIn(daemon)).toContain(`"${join(vault, '.settings')}"="read"`)
+        expect(rulesIn(daemon)).toContain(`"${join(other, '.settings')}"="read"`)
+        // the vault itself is as open to it as where no vault hides anything
+        expect(rulesIn(daemon)).not.toContain(`"${join(vault, '.settings')}"`)
+        expect(daemon.kind === 'codex' && daemon.args.join(' ')).not.toMatch(/hooks|plugins|notify|mcp_servers/)
     })
 
     onLinux('a chat of a vault that hides nothing is kept from what another vault hides, and from nothing else', async () => {

@@ -11,9 +11,10 @@ import { closedShell, linuxScript, profileForOthers, sshIncludes, type ClosedShe
 import { agentSettingsDir } from '../src/claudeArgs'
 import { copiesFolder, copiesRoot } from '../src/hiddenFreeCopy'
 import { guardOthersSettings } from '../src/agentWriteGuard'
-import { runRecordPath } from '../src/runRegistry'
+import { runRecordPath, shellRecordPath } from '../src/runRegistry'
 import { OTHERS_SHUT } from '../src/shellKey'
 import { buildAgentDeny, buildDenyPaths, changedElsewhere, claudeSandboxDenyRead, settingsOfOthers, shutPlacesOfOthers, withOtherVaults, type VisibilityChannel } from '../src/visibility'
+import { gateCliArgs } from '../src/visibilityCliGate'
 import { makeVault, tempDir } from './helpers'
 
 const HIDDEN = '---\nvisibility: hidden\n---\nSECRET'
@@ -489,6 +490,40 @@ test('the stores of the other vault are shut, and those of this one are not', as
     // one folder for all vaults, which only the app reads
     expect(shut).toContain(process.env.BISMUTH_LAYOUT_CACHE_DIR || bismuthHome('layout-cache'))
     expect(shut.filter(p => p.startsWith(vault))).toEqual([])
+})
+
+describe('a vault that hides nothing, in a folder that another one hides', () => {
+    const nested = () => {
+        const { other, vault } = two()
+        const inner = join(other, 'Pri vate/inner')
+        mkdirSync(join(inner, 'Open'), { recursive: true })
+        for (const [rel, text] of [['.settings', ''], ['Open/n.md', 'SECRET']] as const) writeFileSync(join(inner, rel), text)
+        const list = [vault, other, inner]
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR!, 'vaults.json'), JSON.stringify(list))
+        return { other, vault, inner }
+    }
+
+    test('has its copies, its records and its settings closed to a third vault, and the folder open to itself', async () => {
+        const { other, vault, inner } = nested()
+        const [shut, kept] = [shutPlacesOfOthers(await listOf(vault)), settingsOfOthers(await listOf(vault))]
+        for (const p of [copiesFolder('chat', inner), copiesFolder('daemon', inner), runRecordPath(inner), shellRecordPath(inner)]) expect(shut, p).toContain(p)
+        expect(kept).toContain(join(inner, '.settings'))
+        const own = shutPlacesOfOthers(await listOf(inner))
+        expect(own.filter(p => p === inner || p.startsWith(`${inner}/`) || inner.startsWith(`${p}/`))).toEqual([])
+        expect(own).toContain(copiesFolder('chat', other))
+        // one beside the hidden folder is as open as before
+        const free = vaultWith({})
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR!, 'vaults.json'), JSON.stringify([vault, other, inner, free]))
+        expect(shutPlacesOfOthers(await listOf(vault))).not.toContain(copiesFolder('chat', free))
+    })
+
+    test('a command of a third vault does not work in it, and one of its own does', async () => {
+        const { vault, inner } = nested()
+        const ask = (session: string, args: string[]) => gateCliArgs(args, { BISMUTH_VAULT: session, BISMUTH_MCP_CHANNEL: 'chat' })
+        expect(await ask(vault, ['note', 'list', '--vault', inner])).toMatchObject({ allowed: false })
+        expect(await ask(inner, ['note', 'list', '--vault', inner])).toMatchObject({ allowed: true })
+        expect(await ask(vault, ['note', 'list'])).toMatchObject({ allowed: true })
+    })
 })
 
 test('the profile for macOS shuts each place, holds what is above it and leaves the rest', () => {

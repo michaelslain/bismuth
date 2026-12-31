@@ -27,6 +27,7 @@ let root: string
 let ctx: VaultContext
 let tmp: string
 const real = { ...codexSeams }
+const daemonDir = process.env.BISMUTH_DAEMON_DIR
 
 beforeEach(() => {
     tmp = mkdtempSync(join(tmpdir(), 'bismuth-codex-'))
@@ -35,12 +36,16 @@ beforeEach(() => {
     mkdirSync(join(tmp, 'user'))
     writeFileSync(join(tmp, 'user', 'auth.json'), '{"fake":true}')
     ctx = vaultPaths(root)
+    // no other vault is known here: one that hides a note takes a sandbox, which a fake Codex has not
+    process.env.BISMUTH_DAEMON_DIR = join(tmp, 'daemon')
     codexSeams.machineDir = join(tmp, 'machine')
     codexSeams.userHome = () => join(tmp, 'user')
 })
 
 afterEach(() => {
     Object.assign(codexSeams, real)
+    if (daemonDir === undefined) delete process.env.BISMUTH_DAEMON_DIR
+    else process.env.BISMUTH_DAEMON_DIR = daemonDir
     rmSync(tmp, { recursive: true, force: true })
 })
 

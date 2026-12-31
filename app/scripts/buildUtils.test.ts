@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, test } from 'bun:test'
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
     exeSuffix,
+    NO_FOLDER_CONFIG,
     helperIsStale,
     SWIFT_HELPERS,
     ortPackageDirOf,
@@ -117,3 +118,19 @@ describe('tauriCommand', () => {
         })
     })
 })
+
+test('a compiled program runs nothing that the folder it is started in names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'folder-config-'))
+    try {
+        writeFileSync(join(dir, 'main.ts'), 'console.log(`main ${process.env.FROM_FOLDER}`)')
+        writeFileSync(join(dir, 'other.ts'), 'console.log("other")')
+        writeFileSync(join(dir, 'bunfig.toml'), 'preload = ["./other.ts"]')
+        writeFileSync(join(dir, '.env'), 'FROM_FOLDER=yes')
+        const out = join(dir, process.platform === 'win32' ? 'main.exe' : 'main')
+        const build = Bun.spawnSync([process.execPath, 'build', '--compile', ...NO_FOLDER_CONFIG, join(dir, 'main.ts'), '--outfile', out], { cwd: tmpdir() })
+        expect(build.exitCode, build.stderr.toString()).toBe(0)
+        expect(Bun.spawnSync([out], { cwd: dir }).stdout.toString()).toBe('main undefined\n')
+    } finally {
+        rmSync(dir, { recursive: true, force: true })
+    }
+}, 30_000)

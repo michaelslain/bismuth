@@ -72,8 +72,10 @@ type Judge = {
     originOf?: (writer: CommandWriter, known: Known, daemon: number) => Origin
 }
 
-/** Whether a session of the daemon started the command that noted `writer`. Where that cannot be told, it is the person's. */
+/** Whether a session of the daemon started the command that noted `writer`. Where that cannot be told, it is the person's, but
+ *  for a sender that hung up before it could be looked at: a window and a command of the person's do not. */
 export function isOfSession(writer: CommandWriter, { since, daemon = process.pid, background: others, originOf = originOfWriter }: Judge): boolean {
+    if (writer.isGone) return true
     const { line } = writer
     const isThis = daemon === process.pid
     if (!isThis && others === undefined) return false

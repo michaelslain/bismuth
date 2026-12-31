@@ -170,7 +170,7 @@ Its lifecycle matches opencode's run mode: a session map keyed by chat id, sink 
 - Permissions: `codex exec` has no approval channel. The driver runs `--sandbox workspace-write` with `approval_policy="never"`, `permissionPrompts` and `permissionModes` are `false`, and the manifest is one empty static frame.
 - Stop kills the in-flight process and clears the queue; the non-zero exit is reported as a deliberate Stop.
 - Local model. With `localModel.enabled`, `resolveLocalSpawn('codex', …)` runs at the start of every turn ([local-models.md](local-models.md)). It also runs when a chat opens, new or reopened from history, so the controls row names the local model before the first turn.
-- Opt-ins. On session open, `settings.codex.writeAgentsMd` writes the managed AGENTS.md block and `settings.codex.installRelayHooks` writes the project-scoped Codex hook files. Both are read fresh per new session and never block it.
+- Opt-ins. On session open, `settings.codex.writeAgentsMd` writes the managed AGENTS.md block, or takes it out when it is off, and `settings.codex.installRelayHooks` writes the project-scoped Codex hook files. Both are read fresh per new session and never block it.
 
 ### The ACP driver
 

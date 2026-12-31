@@ -22,7 +22,7 @@ import { encodeProjectDir } from '@bismuth/memory'
 import { tempDir } from '../helpers'
 import { bismuthHome } from '../../src/bismuthHome'
 import { agentSettingsDir } from '../../src/claudeArgs'
-import { asideFolder, copiesFolder, copyRecordsDir } from '../../src/hiddenFreeCopy'
+import { asideFolder, copiesFolder, copyRecordsDir, makeHiddenFreeCopy, removeHiddenFreeCopy } from '../../src/hiddenFreeCopy'
 import { buildAgentDeny, buildDenyPaths, buildSandboxDenyPaths } from '../../src/visibility'
 import { runRegistryDir } from '../../src/runRegistry'
 import { AGENT_PROTECTED_PATHS, VAULT_WRITE_PROTECTED_PATHS } from '../../src/visibility'
@@ -522,6 +522,17 @@ describe('resolveConfinement', () => {
             if (prior === undefined) delete process.env.BISMUTH_DAEMON_DIR
             else process.env.BISMUTH_DAEMON_DIR = prior
         }
+    })
+
+    test('a note hidden since a copy was made is out of it before any agent but Claude starts', async () => {
+        const vault = hiddenVault()
+        put(vault, 'later.md')
+        const copy = await makeHiddenFreeCopy(vault, await buildDenyPaths(vault, 'chat'), 'chat')
+        expect(existsSync(join(copy, 'later.md'))).toBe(true)
+        put(vault, 'later.md', '---\nvisibility: hidden\n---\nx')
+        expect((await resolveConfinement('codex', vault, fakeCodex(false).bin)).kind).toBe('codex')
+        expect([existsSync(copy), existsSync(join(copy, 'later.md'))]).toEqual([true, false])
+        removeHiddenFreeCopy(copy)
     })
 
     test('codex is told of the copies made for agents: those of other vaults, and to a daemon run those of the chats of its own', async () => {

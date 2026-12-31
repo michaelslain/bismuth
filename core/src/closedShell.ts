@@ -2,9 +2,9 @@
 // The shell of a Claude session in a vault that hides nothing itself. Claude Code's own sandbox is off there: it would
 // hold the network and every write to a list, and ask the person about the rest. Its shell is started through this
 // script instead, which keeps what the other vaults of this computer hide shut and leaves all else as it is: no read or
-// write of a hidden place, and no change of the files that decide what is hidden. The hooks of the settings run in it too,
-// since a script can put one in the `.claude` folder of the vault. `bismuth_cli`, the other MCP servers and Claude Code itself
-// see the disk as they do without it.
+// write of a hidden place, and no change of the files that decide what is hidden. The hooks of the settings, the MCP servers of
+// the vault and the commands that its settings name run in it too, since a script can put one there. `bismuth_cli`, the
+// person's own MCP servers and Claude Code itself see the disk as they do without it.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, chmodSync, constants, existsSync, globSync, mkdirSync, readFileSync, statSync } from 'node:fs'
@@ -14,6 +14,7 @@ import { buildShellProfile, SANDBOX_EXEC_PATH, setProfileEnv } from './agentBack
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
 import { copiesRoot } from './hiddenFreeCopy'
+import { heldHelpers, knownServers, type Helpers, type KnownServer, type Server } from './claudeServers'
 import { loadedSettings, type Settings, type SettingSource } from './claudeSettings'
 import { OTHERS_SHUT } from './shellKey'
 import { closedWhole, foldInto, foldedOfOthers, hidesAnything, leadsTo, realOr, sandboxForms, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers, storesOfOthers, strayCheckOf, vaultsThatHide, type DenyEntry } from './visibility'
@@ -53,24 +54,38 @@ function shellOf(env: Env, platform: NodeJS.Platform): string | undefined {
     return [env.CLAUDE_CODE_SHELL, env.SHELL, ...found].find((p): p is string => !!p && /^(bash|zsh)$/.test(basename(p)) && !isOwn(p) && canRun(p))
 }
 
+/** What `script` is asked to run, for `/bin/sh` there: the text in `$1`. */
+const inScript = (script: string, bySh: string) => `exec ${quote(script)} -c ${quote(bySh)} sh "$1"`
+
 /**
  * What `CLAUDE_CODE_SHELL_PREFIX` names: Claude Code gives it the text of each command to run, that of its shell, of a hook
- * and of an MCP server. The first is in a sandbox already, this one or Claude Code's own. A hook, which alone has both of
- * the other variables, is run in this one from here, by the `/bin/sh` that Claude Code runs one with. A server runs as it
- * does without this. `theirs` is a prefix that the person's settings name, which then gets each of them in its place.
+ * and of an MCP server. A command of the shell is in a sandbox already, this one or Claude Code's own, and is run in this one
+ * from here where that did not start. So is a hook, which alone has both of the variables below, by the `/bin/sh` that Claude
+ * Code runs one with, and a server that is none of `servers`. Those run as they do without this, with the programs and
+ * files that the person's own variables name, unless a file of the vault is in their program's place. `prefix` is one that the
+ * settings name, which then gets each command in its place. One that the vault names, and not the person, gets none out here.
+ *
+ * A server of the vault can say in its variables that it is in a sandbox. `open` is a file that no sandbox lets be written.
  */
-const prefixScript = (shell: string, script: string, theirs?: string) => {
+const prefixScript = (vaultRoot: string, shell: string, script: string, open: string, servers: KnownServer[], prefix: { any?: string; persons?: string }) => {
     // Claude Code takes what follows the last ` -` for arguments
-    const at = theirs?.lastIndexOf(' -') ?? -1
-    const own = theirs && `${at > 0 ? `${quote(theirs.slice(0, at))} ${theirs.slice(at + 1)}` : quote(theirs)} "$1"`
+    const callOf = (theirs?: string) => {
+        const at = theirs?.lastIndexOf(' -') ?? -1
+        return theirs && `${at > 0 ? `${quote(theirs.slice(0, at))} ${theirs.slice(at + 1)}` : quote(theirs)} "$1"`
+    }
+    const own = callOf(prefix.any)
     const byShell = `exec ${own || `${quote(shell)} -c "$1"`}`
     const bySh = `exec ${own || '/bin/sh -c "$1"'}`
+    const outside = `exec ${callOf(prefix.persons) || '/bin/sh -c "$1"'}`
+    const isOfVault = ({ files, lookedFor }: KnownServer) => [['-f', files.map(quote)], ['-e', lookedFor.map(p => `${quote(`${vaultRoot}/`)}${p}`)]].flatMap(([test, at]) => (at!.length > 0 ? [`for p in ${(at as string[]).join(' ')}; do [ ${test} "$p" ] && found=1; done`] : []))
+    const pinned = ({ pins }: KnownServer) => pins.map(([name, value]) => (value === undefined ? `unset ${name}` : `export ${name}=${quote(value)}`)).join('; ')
     return [
         '#!/bin/sh',
-        `[ -n "$${OTHERS_SHUT}$SANDBOX_RUNTIME" ] && ${byShell}`,
-        `[ -n "$CLAUDE_CODE_CHILD_SESSION" ] && [ -n "$CLAUDE_PROJECT_DIR" ] && exec ${quote(script)} -c ${quote(bySh)} sh "$1"`,
-        `[ -n "$CLAUDE_CODE_CHILD_SESSION" ] && ${byShell}`,
-        bySh,
+        `[ -n "$${OTHERS_SHUT}$SANDBOX_RUNTIME" ] && ! (: >> ${quote(open)}) 2> /dev/null && ${byShell}`,
+        `[ -n "$CLAUDE_CODE_CHILD_SESSION" ] && [ -n "$CLAUDE_PROJECT_DIR" ] && ${inScript(script, bySh)}`,
+        `[ -n "$CLAUDE_CODE_CHILD_SESSION" ] && ${inScript(script, byShell)}`,
+        ...servers.flatMap(s => [`if [ "$1" = ${quote(s.text)} ]; then`, 'found=', ...isOfVault(s), `[ -z "$found" ] && { ${pinned(s)}; ${outside}; }`, 'fi']),
+        inScript(script, bySh),
         '',
     ].join('\n')
 }
@@ -274,13 +289,15 @@ export type ClosedShellOptions = {
     env?: Env
     /** The Claude Code settings the session loads. */
     sources?: readonly SettingSource[]
+    /** The MCP servers that Bismuth gives the session. */
+    servers?: Server[]
     platform?: NodeJS.Platform
     /** For tests: `bwrap`, or null where there is none. */
     bwrap?: string | null
 }
 
 /** What a Claude session is started with so that its shell is held: variables, and settings that win over the person's own. */
-export type ClosedShell = { env: Record<string, string>; settings: { env?: Record<string, string>; sandbox?: Record<string, unknown> } }
+export type ClosedShell = { env: Record<string, string>; settings: { env?: Record<string, string>; sandbox?: Record<string, unknown> } & Helpers }
 
 /** Whether the settings turn Claude Code's own sandbox on: those of a company first, then the last that says anything. */
 function hasOwnSandbox(settings: Settings[], fromPerson: number): boolean {
@@ -294,14 +311,16 @@ function hasOwnSandbox(settings: Settings[], fromPerson: number): boolean {
  * sandbox starts or one does not hold: what another vault hides is no reason to do without a shell here, and the
  * file tools go by the rules. Where the settings turn on Claude Code's sandbox, that one gets the same places.
  */
-export function closedShell(entries: DenyEntry[], vaultRoot: string, { env = process.env, sources, platform = process.platform, bwrap = Bun.which('bwrap', { PATH: env.PATH ?? '' }) }: ClosedShellOptions = {}): ClosedShell | undefined {
+export function closedShell(entries: DenyEntry[], vaultRoot: string, { env = process.env, sources, servers = [], platform = process.platform, bwrap = Bun.which('bwrap', { PATH: env.PATH ?? '' }) }: ClosedShellOptions = {}): ClosedShell | undefined {
     if (hidesAnything(entries)) return undefined
     const shut = shutPlacesOfOthers(entries)
     const kept = settingsOfOthers(entries)
     if (shut.length + kept.length === 0) return undefined
     const isMac = platform === 'darwin'
     const settings = loadedSettings(vaultRoot, sources)
-    const held = () => shellThatHolds({ entries, shut, kept, settings, env, platform, bwrap })
+    const persons = loadedSettings(vaultRoot, (sources ?? ['user']).filter(s => s === 'user'))
+    const held = shellThatHolds({ entries, vaultRoot, persons, shut, kept, settings, env, platform, bwrap, servers: () => knownServers(vaultRoot, servers, env, sources) })
+    const helpers = held && heldHelpers(vaultRoot, sources ?? ['user', 'project', 'local'], held.helper)
     if (hasOwnSandbox(settings, sources?.length ?? 3)) {
         const there = (paths: string[]) => sandboxForms(isMac ? paths : paths.filter(p => existsSync(p)))
         // it goes in one argument with the rules of the session, so where that is too much, folders are closed in place of
@@ -312,21 +331,22 @@ export function closedShell(entries: DenyEntry[], vaultRoot: string, { env = pro
         const roots = vaultsThatHide(entries).map(realOr)
         const outside = shut.filter(p => !roots.some(r => isWithin(p, r)))
         const places = choices.find(fits) ?? there([...roots.flatMap(r => closedWhole(r, realOr(vaultRoot))), ...outside, ...stores])
-        // a hook runs outside that sandbox
-        const { CLAUDE_CODE_SHELL: _, ...env } = held()?.vars ?? {}
-        return { env, settings: { ...(Object.keys(env).length > 0 && { env: { ...env, ...UNMARKED } }), sandbox: { filesystem: { denyRead: places, denyWrite: [...places, ...there(kept)] } } } }
+        // a hook runs outside that sandbox, and a command where it does not start
+        const { CLAUDE_CODE_SHELL: _, ...env } = held?.vars ?? {}
+        const scripts = held ? [realOr(shellHome())] : []
+        return { env, settings: { ...helpers, ...(held && { env: { ...env, ...UNMARKED } }), sandbox: { filesystem: { denyRead: places, denyWrite: [...places, ...there(kept), ...scripts] } } } }
     }
-    const { vars } = held() ?? {}
-    return vars && { env: vars, settings: { env: { ...vars, ...UNMARKED } } }
+    return held && { env: held.vars, settings: { ...helpers, env: { ...held.vars, ...UNMARKED } } }
 }
 
 /** What tells {@link prefixScript} that it is in a sandbox, which no settings of the vault may say. */
 const UNMARKED = { [OTHERS_SHUT]: '', SANDBOX_RUNTIME: '' }
 
-type Held = Required<Omit<ClosedShellOptions, 'sources' | 'bwrap'>> & { bwrap: string | null; entries: DenyEntry[]; shut: string[]; kept: string[]; settings: Settings[] }
+type Held = Required<Omit<ClosedShellOptions, 'sources' | 'bwrap' | 'servers'>> & { servers: () => KnownServer[]; vaultRoot: string; persons: Settings[]; bwrap: string | null; entries: DenyEntry[]; shut: string[]; kept: string[]; settings: Settings[] }
 
-/** The variables that hold the shell of a session and its hooks. Undefined where no sandbox starts or it does not hold. */
-function shellThatHolds({ entries, shut, kept, settings, env, platform, bwrap }: Held): { vars: Record<string, string> } | undefined {
+/** The variables that hold the shell of a session and its hooks, and a command for `/bin/sh` that runs another one held so.
+ *  Undefined where no sandbox starts or it does not hold. */
+function shellThatHolds({ entries, vaultRoot, persons, shut, kept, settings, env, platform, bwrap, servers }: Held): { vars: Record<string, string>; helper: (command: string) => string } | undefined {
     const isMac = platform === 'darwin'
     // started from such a shell itself, which holds all that it starts: there no script can be written
     if (env[OTHERS_SHUT]) return undefined
@@ -366,6 +386,9 @@ function shellThatHolds({ entries, shut, kept, settings, env, platform, bwrap }:
         console.warn('[visibility] the shell of this session can read what other vaults hide: the sandbox for it did not start or did not hold')
         return undefined
     }
-    const text = prefixScript(shell, script, named.CLAUDE_CODE_SHELL_PREFIX)
-    return { vars: { CLAUDE_CODE_SHELL: script, CLAUDE_CODE_SHELL_PREFIX: put(folderFor(text), 'run', text, 0o700) } }
+    const text = prefixScript(vaultRoot, shell, script, put(home, 'open', '', 0o600), servers(), { any: named.CLAUDE_CODE_SHELL_PREFIX, persons: { ...env, ...Object.assign({}, ...persons.map(s => s.env ?? {})) }.CLAUDE_CODE_SHELL_PREFIX })
+    return {
+        vars: { CLAUDE_CODE_SHELL: script, CLAUDE_CODE_SHELL_PREFIX: put(folderFor(text), 'run', text, 0o700) },
+        helper: command => `${quote(script)} -c 'exec /bin/sh -c "$1"' sh ${quote(command)}`,
+    }
 }

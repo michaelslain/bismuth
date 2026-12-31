@@ -50,6 +50,7 @@ import { holds, ruled } from './support/agentRules'
 import { shouldRunLiveTests } from './liveGate'
 import { tempDir } from './helpers'
 import { createFrameWaiter } from './support/frameWaiter'
+import { useOwnClaudeConfig } from './support/ownClaudeConfig'
 
 // extractEditorContextPaths backs captureToMemory's visibility gate (skip capturing a session
 // that touched a chat-only/hidden file) — it parses the SAME preamble format app/src/
@@ -654,6 +655,7 @@ describe("buildChatSandboxOption (the value spawnChatQuery's sandbox option is b
 // the real openSession()/createSession()/spawnChatQuery() path — no live `claude` turn (query()
 // never runs; it's replaced before spawnChatQuery can call the real one).
 describe("spawnChatQuery wiring (does the real call site actually use buildChatSandboxOption's output?)", () => {
+    useOwnClaudeConfig()
     test('query() receives sandbox.allowUnsandboxedCommands === false for a vault with a hidden note', async () => {
         const sdk = await import('@anthropic-ai/claude-agent-sdk')
         // Snapshot the ORIGINAL exports into a plain object BEFORE mocking. `mock.module` mutates the
