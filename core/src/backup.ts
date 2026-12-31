@@ -793,11 +793,28 @@ function inTurn<T>(dir: string, fn: () => Promise<T>): Promise<T> {
     return next
 }
 
+const snapshotListeners = new Set<(dir: string) => void>()
+
+/** Calls `told` with the folder of each snapshot this process makes. Returns what ends that. */
+export function onSnapshot(told: (dir: string) => void): () => void {
+    snapshotListeners.add(told)
+    return () => void snapshotListeners.delete(told)
+}
+
 /** Stage everything and commit. Returns false if there was nothing to commit. Local only.
  *  Calls for one vault take turns, so a caller must not call this from inside another's turn.
  *  A path git cannot take is left out, recorded in the error log, and the rest is committed. */
-export function commitVault(dir: string, message: string): Promise<boolean> {
-    return inTurn(dir, async () => (await commitNow(dir, message)) !== null)
+export async function commitVault(dir: string, message: string): Promise<boolean> {
+    const { closeAfterSnapshot, snapshotInTurn } = await import('./oldCopies/after')
+    const isMade = await inTurn(dir, () => snapshotInTurn(dir, async () => (await commitNow(dir, message)) !== null))
+    // it holds the hidden notes again. The app hears of it by itself (oldCopies/follow.ts), any other process sees to it here
+    if (isMade && snapshotListeners.size === 0) await closeAfterSnapshot(dir)
+    return isMade
+}
+
+/** Run `work` while no snapshot of this vault is made. It makes its own with the function it is given. */
+export function withSnapshotTurn<T>(dir: string, work: (snapshot: (message: string) => Promise<string | null>) => Promise<T>): Promise<T> {
+    return inTurn(dir, () => work(message => commitNow(dir, message)))
 }
 
 /** {@link commitVault} without the turn. The sha of the commit it made, or null for none. */
@@ -822,6 +839,8 @@ async function commitNow(dir: string, message: string): Promise<string | null> {
 
     // git keeps a folder as a repo after its `.git` is gone, and never looks at the files in it
     for (const path of nested.gone) await git('update-index', '--force-remove', '--', path)
+    const { storeBeforeSnapshot } = await import('./oldCopies/after')
+    await storeBeforeSnapshot(dir)
     // Exit 1 with --ignore-errors: some path was left out and the rest is staged.
     const add = await git('add', '-A', '--ignore-errors', '--', '.')
     if (add.code !== 0 && add.code !== 1) throw failed('add', add)
@@ -840,6 +859,7 @@ async function commitNow(dir: string, message: string): Promise<string | null> {
         }
         if (commit.code !== 0) throw failed('commit', commit)
         made = /^\[[^\]]* ([0-9a-f]{40,64})\]/m.exec(commit.out)?.[1] ?? (await headSha(dir))
+        for (const told of snapshotListeners) told(dir)
     }
     const said = [...(add.code === 1 ? [`left out of the snapshot: ${saidBy(add.err).join('\n')}`] : []), ...notRun]
     if (said.length > 0) reportFailure(dir, said.join('\n'))
@@ -1261,6 +1281,8 @@ export function openTreeSnapshots(
      *  (exit 1) and the rest goes in; anything above 1 is fatal. Null when it failed. */
     const addAll = async (index: string): Promise<string[] | null> => {
         const add = () => git(['add', '-A', '--ignore-errors', '--', '.'], index)
+        const { storeBeforeSnapshot } = await import('./oldCopies/after')
+        await storeBeforeSnapshot(dir)
         let r = await add()
         if (r.code > 1 && opts.verbatim && optionalFilters.length === 0) {
             // A filter marked required (git-lfs, where the daemon has no git-lfs on its PATH) that

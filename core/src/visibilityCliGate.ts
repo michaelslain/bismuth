@@ -243,6 +243,7 @@ const ALWAYS_SAFE_COMMANDS = new Set([
     'feedback',
     'sample',
     'link-writes',
+    'old-copies',
     // the state of the app's build
     'update',
     'install',

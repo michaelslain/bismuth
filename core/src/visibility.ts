@@ -37,6 +37,7 @@ import { FRONTMATTER_REGEX, parseFrontmatterData } from './frontmatter'
 import { isBasePath } from './bases/basePath'
 import { outsideWritesFile } from './outsideWriteStore'
 import { bismuthHome, movesFileOf, vaultCacheKey } from './bismuthHome'
+import { allStates, hasClosed, hiddenErrorsPath, NOW_STORE, OLD_STORE, oldCopiesFolder } from './oldCopies/places'
 import { readFolderVisibilityResult, readFolderVisibilitySync } from './folderVisibility'
 import { outsideLinks, type OutsideLinks } from './outsideLinks'
 import { ownPlace } from './ownName'
@@ -3527,7 +3528,7 @@ export function sandboxDenyRead(
 /** What the other vaults hide as few paths, folders in place of many files, for a sandbox that goes by a list with little room. */
 export const foldedOfOthers = (entries: DenyEntry[]): string[] => (othersByList.has(entries) ? hiddenByOthers(othersByList.get(entries)!) : [])
 
-const hiddenByOthers = ({ own, lists }: Others): string[] => lists.flatMap(l => sandboxDenyRead(l.folded, l.root)).filter(p => !isWithin(own, p))
+const hiddenByOthers = ({ own, lists }: Others): string[] => [...lists.flatMap(l => sandboxDenyRead(l.folded, l.root)), ...oldCopiesOf(lists.map(l => l.root))].filter(p => !isWithin(own, p))
 
 /** What Bismuth keeps for the vault at `root` outside it, with text or names out of its notes or the key of its core. */
 const storesOf = (root: string): string[] =>
@@ -3550,7 +3551,8 @@ const storesOf = (root: string): string[] =>
  * {@link withOtherVaults}: the notes and chats that the other vaults hide, the keys of the app, and what Bismuth keeps of
  * their text ({@link storesOf}). Each is named by itself, however many there are, since a folder closed around them would
  * take the notes beside them away. What holds much more than those stays open for the same reason: the git history, the
- * worktrees, the error log, the doctor's backups.
+ * error log and the doctor's backups, whose copies of hidden notes are kept in places of their own ({@link oldCopiesOf}),
+ * and the worktrees.
  */
 export function shutPlacesOfOthers(entries: DenyEntry[]): string[] {
     const others = othersByList.get(entries)
@@ -3561,11 +3563,21 @@ export function shutPlacesOfOthers(entries: DenyEntry[]): string[] {
         return [...alone, ...unseenForms(list), ...(hasNotes ? runFolders(root) : [])]
     })
     others.shut = new Set([...hidden.filter(p => !isWithin(own, p)), ...storesOfOthers(entries)])
+    // those of this vault too, where a note was hidden and is gone
+    for (const p of oldCopiesOf(lists.map(l => l.root))) others.shut.add(p)
     // with a key out of these a script could have the app start a shell that nothing holds. It has one of its own (shellKey.ts).
     // The layouts of every vault's graph are one folder that only the app reads, and they name each note
-    const machineWide = [...ownerTokenDenyPaths(), ...bothSpellings(layoutCacheDir())]
+    const machineWide = [...ownerTokenDenyPaths(), ...[layoutCacheDir(), oldCopiesFolder(), hiddenErrorsPath(), bismuthHome('doctor-backups', '.git', OLD_STORE)].flatMap(bothSpellings)]
     if (others.shut.size > 0 || others.hiding.length > 0) for (const p of machineWide) others.shut.add(p)
     return Array.from(others.shut)
+}
+
+/** Where the git history of each vault in `roots`, and of each that hid something and hides nothing now, keeps the old copies
+ *  of hidden notes (oldCopies/gitObjects.ts), whether or not there are any yet. */
+function oldCopiesOf(roots: string[]): string[] {
+    const before = allStates().filter(hasClosed).map(s => s.vault)
+    const all = Array.from(new Set([...roots, ...before].map(realOr)))
+    return all.flatMap(r => Array.from(new Set([join(r, '.git'), ...gitFolders(r, [])]))).flatMap(git => [OLD_STORE, NOW_STORE].map(s => join(git, s))).flatMap(bothSpellings)
 }
 
 /** Where the places of the graph's notes are kept, for all vaults (layout-cache.ts). */
@@ -3853,7 +3865,7 @@ export function claudeSandboxDenyRead(
  * by path or name), the ai cluster names (written from note titles), the graph layouts (their node ids
  * name tags), the calendar sync state (event titles and descriptions), the cron and process
  * definitions that a running cron found and those the person saved, the doctor's backups of the
- * files it rewrites, the error log (an error can quote the line it failed on), where each entry of a trash came
+ * files it rewrites, the error log (an error can quote the line it failed on), what is known of the old copies of hidden notes, where each entry of a trash came
  * from (folders the person hid), which mods the person agreed to run, what the last moves changed in the
  * notes that link to them (names out of hidden notes), the names of what the person saved during a run, which vault each
  * copy of one is of (hiddenFreeCopy.ts), the rules of sessions, which name hidden notes (claudeArgs.ts), and the places outside a vault the person let agents write to. The app reads them; no
@@ -3873,6 +3885,8 @@ export function machineDenyPaths(): string[] {
             ...['held-definitions', 'held-processes', 'definition-notes', 'started-processes'].map(dir => join(process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon'), dir)),
             bismuthHome('doctor-backups'),
             bismuthHome('logs', 'app-errors.jsonl'),
+            hiddenErrorsPath(),
+            oldCopiesFolder(),
             bismuthHome('moves'),
             bismuthHome('user-writes'),
             trashLedgerDir(),

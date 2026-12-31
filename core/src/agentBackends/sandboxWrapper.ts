@@ -32,6 +32,7 @@
 // unit-testable with no filesystem or subprocess involved. WHICH paths a profile denies is not
 // decided here — every agent spawn, this one included, resolves that from visibility.ts's
 // `buildSandboxDenyPaths` so the set cannot drift between backends.
+import { isNowStore } from '../oldCopies/places'
 import { existsSync, lstatSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
@@ -281,6 +282,8 @@ export function buildShellProfile(shut: string[], kept: string[], folder: string
         '(version 1)',
         '(allow default)',
         ...denyEach('file-read* file-write* file-link', closed, subpath),
+        // `git commit` asks whether the objects in there exist
+        ...closed.filter(isNowStore).map(p => `(allow file-read-metadata ${subpath(p)})`),
         ...readOnly.map(p => `(deny file-write* file-link ${regex(`^${pattern(p, true)}(/|$)`)})`),
         ...denyEach('file-write-unlink', Array.from(ancestors).sort(), literal),
         `(deny file-write* ${subpath(folder)})`,

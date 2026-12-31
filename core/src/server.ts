@@ -60,6 +60,8 @@ import { default as agentProviderRoutes } from './routes/agentProvider'
 import { default as basesRoutes, basesMutatingRoutes } from './routes/bases'
 import ankiImportRoutes from './routes/ankiImport'
 import linksMutatingRoutes from './routes/links'
+import oldCopiesRoutes, { oldCopiesMutatingRoutes } from './routes/oldCopies'
+import { followVault } from './oldCopies/follow'
 import { default as transcribeRoutes, transcribeMutatingRoutes } from './routes/transcribe'
 import { registerAiTranscriber } from './transcribe'
 import { default as daemonRoutes, daemonMutatingRoutes } from './routes/daemon'
@@ -407,6 +409,8 @@ export function createServer(cfg: CoreConfig) {
     // When this server booted (epoch ms). A note born at or after it may be a create whose own
     // watcher event is still in flight, so the boot scan must not record its fingerprint.
     const bootStartedMs = Date.now()
+    // `asks`: the window looks at what the person is asked
+    const oldCopies = followVault(cfg.vault, () => sse.publish({ asks: true }))
     const { invalidate, scheduleVault, scheduleMemory, tracker } = createInvalidation({
         cfg,
         sse,
@@ -423,6 +427,7 @@ export function createServer(cfg: CoreConfig) {
         bumpVersion: () => ++version,
         forgetDenied,
         feedsFollowed: paths => denyLists.feedsFollowed(paths),
+        hiddenMayChange: paths => oldCopies.changed(paths),
     })
 
     // markSelfWritten/rearmSelfWritten/consumeSelfWritten/unmarkSelfWritten are defined above
@@ -621,6 +626,7 @@ export function createServer(cfg: CoreConfig) {
         ...graphRoutes(ctx),
         ...memoryRoutes(ctx),
         ...modsRoutes(ctx),
+        ...oldCopiesRoutes(ctx),
         ...outsideWriteRoutes(ctx),
         ...relayRoutes(ctx),
         ...renderRoutes(ctx),
@@ -637,6 +643,7 @@ export function createServer(cfg: CoreConfig) {
         ...gcalMutatingRoutes(ctx),
         ...jotMutatingRoutes(ctx),
         ...linksMutatingRoutes(ctx),
+        ...oldCopiesMutatingRoutes(ctx),
         ...modsMutatingRoutes(ctx),
         ...settingsMutatingRoutes(ctx),
         ...tasksMutatingRoutes(ctx),
@@ -872,6 +879,7 @@ export function createServer(cfg: CoreConfig) {
     const stopHttp = server.stop.bind(server)
     const shutdown = (closeActiveConnections?: boolean): Promise<void> => {
         stopped = true
+        oldCopies.stop()
         // Aborts an in-flight graph build and the boot view warm-up, freeing the shared layout worker.
         graphCache.invalidate()
         clearInterval(gcalTicker)

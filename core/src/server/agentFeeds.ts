@@ -85,7 +85,9 @@ export function agentEvents(vault: string, channel: VisibilityChannel, out: SseC
     const wasHidden = (path: string) => [...seen].some(rel => path === rel || path.startsWith(`${rel}/`))
     let chain: Promise<void> = remember().catch(() => {})
     const pass = async (frame: Uint8Array) => {
-        const event = JSON.parse(decoder.decode(frame).slice('data: '.length)) as { paths?: string[] }
+        const event = JSON.parse(decoder.decode(frame).slice('data: '.length)) as { paths?: string[]; asks?: boolean }
+        // what the person is asked about a note just hidden
+        if (event.asks) return
         if (!event.paths?.length) return out.enqueue(frame)
         await remember()
         const paths = (await shownPaths(vault, channel, event.paths)).filter(p => !wasHidden(p))

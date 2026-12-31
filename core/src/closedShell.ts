@@ -15,6 +15,7 @@ import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
 import { copiesRoot } from './hiddenFreeCopy'
 import { loadedSettings, type Settings, type SettingSource } from './claudeSettings'
+import { eachFile, isNowStore } from './oldCopies/places'
 import { OTHERS_SHUT } from './shellKey'
 import { closedWhole, foldInto, foldedOfOthers, hidesAnything, leadsTo, realOr, sandboxForms, secondNamesOfOthers, settingsOfOthers, shutPlacesOfOthers, storesOfOthers, strayCheckOf, vaultsThatHide, type DenyEntry } from './visibility'
 
@@ -118,6 +119,7 @@ const FEW = 200
  *  around all of these, the outermost last. */
 function mountsFor({ shut, kept, folder, tops }: LinuxPlaces) {
     const closed = outermost(shut.map(leadsTo))
+    const seen = closed.filter(isNowStore)
     const readOnly = Array.from(new Set([...kept.map(leadsTo), folder]))
     const real = tops.map(leadsTo)
     const above = new Set<string>()
@@ -125,8 +127,10 @@ function mountsFor({ shut, kept, folder, tops }: LinuxPlaces) {
     const around = new Set<string>()
     for (const t of [...real, ...closed, ...readOnly]) for (let d = dirname(t); d !== dirname(d) && !around.has(d); d = dirname(d)) if (!above.has(d)) around.add(d)
     const deepest = (folders: Set<string>) => Array.from(folders).sort((a, b) => b.length - a.length)
-    return { closed, readOnly, ways: deepest(above), around: deepest(around) }
+    return { closed: closed.filter(p => !isNowStore(p)), seen, readOnly, ways: deepest(above), around: deepest(around) }
 }
+/** For each file in the folder `p`, `then`. New ones come with each snapshot. */
+const eachIn = (p: string, then: string) => `for bismuth_f in ${quote(p)}/*/*; do if [ -f "$bismuth_f" ]; then ${then}; fi; done`
 /** Tells in a script of a folder that is locked: what is in it cannot be told, and a command could unlock it. Nobody can
  *  read in it, so it is shut whole. */
 const isLocked = (p: string) => `[ -d ${quote(p)} ] && [ ! -x ${quote(p)} ]`
@@ -144,13 +148,15 @@ const inPlace = (instead: Map<string, string>) => Array.from(instead, ([p, by]) 
  * from the last to the first.
  */
 export function linuxScript(shell: string, bwrap: string, places: LinuxPlaces): string {
-    const { closed, readOnly, ways, around } = mountsFor(places)
+    const { closed, seen, readOnly, ways, around } = mountsFor(places)
     const shutFolder = (p: string) => `--tmpfs ${quote(p)} --remount-ro ${quote(p)}`
     return [
         `set -- -- ${quote(shell)} "$@"`,
         ...(places.isRoot ? [ROOT_DROPS] : []),
         ...inPlace(places.instead ?? new Map()),
         ...closed.map(p => `${putArgs(p, '-d', shutFolder(p))} || { ${putArgs(p, '-e', `--ro-bind /dev/null ${quote(p)}`)}; }`),
+        // closed whole, with an empty file for each that is there now
+        ...seen.map(p => `if [ -d ${quote(p)} ]; then set -- --remount-ro ${quote(p)} "$@"; ${eachIn(p, 'set -- --ro-bind /dev/null "$bismuth_f" "$@"')}; set -- --tmpfs ${quote(p)} "$@"; fi`),
         ...readAlone(readOnly),
         ...ways.map(p => `if ${isLocked(p)}; then set -- ${shutFolder(p)} "$@"; else ${putArgs(p, '-d', `--bind ${quote(p)} ${quote(p)}`)}; fi`),
         ...around.map(p => `${isLocked(p)} && set -- ${shutFolder(p)} "$@"`),
@@ -168,7 +174,7 @@ const inTable = (path: string) => path.replace(/[ \t\n\\]/g, c => `\\${c.charCod
  * no right to undo them. A mount that fails ends the command.
  */
 export function linuxManyScripts(shell: string, bwrap: string, mount: string, places: LinuxPlaces, ids = { uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 }) {
-    const { closed, readOnly, ways, around } = mountsFor(places)
+    const { closed, seen, readOnly, ways, around } = mountsFor(places)
     // a mount of `/dev/null` that may be neither read nor written, which each of its copies keeps to
     const nothing = join(places.folder, 'nothing')
     // `mount` reads a table from a file alone. In memory it leaves nothing behind, and no full disk cuts it
@@ -177,15 +183,19 @@ export function linuxManyScripts(shell: string, bwrap: string, mount: string, pl
     const row = (from: string, at: string, rest: string) => `printf '%s\\n' ${quote(`${from} ${inTable(at)} ${rest} 0 0`)} || exit 1`
     const shutFolder = (p: string) => row('tmpfs', p, 'tmpfs ro')
     const inner = [
+        ...seen.map((p, i) => `bismuth_seen${i}=$(cd ${quote(p)} 2> /dev/null && echo * */*)`),
         'bismuth_table() {',
         ...around.toReversed().map(p => `if ${isLocked(p)}; then ${shutFolder(p)}; fi`),
         ...ways.toReversed().map(p => `if ${isLocked(p)}; then ${shutFolder(p)}; elif [ -d ${quote(p)} ]; then ${row(inTable(p), p, 'none rbind')}; fi`),
         ...closed.map(p => `if [ -d ${quote(p)} ]; then ${shutFolder(p)}; elif [ -e ${quote(p)} ]; then ${row(inTable(nothing), p, 'none bind')}; fi`),
+        ...seen.map(p => `if [ -d ${quote(p)} ]; then ${row('tmpfs', p, 'tmpfs rw')}; fi`),
         '}',
         `bismuth_mount() { (bismuth_table > ${table}) && ${quote(mount)} -a -T ${table} >&2 < /dev/null; }`,
         // a file may be deleted while the table is read
         'bismuth_mount 2> /dev/null || bismuth_mount 2> /dev/null || bismuth_mount || exit 125',
         `rm -f ${table}`,
+        // closed whole, with an empty file for each that was there before: git's names are digits and letters alone
+        ...seen.map((p, i) => `if [ -d ${quote(p)} ]; then (cd ${quote(p)} && for bismuth_f in $bismuth_seen${i}; do case $bismuth_f in *\\**) ;; */*) : > "$bismuth_f" ;; *) mkdir "$bismuth_f" ;; esac || exit 1; done) && ${quote(mount)} -o remount,ro ${quote(p)} || exit 125; fi`),
         `set -- -- ${quote(shell)} "$@"`,
         ...(places.isRoot ? [ROOT_DROPS] : [`set -- --unshare-user --uid ${ids.uid} --gid ${ids.gid} "$@"`]),
         ...inPlace(places.instead ?? new Map()),
@@ -266,7 +276,7 @@ export function profileForOthers(entries: DenyEntry[]): { path: string; key: str
     const path = put(folderFor(text), 'profile.sb', text, 0o600)
     setProfileEnv(path, [`${OTHERS_SHUT}=${shutMarker(entries)}`])
     const isStray = strayCheckOf(entries)
-    return { path, key: join(folderFor(buildShellProfile(shut.filter(p => !isStray(p)), kept, realOr(shellHome()))), 'profile.sb'), shut }
+    return { path, key: join(folderFor(buildShellProfile(shut.filter(p => !isStray(p)), kept, realOr(shellHome()))), 'profile.sb'), shut: eachFile(shut) }
 }
 
 export type ClosedShellOptions = {
@@ -341,7 +351,7 @@ function shellThatHolds({ entries, shut, kept, settings, env, platform, bwrap }:
     /** The script with this text, once it was tried. */
     const tried = (body: string): string | undefined => {
         const script = put(folderFor(start + body), basename(shell), start + body, 0o700)
-        return holds(script, shut, env) ? script : undefined
+        return holds(script, eachFile(shut), env) ? script : undefined
     }
     const forMac = () => {
         const profile = buildShellProfile(shut, kept, home)
@@ -354,7 +364,7 @@ function shellThatHolds({ entries, shut, kept, settings, env, platform, bwrap }:
         const places = { shut, kept, folder: home, tops: [...vaultsThatHide(entries).flatMap(v => [v, ...claudeProjectDirs([v, realOr(v)])]), bismuthHome(), copiesRoot()], instead, isRoot }
         const one = () => tried(linuxScript(shell, bwrap!, places))
         const mount = Bun.which('mount', { PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin' })
-        if (shut.length <= FEW || !mount) return one()
+        if (eachFile(shut).length <= FEW || !mount) return one()
         const { inner, nothing, tables, first } = linuxManyScripts(shell, bwrap!, mount, places)
         put(dirname(nothing), basename(nothing), '', 0o600)
         mkdirSync(tables, { recursive: true, mode: 0o700 })

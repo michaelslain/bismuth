@@ -149,6 +149,7 @@ The `BISMUTH_HOME` environment variable puts the home in another folder, and [in
 | `imports/` | What an [Obsidian import](../guides/converting-obsidian-to-bismuth.md#failure-modes) that is running, or was killed, has written so far, with each file named by a hash (mode `0600`) | Yes while no import is running; the output folder of a killed one must then be emptied by hand |
 | `owned-processes/` | One record per opencode server Bismuth runs, and which process it belongs to, so that the next start stops one that was left behind | Yes while Bismuth is closed |
 | `doctor-backups/` | A git repository holding what each destructive [doctor repair](doctor.md#restore-what-a-destructive-repair-removed) removed or rewrote | Only once you need no repair undone; these can be the only copies |
+| `old-copies/` | Which notes each vault hides or hid, and the questions about their [old copies](../vault/old-copies.md) you have not answered (mode `0600`) | Avoid; the old copies of a deleted hidden note are then open again, and unanswered questions are lost |
 | `codex-lean/` | The short base prompt Codex gets on a [local model with a small window](../chat/local-models.md), with the daemon's personality. One over a day old is deleted when the next is used | Yes; it is written again |
 | `goose-home/` | A stand-in home folder of links for goose on such a model | Yes; it is rebuilt. It is read-only, so run `chmod u+w` on it first |
 | `agents/bin/` | The free agent's binary | Yes; set it up again from the chat setup |

@@ -11,10 +11,13 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { GIT_LOCATION_VARS } from '../backup'
+import { closeNewRepair } from '../oldCopies/repairs'
 import type { Exec } from '../serviceUnit'
 import type { RepairBackup } from './types'
 
-const BACKUP_REPO_DIR = 'doctor-backups'
+export const BACKUP_REPO_DIR = 'doctor-backups'
+/** What tells the commits of this repository from a person's. */
+export const DOCTOR_EMAIL = 'doctor@bismuth.local'
 const TAR_TIMEOUT_MS = 300_000
 
 function present(path: string): boolean {
@@ -72,7 +75,7 @@ export async function gitBackup(
     if (!existsSync(join(repo, '.git'))) {
         await must(['init', '-q'])
         await must(['config', 'user.name', 'bismuth doctor'])
-        await must(['config', 'user.email', 'doctor@bismuth.local'])
+        await must(['config', 'user.email', DOCTOR_EMAIL])
     }
 
     const file = backupFileName(id, (deps.now ?? (() => new Date()))())
@@ -95,5 +98,7 @@ export async function gitBackup(
     const commit = await must(['rev-parse', 'HEAD'])
     await must(['rm', '-q', '--', file])
     await must(['commit', '-q', '-m', `${id} // drop ${file} from the work tree`])
+    // a copy of a hidden note is closed to agents of other vaults, as the note is
+    await closeNewRepair(repo, await must(['rev-parse', `${commit}:${file}`]))
     return { repo, commit, file }
 }

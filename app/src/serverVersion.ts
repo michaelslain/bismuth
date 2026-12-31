@@ -1,5 +1,6 @@
 import { createSignal, type Accessor } from 'solid-js'
 import { api, eventsUrl } from './api'
+import { asksMove } from './oldCopies/asked'
 import { transcriptionStarted } from './running/transcriptionsUnderWay'
 import { recordSseError, recordPollCatchup } from './telemetry'
 // Pulls from toastStore (not ./Toast) deliberately: ./Toast also exports the real JSX ToastHost
@@ -302,15 +303,17 @@ function createEventSource(): void {
             applyConnectionDecision('sse-open')
             // one begun while the stream was down was never heard of
             transcriptionStarted()
+            asksMove()
             if (wasNotConnected) console.log('[sse] connection restored')
         }
 
         es.onmessage = e => {
             everConnected = true
             try {
-                const raw = JSON.parse(e.data) as Partial<ServerChange> & { running?: boolean }
+                const raw = JSON.parse(e.data) as Partial<ServerChange> & { running?: boolean; asks?: boolean }
                 // a terminal began a transcription: the list of what is running moved, the vault did not
                 if (raw.running) return transcriptionStarted()
+                if (raw.asks) return asksMove()
                 if (typeof raw.version !== 'number') return
                 lastSseVersion = raw.version
                 fireChange({

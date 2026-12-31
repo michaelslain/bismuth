@@ -1,0 +1,19 @@
+/* The amounts share one left edge down the list, and so do the dates. */
+.facts {
+    display: flex;
+    align-items: center;
+    gap: 2ch;
+    font-size: var(--fs-ui);
+}
+.amount {
+    width: 13ch;
+    white-space: nowrap;
+}
+.when {
+    width: 20ch;
+    white-space: nowrap;
+}
+
+.places {
+    outline: none;
+}

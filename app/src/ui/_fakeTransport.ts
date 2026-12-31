@@ -804,6 +804,7 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             if (pathname === '/transcript')
                 return { pages: [] } as unknown as T
             if (pathname === '/epub/info') return EPUB_FIXTURE as unknown as T
+            if (pathname === '/old-copies') return { asks: [] } as unknown as T
             if (pathname === '/feedback/errors')
                 return { errors: seed.feedbackErrors ?? SAVED_ERRORS } as unknown as T
             if (pathname === '/version')

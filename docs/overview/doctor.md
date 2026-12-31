@@ -87,6 +87,8 @@ git -C ~/.bismuth/doctor-backups show --stat <commit>       # the archive's file
 git -C ~/.bismuth/doctor-backups show <commit>:<file> | tar -xzf - -C /
 ```
 
+A backup that holds a hidden note is closed to agents, and you can [delete the note's copy](../vault/old-copies.md) from it.
+
 Restoring a service file does not reload the service. Nothing prunes the backup repo; delete it once
 the copies are not needed.
 

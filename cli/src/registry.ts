@@ -51,6 +51,7 @@ import * as mod from './commands/mod'
 import * as clip from './commands/clip'
 import * as links from './commands/links'
 import * as linkWrites from './commands/linkWrites'
+import * as oldCopies from './commands/oldCopies'
 import * as render from './commands/render'
 import * as plot from './commands/plot'
 import * as sample from './commands/sample'
@@ -105,6 +106,7 @@ const GROUPS: { commands: CommandMap }[] = [
     clip,
     links,
     linkWrites,
+    oldCopies,
     render,
     plot,
     sample,

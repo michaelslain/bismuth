@@ -148,6 +148,7 @@ import { signUrl } from './signedUrl'
 import type { UiWindowInfo } from '../../core/src/uiControl'
 import type { SpeechState } from '../../core/src/voice/voiceTypes'
 import type { Ledger } from '../../core/src/aiLines/spans'
+import type { OldCopies } from '../../core/src/oldCopies/types'
 import type { LinkFix, LinkUndo } from '../../core/src/linkFix/types'
 import type { ModFault, ModFetchRequest, ModFetchResponse, ModListEntry } from '../../core/src/mods/types'
 import type { PageText, TranscribeEngine, TranscriptCheck, TranscriptEngine } from '../../core/src/transcript'
@@ -603,6 +604,9 @@ const rowsInflight = new Map<
 
 /** What `GET /config` returns: how core was launched. */
 export type CoreConfig = { vault: string; memory: string | null }
+
+/** One question about old copies, with what there is of them. */
+export type OldCopiesAsk = OldCopies & { id: string }
 
 export const api = {
     /** How core was launched (GET /config), through the transport: owner token, boot retry, mobile. */
@@ -1193,6 +1197,9 @@ export const api = {
     // relay. Throws the relay's or core's error text on failure.
     sendFeedback: (payload: FeedbackPayload) =>
         postJson<{ id: string }>('/feedback', payload),
+    // Whether to keep or delete the old copies of what was hidden (core/src/oldCopies/): owner only.
+    oldCopies: () => getJson<{ asks: OldCopiesAsk[] }>('/old-copies'),
+    answerOldCopies: (id: string, choice: 'keep' | 'delete') => postJson<{ deleted: number }>('/old-copies', { id, choice }),
     // The saved errors a feedback report can attach: the device's newest, without their vault.
     feedbackErrors: () => getJson<{ errors: FeedbackError[] }>('/feedback/errors'),
     // An error the window threw and nothing caught (errorReport.ts), appended to the log

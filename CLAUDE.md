@@ -250,6 +250,7 @@ They override framework habits, and most violations compile, render and pass tes
 | the menu bar / tray icon, Bismuth Jots: the system-wide shortcut, its panel window (`app/src-tauri/src/menu_bar.rs`, `app/src/menuBar/`), how a jot is saved, `bismuth jot` | `docs/overview/bismuth-jots.md` |
 | feedback page, `bismuth feedback`, the hosted relay in `services/feedback/` | `docs/overview/feedback.md` |
 | visibility (what agents may read), what an agent's commands leave out, asking before an agent writes outside the vault (`core/src/outsideWrite.ts`), `bismuth link-writes`; how sessions are held to it | `docs/vault/visibility.md`, `docs/vault/visibility-for-agents.md`; `docs/vault/visibility-enforcement.md` |
+| old copies of a hidden note in the git history, the doctor's backups and the error log (`core/src/oldCopies/`), the question whether to keep or delete them, `bismuth old-copies` | `docs/vault/old-copies.md` |
 | vault semantic search (notes, PDFs, images, chats), embeddings switch, `bismuth image describe` | `docs/vault/semantic-search.md` |
 | note summaries, `bismuth summary`, `bismuth ask` across digests and notes | `docs/vault/summary-layers.md` |
 | broken links and lonely notes (the `links` source, suggested fixes, accept, refuse, undo), `bismuth links` | `docs/vault/broken-links.md` |

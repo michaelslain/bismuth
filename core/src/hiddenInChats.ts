@@ -17,7 +17,7 @@ import { lstatSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { linesOf } from '../../memory/src/logLines'
 import { foldCase } from './diskNames'
-import { walkDir } from './files'
+import { walkDir } from './walkDir'
 import { readFolderVisibilityResult } from './folderVisibility'
 import { realpathLoose } from './realPath'
 import {

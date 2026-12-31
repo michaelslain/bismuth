@@ -13,18 +13,25 @@
  * file passes `MAX_BYTES` it is rewritten with its newest lines, at most `KEEP_ENTRIES` and no more
  * than fit in half of `MAX_BYTES`, so a window that throws in a loop cannot fill the disk. The reader never throws: a missing file or a malformed
  * line degrades to fewer entries.
+ *
+ * An entry of a vault that hides something goes to `app-errors-hidden.jsonl`, which no agent's shell reads. One that neither
+ * names nor quotes a hidden note then moves to the open log (oldCopies/errors.ts). The reader reads both.
  */
 import {
     appendFileSync,
+    existsSync,
     mkdirSync,
     readFileSync,
     statSync,
     writeFileSync,
 } from 'node:fs'
+import { writeFileAtomicSync } from './atomicWrite'
 import { dirname } from 'node:path'
 import { withoutSignatures } from './urlSignature'
 import { bismuthHome } from './bismuthHome'
 import { appBuild, type AppBuild } from './appBuild'
+import { hiddenErrorsPath } from './oldCopies/places'
+import { hidesSomething } from './oldCopies/known'
 import { FEEDBACK_ERROR_LIMITS, type FeedbackError } from './feedbackContract'
 
 /** `error` / `rejection`: thrown and nothing caught. `caught`: the app caught it and showed or
@@ -93,7 +100,7 @@ export function parseAppErrorReport(
 export function recordAppError(
     report: Omit<AppErrorEntry, 'ts'>,
     now: Date = new Date(),
-    file: string = appErrorsPath(),
+    file: string = report.vault && hidesSomething(report.vault) ? hiddenErrorsPath() : appErrorsPath(),
 ): AppErrorEntry {
     const entry: AppErrorEntry = { ts: now.toISOString(), ...report }
     if (!entry.vault) delete entry.vault
@@ -127,7 +134,7 @@ export function recordServerError(
     where: string,
     message: string,
     opts: { stack?: string; vault?: string } = {},
-    file: string = appErrorsPath(),
+    file?: string,
 ): void {
     try {
         const report: Omit<AppErrorEntry, 'ts'> = {
@@ -141,18 +148,42 @@ export function recordServerError(
     } catch {}
 }
 
+const textIn = (file: string): string => {
+    try {
+        return readFileSync(file, 'utf8')
+    } catch {
+        return ''
+    }
+}
+
+/** Both logs as one text. A line that is being moved is in both, and counts once. */
+function bothLogs(): string {
+    const open = textIn(appErrorsPath())
+    const lines = new Set(open.split('\n'))
+    return [open, ...textIn(hiddenErrorsPath()).split('\n').filter(l => !lines.has(l))].join('\n')
+}
+
+/** Take whole lines out of a log and add them to another one, or to none. They are in the other before they leave. */
+export function moveErrorLines(from: string, to: string | null, lines: Set<string>): void {
+    if (lines.size === 0) return
+    const all = textIn(from).split('\n').filter(Boolean)
+    const moved = all.filter(l => lines.has(l))
+    if (moved.length === 0) return
+    if (to) {
+        mkdirSync(dirname(to), { recursive: true })
+        appendFileSync(to, `${moved.join('\n')}\n`)
+    }
+    const left = textIn(from).split('\n').filter(l => l && !lines.has(l))
+    writeFileAtomicSync(from, left.length > 0 ? `${left.join('\n')}\n` : '')
+}
+
 /** Every entry, oldest first. `since` (an ISO instant) keeps only later entries; `vault` keeps
  *  only that vault's; `limit` keeps the newest `limit`. */
 export function readAppErrors(
     opts: { since?: string; vault?: string; limit?: number } = {},
-    file: string = appErrorsPath(),
+    file?: string,
 ): AppErrorEntry[] {
-    let text: string
-    try {
-        text = readFileSync(file, 'utf8')
-    } catch {
-        return []
-    }
+    const text = file ? textIn(file) : bothLogs()
     const floor = opts.since ? Date.parse(opts.since) : NaN
     const out: AppErrorEntry[] = []
     for (const line of text.split('\n')) {
@@ -171,15 +202,17 @@ export function readAppErrors(
         if (opts.vault && entry.vault !== opts.vault) continue
         out.push(entry)
     }
+    if (!file) out.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0))
     return opts.limit && opts.limit > 0 ? out.slice(-opts.limit) : out
 }
 
 /** Empty the log; returns how many entries it held. */
-export function clearAppErrors(file: string = appErrorsPath()): number {
+export function clearAppErrors(file?: string): number {
     const n = readAppErrors({}, file).length
-    try {
-        writeFileSync(file, '')
-    } catch {}
+    for (const f of file ? [file] : [appErrorsPath(), hiddenErrorsPath()].filter(p => existsSync(p)))
+        try {
+            writeFileSync(f, '')
+        } catch {}
     return n
 }
 
@@ -187,7 +220,7 @@ export function clearAppErrors(file: string = appErrorsPath()): number {
  *  `FEEDBACK_ERROR_LIMITS.count`, newest first, with no vault (a folder path names the person's
  *  files) and each field clipped to the relay's limits. The feedback page shows exactly this list
  *  before the person ticks it on, so what they read is what is sent. `file` is the test seam. */
-export function feedbackErrors(file: string = appErrorsPath()): FeedbackError[] {
+export function feedbackErrors(file?: string): FeedbackError[] {
     const L = FEEDBACK_ERROR_LIMITS
     return readAppErrors({ limit: L.count }, file)
         .reverse()

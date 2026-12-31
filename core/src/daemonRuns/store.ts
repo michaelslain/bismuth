@@ -134,6 +134,9 @@ export function areaRoot(vault: string, area: RunArea): string {
 
 export type GitResult = { code: number; out: Uint8Array }
 
+/** The calls for which git may run a program that the folder's own config names: a hook, or a filter for files on the disk. */
+const RUNS_PROGRAMS = new Set(['update-ref', 'fast-import', '--stdin-paths'])
+
 /** One git call in `root`, under the sanitized environment. Never throws on a non-zero exit. */
 export async function gitRaw(
     root: string,
@@ -146,7 +149,7 @@ export async function gitRaw(
     } = {},
 ): Promise<GitResult> {
     const proc = Bun.spawn(['git', '-C', root, ...args], {
-        env: { ...gitEnv(args[0] === 'update-ref' ? root : undefined), ...opts.env } as Record<string, string>,
+        env: { ...gitEnv(args.some(a => RUNS_PROGRAMS.has(a)) ? root : undefined), ...opts.env } as Record<string, string>,
         stdin: opts.stdin === undefined ? 'ignore' : Buffer.from(opts.stdin),
         stdout: 'pipe',
         stderr: 'pipe',

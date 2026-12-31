@@ -91,6 +91,7 @@ import {
     updateRun,
 } from './updateCheck'
 import GalleryHost from './ui/gallery/GalleryHost'
+import OldCopiesHost from './oldCopies/OldCopiesHost'
 import ChatAskHost from './chat/ChatAskHost'
 import { FolderPrompt } from './FolderPrompt'
 import { DaemonOwnerModal } from './daemon/DaemonOwnerModal'
@@ -3939,6 +3940,7 @@ export default function App() {
                     <ToastHost />
                     <TooltipHost />
                     <GalleryHost />
+                    <OldCopiesHost />
                     <ChatAskHost sessions={liveChatSessions()} nameOf={id => contentLabel(CHAT_PREFIX + id)} />
                     <QuickAskHost
                         daemonEnabled={settings.daemon.enabled}

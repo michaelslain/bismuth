@@ -45,6 +45,7 @@ export const AGENT_GET_ROUTES: Readonly<Record<string, AgentRouteClass>> = {
     '/epub/resource': 'filtered',
     '/events': 'filtered',
     '/feedback/errors': 'owner',
+    '/old-copies': 'owner',
     '/file': 'filtered',
     // Google's redirect, which carries its own state
     '/gcal/callback': 'open',

@@ -102,7 +102,7 @@ The network, your other files, git, and programs and apps the agent starts work 
 - A folder of the other vault that holds a hidden note cannot be renamed or removed. On macOS neither can a folder around that vault.
 - On Linux a file goes into or out of such a folder by a copy, as between two disks, so a program that can only rename fails there. `mv` works.
 
-What holds hidden text among much else stays open to the shell, because closing it would take the rest away too: the git history of the other vault, what else is in its git worktrees, the error log and the doctor's backups.
+The git history of the other vault, the error log and the doctor's backups stay open to the shell, but for the [old copies of hidden notes](old-copies.md) in them. What else is in the git worktrees of that vault stays open as well, because closing them would take the rest away too.
 
 The sandbox is macOS's own, and `bwrap` (bubblewrap) on Linux. Where none starts, such as on Windows or a Linux without `bwrap`, or where it does not keep a hidden file shut when it is tried, the shell runs as it is (so does a Linux that starts no sandbox inside another, from about 1,000 hidden notes on), and only the file tools and the `bismuth` commands are held. Bismuth's log says so. With Claude Code's own sandbox switched on in your settings, that one closes the hidden places to the shell in its place, and what your settings let run outside it does.
 

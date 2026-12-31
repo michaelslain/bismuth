@@ -58,6 +58,8 @@ export type InvalidationDeps = Pick<
     forgetDenied(): void
     /** The rows feeds hold the changes to `paths` now; null when they were dropped as a whole. */
     feedsFollowed(paths: string[] | null): void
+    /** Notes or rules changed: `paths`, or none when the extent is unknown. */
+    hiddenMayChange?(paths: string[]): void
 }
 
 /** Watcher batching + change classification + cache invalidation, over the server's caches. */
@@ -250,6 +252,7 @@ export function createInvalidation(deps: InvalidationDeps) {
         // The brain block's vault map is built from the notes, so any vault change drops it.
         if (vaultTouched) invalidateBrain(cfg.vault)
         if (vaultTouched) followHiddenNotes(cfg.vault, paths)
+        if (vaultTouched) deps.hiddenMayChange?.(moved || swapped ? [] : paths)
         if (vaultTouched)
             syncVaultEmbeddings(cfg.vault, changed.length > 0 ? changed : undefined)
         if (vaultTouched)
