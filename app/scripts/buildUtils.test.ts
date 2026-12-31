@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+    compileCwd,
     exeSuffix,
     NO_FOLDER_CONFIG,
     helperIsStale,
@@ -127,7 +128,7 @@ test('a compiled program runs nothing that the folder it is started in names', (
         writeFileSync(join(dir, 'bunfig.toml'), 'preload = ["./other.ts"]')
         writeFileSync(join(dir, '.env'), 'FROM_FOLDER=yes')
         const out = join(dir, process.platform === 'win32' ? 'main.exe' : 'main')
-        const build = Bun.spawnSync([process.execPath, 'build', '--compile', ...NO_FOLDER_CONFIG, join(dir, 'main.ts'), '--outfile', out], { cwd: tmpdir() })
+        const build = Bun.spawnSync([process.execPath, 'build', '--compile', ...NO_FOLDER_CONFIG, join(dir, 'main.ts'), '--outfile', out], { cwd: compileCwd(dir) })
         expect(build.exitCode, build.stderr.toString()).toBe(0)
         expect(Bun.spawnSync([out], { cwd: dir }).stdout.toString()).toBe('main undefined\n')
     } finally {

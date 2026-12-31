@@ -12,6 +12,7 @@ import type { SendOptions } from '../src/daemon/session'
 import { activityFileName, parseActivityLines } from '../src/lib/activityLog'
 import { vaultPaths, type VaultContext } from '../src/lib/config'
 import { commitVault } from '../../core/src/backup'
+import { noteDefinition } from '../../core/src/definitionNotes'
 
 const made: string[] = []
 const real = { cron: { ...cronSeams }, react: { ...reactSeams } }
@@ -374,16 +375,21 @@ test('a change is found when a cron is turned on again, and a cron added again s
     fakeSession()
     const file = join(ctx.cronsDir, 'plan.md')
     const on = readFileSync(file, 'utf-8')
+    // each is the person's, so a run whose scripts seem to go on, as on a busy machine, does not put the cron back
+    const save = (text: string | null) => {
+        text === null ? rmSync(file) : writeFileSync(file, text)
+        noteDefinition(ctx.root, '.daemon/crons/plan.md', text)
+    }
     await edit(ctx, NOTE, '- [ ] Essay [due 2030-01-12]\n')
-    writeFileSync(file, on.replace('settle: 1', 'settle: 1\nenabled: false'))
+    save(on.replace('settle: 1', 'settle: 1\nenabled: false'))
     await settledAt(ctx, 0)
-    writeFileSync(file, on)
+    save(on)
     await noteCronChanges(ctx)
     await settledAt(ctx, 1)
-    rmSync(file)
+    save(null)
     await noteCronChanges(ctx)
     put(ctx.root, NOTE, '- [ ] Essay [due 2030-01-20]\n')
-    writeFileSync(file, on)
+    save(on)
     await noteCronChanges(ctx)
     await settledAt(ctx, 1)
 }, 40_000)

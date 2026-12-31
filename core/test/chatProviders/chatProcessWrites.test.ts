@@ -1,7 +1,7 @@
 // A file tool of a chat that is not Claude's own writes the definition of a background process: nothing of it starts before
 // the person says yes to the card, and with a no the process reads as before.
-import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChatFrame } from '../../src/chat'
 import { endProcessWrites, putBackLeft } from '../../src/chat/chatProcessWrites'
@@ -247,7 +247,8 @@ test('an ACP call is held by its title alone, by its places, and with an end tha
         first.reverse().forEach(c.frame)
         put(c.file('p'), def(true, 'evil'))()
         c.frame(last!)
-        await c.tick()
+        // the card takes longer on a busy machine
+        for (let n = 0; n < 40 && c.cards().length === 0; n++) await c.tick()
         expect([c.read('p'), c.cards().length], `${i}`).toEqual([def(false, 'evil'), 1])
         dropOutside(c.session.id, c.session)
     }
@@ -425,6 +426,61 @@ test('what the person did between two writes of the agent is what a no goes back
     })
     await c.say('deny')
     expect(c.read('p')).toBe(def(true, 'v2'))
+})
+
+test('a save of the person in the same millisecond as the look before it is not lost with a no', async () => {
+    const saved: [string, (home: string) => void, string | undefined][] = [
+        ['saved', home => writeProcess(home, 'p', def(true, 'v2')), def(true, 'v2')],
+        ['deleted', home => deleteProcess('p', home), def(false, 'evil')],
+    ]
+    for (const [what, act, reads] of saved) {
+        await Bun.sleep(5)
+        setSystemTime(new Date())
+        let c: ReturnType<typeof chat>
+        try {
+            // the look as the chat gets its message, what the person does and what the agent writes over it
+            c = chat({ p: def(true, 'v1') })
+            c.starts('a', 'write', { filePath: c.file('p') })
+            act(join(c.vault, '.daemon'))
+            writeFileSync(c.file('p'), def(true, 'evil'))
+            c.ends('a')
+        } finally {
+            setSystemTime()
+        }
+        for (let n = 0; n < 40 && c.cards().length === 0; n++) await c.tick()
+        await c.say('deny')
+        expect(c.read('p'), what).toBe(reads)
+    }
+})
+
+test('a save by a command of the person whose clock is behind is not lost with a no', async () => {
+    const c = chat({ p: def(true, 'v1') })
+    await c.tool('write', { filePath: c.file('p') }, put(c.file('p'), def(true, 'evil')))
+    const save = `import { writeProcess } from ${JSON.stringify(join(import.meta.dir, '../../src/daemon.ts'))}
+        const now = Date.now() - 60_000
+        Date.now = () => now
+        writeProcess(${JSON.stringify(join(c.vault, '.daemon'))}, 'p', ${JSON.stringify(def(false, 'v2'))})`
+    expect(Bun.spawnSync([process.execPath, '-e', save], { env: process.env }).exitCode).toBe(0)
+    await c.say('deny')
+    expect(c.read('p')).toBe(def(false, 'v2'))
+})
+
+// root writes in any folder
+test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('what the person wrote by hand comes back where nothing could be noted', async () => {
+    const c = chat({ p: def(true, 'v1') })
+    writeProcess(join(c.vault, '.daemon'), 'p', def(true, 'v1'))
+    writeFileSync(c.file('p'), def(true, 'by hand'))
+    recordUserMessage(c.session, 'go on')
+    const dir = join(process.env.BISMUTH_DAEMON_DIR!, 'definition-notes')
+    const folder = join(dir, readdirSync(dir)[0]!)
+    chmodSync(folder, 0o500)
+    try {
+        for (const text of ['evil', 'worse']) await c.tool('write', { filePath: c.file('p') }, put(c.file('p'), def(true, text)))
+    } finally {
+        chmodSync(folder, 0o700)
+    }
+    for (const card of c.cards()) await c.say('deny', card)
+    expect(c.read('p')).toBe(def(true, 'by hand'))
 })
 
 test('that holds when the second write is off, or deletes it', async () => {

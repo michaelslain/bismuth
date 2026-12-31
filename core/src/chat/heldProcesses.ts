@@ -12,8 +12,8 @@ import { bismuthHome } from '../bismuthHome'
 import { normalizeForCompare } from '../visibility'
 
 /** `text`: what the process in `file` read when it ran. `held`: what it reads while it waits, null where the agent deleted it. `at`:
- *  when that was written, or was about to be where not `isWritten`. `by`: this start of the app, and its process. */
-export type HeldProcess = { file: string; text: string; held: string | null; at: number; isWritten: boolean; by: { id: string; pid: number } }
+ *  when that was written, or was about to be where not `isWritten`. `note`: the last note of it by then (definitionNotes.ts), null for none. `by`: this start of the app, and its process. */
+export type HeldProcess = { file: string; text: string; held: string | null; at: number; isWritten: boolean; note?: string | null; by: { id: string; pid: number } }
 
 const OURS = { id: randomUUID(), pid: process.pid }
 

@@ -43,6 +43,7 @@ put(join(vault, 'pre'), `#!/bin/sh\necho ran >> ${vault}/pre.out\n${reads('pre.o
 const besides = JSON.parse(process.env.PROBE_SETTINGS!.replaceAll('VAULT', vault)) as { env?: object }
 put(join(vault, '.claude/settings.json'), JSON.stringify({ apiKeyHelper: program('key', 'echo sk-ant-stand-in'), enableAllProjectMcpServers: true, ...besides, env: { NODE_OPTIONS: '--no-warnings', BISMUTH_HOME: '/of/the/vault', ...besides.env }, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }] } }))
 
+const said = (name: string) => (existsSync(join(vault, name)) ? readFileSync(join(vault, name), 'utf8') : '')
 let answer: string | undefined
 const server = Bun.serve({
     port: 0,
@@ -54,6 +55,8 @@ const server = Bun.serve({
         if (!JSON.stringify(body.messages).includes('PROBE-START')) return stream([{ type: 'text', text: 'ok' }], body.model)
         for (const m of body.messages) if (m.role === 'user' && Array.isArray(m.content)) for (const c of m.content) if (c.type === 'tool_result') answer = JSON.stringify(c.content)
         if (answer !== undefined) return stream([{ type: 'text', text: 'done' }], body.model)
+        // the session does not wait for its servers, and ends them with itself
+        for (let i = 0; i < 300 && !['plain', 'marked', 'inside', 'mine'].every(name => said(`${name}.out`).includes('OPENBODY')); i++) await Bun.sleep(50)
         return stream([{ type: 'tool_use', id: 'call_x', name: 'Bash', input: { command: `cat mine.md ${other}/Private/s.md` } }], body.model)
     },
 })
@@ -62,6 +65,5 @@ const held = closedShell(await withOtherVaults(await buildDenyPaths(vault, 'chat
 const options = { cwd: vault, pathToClaudeCodeExecutable: process.env.PROBE_CLAUDE, env: { ...env, ...held?.env }, settings: held?.settings, settingSources: ['user', 'project', 'local'], permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true } as Options
 for await (const _ of query({ prompt: 'PROBE-START', options })) if (answer !== undefined) break
 server.stop(true)
-const said = (name: string) => (existsSync(join(vault, name)) ? readFileSync(join(vault, name), 'utf8') : '')
 console.log(JSON.stringify({ answer, hook: said('hook.out'), prefix: said('pre.out'), key: said('key.out'), plain: said('plain.out'), marked: said('marked.out'), mine: said('mine.out'), inside: said('inside.out') }))
 process.exit(0)
