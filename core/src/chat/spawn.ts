@@ -47,6 +47,7 @@ import {
 } from '../chatProviders/claudeBudget'
 import { claudeMcpServers } from '../chatProviders/claudeMcp'
 import { personalityCharsFor } from '../chatPersonaNote'
+import { isAnswersLeftToBrain } from '../chatAnswersNote'
 import { findVaultRoot } from '../findVaultRoot'
 import { emit } from '../chatProviders/sessionSink'
 import { ASK_USER_QUESTION_TOOL, extractAskUserQuestions } from './frames'
@@ -261,11 +262,12 @@ export function spawnChatQuery(
     let unanswered: BrainDue = false
     let promptsAsked = 0
     session.onAnswer = () => void (unanswered = false)
+    const instructed = !isAnswersLeftToBrain(session.cwd)
     const askBrain = async (sessionId: string, source: string): Promise<string | null> => {
         if (!session.memoryDir) return null
         const { context } = await recallWithin(
             recallServiceFor(session.cwd, session.memoryDir),
-            { mode: 'session-start', sessionId, source, channel: 'chat' },
+            { mode: 'session-start', sessionId, source, channel: 'chat', instructed },
             3000,
         ).catch(() => ({ context: null }))
         return context

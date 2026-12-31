@@ -121,6 +121,7 @@ export const PRIOR_SEED_HASHES: Record<string, string[]> = {
         '408481cb9a4fa39b28dd10c682bd5d5feb141aebc5501801dcb0e13dc84f8082', // v17 (ec4b12053), without its `enabled:` line
         '97a4398273e12ac4b73c5452f931031119a659c5b2cef0e21dbd2759e125238e', // v18 — the linked chain, whose week notes link old day notes and keep them
         '164faef756d774b866b9dd39910926c79b002616aef78f74798ae6ff88532c78', // v19 — the linked chain, before `remember` took a mode
+        'fdf193879d6aae237b7feaf29d6aae25f721672c21eab0e48cc247ee8ad5c3b7', // v20 — before it kept the page on how to answer
     ],
     'vault-review': [
         '355f4e794b4eb3860f30d271b0622c4a11e7d1d51c240159d77b1ead4bf38a39', // v1 — 2026-06-28 (unchanged through f48076b)

@@ -1,3 +1,4 @@
+import { ANSWERS_CHARS, ANSWERS_NOTE, formatAnswers } from '../src/answers'
 import { describe, test, expect } from 'bun:test'
 import { join } from 'node:path'
 import type { MemoryNote } from '../src/graph.ts'
@@ -305,6 +306,42 @@ describe('formatProfile', () => {
         expect(formatProfile([note('a', 'x')])).toBeNull()
         expect(formatProfile([profile('  ')])).toBeNull()
         expect(formatProfile([profile('secret', { visibility: 'chat-only' })])).toBeNull()
+    })
+})
+
+describe('formatSessionStart with a rank', () => {
+    const rule = note('rule', 'Answer short.', 'preference')
+    const names = (out: string) => [...out.matchAll(/^\[\[(.+?)\]\] \(/gm)].map(m => m[1])
+
+    test('one list, likeliest first, a preference no exception', () => {
+        const notes = [rule, note('a', 'x'), note('b', 'y', 'hub'), note('c', 'z')]
+        const score: Record<string, number> = { a: 1, b: 2, c: 3, rule: 0 }
+        const tight = formatSessionStart(notes, { rank: n => score[n.name]!, budgetChars: formatSessionStart(notes.slice(1))!.length + 90 })!
+        expect(names(tight)).toEqual(['c', 'b', 'a'])
+        expect(tight).toContain('1 more notes not listed')
+        expect(tight).not.toContain('Answer short.')
+    })
+
+    test('with room for every line, preferences are shown whole', () => {
+        const out = formatSessionStart([rule, note('a', 'x')], { rank: () => 0 })!
+        expect(out).toContain('# Preferences\n\n## rule\nAnswer short.')
+        expect(names(out)).toEqual(['a'])
+    })
+})
+
+describe('the page on how to answer', () => {
+    test('is on no index, and is given whole up to its limit', () => {
+        const page = note(ANSWERS_NOTE, 'Short answers.', 'preference')
+        expect(formatSessionStart([page])).toBeNull()
+        expect(formatSessionStart([page, note('a', 'x')], { rank: () => 0 })).not.toContain(ANSWERS_NOTE)
+        expect(formatAnswers([page])).toEndWith('\n\nShort answers.')
+        expect(formatAnswers([note('a', 'x')])).toBeNull()
+        expect(formatSessionStart([note('How-To-Answer', 'Short answers.', 'preference')])).toBeNull()
+        expect(formatAnswers([note(ANSWERS_NOTE, 'x', 'preference', { visibility: 'hidden' })])).toBeNull()
+        const long = Array.from({ length: 200 }, (_, i) => `Rule ${i} holds.`).join('\n')
+        const cut = formatAnswers([note(ANSWERS_NOTE, long, 'preference')])!
+        expect(cut.slice(cut.indexOf('Rule 0')).length).toBeLessThanOrEqual(ANSWERS_CHARS)
+        expect(cut).toEndWith(' holds.\n(cut here; the rest is in .daemon/memory/how-to-answer.md)')
     })
 })
 

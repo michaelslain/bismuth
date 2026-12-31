@@ -1,6 +1,7 @@
 // Brain health: structural checks over the memory graph (oversized, orphaned, duplicated, unlinked
 // notes and the like) rendered as a numbered agenda for the dream cron. Pure: no fs, no clock
 // unless `now` is omitted.
+import { isAnswersNote } from './answers'
 import { isProfileNote } from './graph'
 import type { MemoryNote } from './graph'
 import { isDigestNote, isNowNote, rollupPlan, sizedLength } from './digests'
@@ -243,7 +244,7 @@ export function brainHealth(allNotes: MemoryNote[], opts?: { vaultNames?: Set<st
 
     // links
     const { out, inbound, unresolved } = memoryLinkIndex(notes)
-    const orphans = byName.filter(n => !isDigestNote(n) && !isNowNote(n) && out.get(n.name)!.size === 0 && inbound.get(n.name)!.size === 0)
+    const orphans = byName.filter(n => !isDigestNote(n) && !isNowNote(n) && !isAnswersNote(n) && out.get(n.name)!.size === 0 && inbound.get(n.name)!.size === 0)
     if (orphans.length)
         add({ kind: 'orphan', notes: cap(orphans.map(n => n.name)), detail: 'no wikilink in or out; link each to the notes it relates to' }, orphans.length)
 
@@ -251,7 +252,7 @@ export function brainHealth(allNotes: MemoryNote[], opts?: { vaultNames?: Set<st
     if (vault) {
         const vaultKeys = new Set([...vault].map(v => baseOf(linkKey(v))))
         const inVault = (key: string) => vaultKeys.has(key) || vaultKeys.has(baseOf(key))
-        const noSource = plain.filter(n => !isProfileNote(n) && !isHub(n) && !SESSION_SOURCE_RE.test(n.content) && !n.backlinks.some(l => inVault(linkKey(l))))
+        const noSource = plain.filter(n => !isProfileNote(n) && !isAnswersNote(n) && !isHub(n) && !SESSION_SOURCE_RE.test(n.content) && !n.backlinks.some(l => inVault(linkKey(l))))
         if (noSource.length)
             add({ kind: 'no-source', notes: cap(noSource.map(n => n.name)), detail: 'links to no vault note; add [[links]] to the notes it was learned from' }, noSource.length)
         const broken = byName

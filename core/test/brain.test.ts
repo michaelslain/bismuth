@@ -294,3 +294,30 @@ test('a slow most-used build never holds up the map, and the list shows once it 
     const next = await composeBrain({ vaultDir: '/v', memoryDir: '/m', channel: 'chat', waitMs: 50 })
     expect(next).toContain('## most used (last 30 days)\n- a.md')
 })
+
+test('the page on how to answer opens the brain, unless the session has it in its instructions', async () => {
+    const { composeBrain } = setup({ loadNotes: async () => [{ ...mkNote('how-to-answer', 'preference'), content: 'Short answers.' }, mkNote('a')] })
+    const o = { vaultDir: '/v', memoryDir: '/m', channel: 'daemon' as const }
+    const out = (await composeBrain(o))!
+    expect(out).toMatch(/# How to answer\n\n[^\n]+\n\nShort answers\./)
+    expect(out.indexOf('Short answers.')).toBeLessThan(out.indexOf('likes tea'))
+    expect(await composeBrain({ ...o, instructed: true })).not.toContain('Short answers.')
+})
+
+test('the index is ranked by how chats used the notes, and keeps its own order when that is not known', async () => {
+    const ranks: (number[] | undefined)[] = []
+    const over: Partial<BrainDeps> = {
+        now: () => Date.parse('2026-01-02'),
+        loadNotes: async () => [mkNote('a'), mkNote('b')],
+        formatSessionStart: (notes, o) => {
+            ranks.push(o?.rank && notes.map(o.rank))
+            return wrap(o?.lead, notes)
+        },
+    }
+    const o = { vaultDir: '/v', memoryDir: '/m', channel: 'chat' as const }
+    await setup({ ...over, noteUses: async () => [{ name: 'b', at: Date.parse('2026-01-01'), chat: 'c' }] }).composeBrain(o)
+    const [a, b] = ranks[0]!
+    expect(b!).toBeGreaterThan(a!)
+    await setup({ ...over, noteUses: async () => { throw new Error('no logs') } }).composeBrain(o)
+    expect(ranks[1]).toBeUndefined()
+})

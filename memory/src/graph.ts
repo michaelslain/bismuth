@@ -365,7 +365,8 @@ function clipDescription(s: string): string {
     return s.length <= DESCRIPTION_MAX ? s : `${s.slice(0, DESCRIPTION_MAX - 1).trimEnd()}…`
 }
 
-function parseNoteFile(name: string, raw: string): MemoryNote {
+/** A note from the text of its file. */
+export function parseNoteFile(name: string, raw: string): MemoryNote {
     // Split on --- delimiters
     const parts = raw.split(/^---\s*$/m)
     // Typical structure: ["", frontmatter, content]

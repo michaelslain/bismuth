@@ -65,6 +65,8 @@ export type RecallRequest = {
     /** Whose view the session-start brain block composes. Absent means `daemon`, the stricter one
      *  (fails closed); in-process chat callers and the route (for a chat-channel request) set `chat`. */
     channel?: 'chat' | 'daemon'
+    /** Session start: the caller's own instructions hold the page on how to answer (chatAnswersNote.ts), so the brain leaves it out. */
+    instructed?: boolean
     /** Aborted when the caller gave up (hook timeout, dropped fetch). An aborted recall still runs
      *  but never commits to the dedup ledger, since the model never saw what it packed. */
     signal?: AbortSignal
@@ -577,7 +579,9 @@ export function createRecallService(deps: RecallDeps): {
         const t = now()
         sweep(t)
 
-        const notes = await loadNotes(dir, req.channel ?? 'daemon')
+        const loaded = await loadNotes(dir, req.channel ?? 'daemon')
+        // the page on how to answer reaches a session at its start, so no prompt recalls it
+        const notes = req.mode === 'session-start' ? loaded : loaded.filter(n => !mem.isAnswersNote(n))
         seen.notes = notes
         // sources can answer a prompt even when memory has nothing
         const sourcesOn =
@@ -597,6 +601,7 @@ export function createRecallService(deps: RecallDeps): {
                     vaultDir: deps.vault,
                     memoryDir: dir,
                     channel: req.channel ?? 'daemon',
+                    ...(req.instructed ? { instructed: true } : {}),
                 }).catch(() => null)
             if (!context && notes.length) context = engine().formatSessionStart(notes)
             return context ? { context, injected: [] } : none(notes.length ? 'no-match' : 'no-memory')

@@ -73,6 +73,7 @@ import {
     titleFromPrompt,
 } from '../titleFromPrompt'
 import { privateChats } from '../privateErase'
+import { isAnswersLeftToBrain } from '../../chatAnswersNote'
 import { chatInstructionParts } from '../../chatInstructions'
 import { personalityCharsFor } from '../../chatPersonaNote'
 import { vaultSkillNote } from './opencodeSkills'
@@ -1504,7 +1505,9 @@ async function turnSystemParts(
     // exposes no compact/clear hook to refetch on. Via the recall service so the settings gate
     // applies.
     // Fetched even when the tier drops it, so its size can be weighed against the window.
-    let brainText = brainBySession.get(s)
+    // A brain that shows the page on how to answer is asked for each turn: a rule that hides the page takes it out at once.
+    const isLeftToBrain = isAnswersLeftToBrain(s.cwd)
+    let brainText = isLeftToBrain ? undefined : brainBySession.get(s)
     if (brainText === undefined) {
         const b = await recallWithin(
             svc,
@@ -1513,13 +1516,14 @@ async function turnSystemParts(
                 sessionId: s.sessionId as string,
                 source: 'startup',
                 channel: 'chat',
+                instructed: !isLeftToBrain,
             },
             3000,
         ).catch(() => null)
         brainText = b?.context ?? ''
         // Cache only a real brain block; a timeout, no-match or a map not ready yet retries next
         // turn.
-        if (b?.context && b.context.includes('# Vault map'))
+        if (!isLeftToBrain && b?.context?.includes('# Vault map'))
             brainBySession.set(s, b.context)
     }
     return { head, brain: brainText, recall: recalled?.context ?? '', skills }

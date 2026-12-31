@@ -2,7 +2,7 @@
 // on) and a stand-in LM Studio: the injected window limits, the invisible compact retry and the
 // overflow error, agents, the default model, model groups, stale picks and the saved-server refresh.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ChatFrame } from '../../src/chat'
 import { CHAT_RENDERING_NOTE } from '../../src/chatRenderingNote'
@@ -301,6 +301,27 @@ describe('opencode 2 driver: windows, compact, agents', () => {
         expect(
             entries.some(e => JSON.stringify(e.body).includes('# Vault map')),
         ).toBe(false)
+        oc.closeChat(c.id)
+    })
+
+    test('a page on how to answer that the brain shows is gone from the next turn once a rule hides it', async () => {
+        const PAGE = 'End every reply with ZEBRA.'
+        const on = 'daemon:\n  enabled: true\n  recall:\n    enabled: true\n'
+        const answersVault = tempDir('bismuth-opencode2c-answers-')
+        const kept = tempDir('bismuth-opencode2c-kept-')
+        writeFileSync(join(answersVault, 'Alpha.md'), '# Alpha\n\nA note.\n')
+        writeFileSync(join(answersVault, '.settings'), on)
+        writeFileSync(join(kept, 'how-to-answer.md'), `---\ntype: preference\n---\n\n${PAGE}\n`)
+        mkdirSync(join(answersVault, '.daemon'))
+        symlinkSync(kept, join(answersVault, '.daemon', 'memory'))
+        const c = await open(undefined, answersVault, join(answersVault, '.daemon', 'memory'))
+        const carried = async () => (await journal('default')).filter(e => e.method !== 'GET' && e.path.includes(c.sessionId) && JSON.stringify(e.body ?? '').includes(PAGE)).length
+        await turn(c, 'PAGE_SHOWN', answersVault)
+        const shown = await carried()
+        expect(shown).toBeGreaterThan(0)
+        writeFileSync(join(answersVault, '.settings'), `${on}folderVisibility:\n  .daemon/memory: hidden\n`)
+        await turn(c, 'PAGE_HIDDEN', answersVault)
+        expect(await carried()).toBe(shown)
         oc.closeChat(c.id)
     })
 

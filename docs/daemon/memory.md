@@ -34,7 +34,24 @@ Notes sit at the top of the memory folder or one folder down (`trips/spring-trip
 
 A `profile` note is the always-on summary of who you are. The note named `user-profile`, or any note of type `profile`, is shown in full at the top of every session's memory block and never as an index line. It is cut at 1,500 characters, so keep it to stable facts: who you are, what you do and how you like to work.
 
-A `hub` note lists the members of one topic, one line each, with a `[[link]]` per member. Hub lines sort first in the session-start index, and a hub may be longer than the 2,000 characters other notes are held to. A topic with four or more notes is a candidate for a hub.
+A `hub` note lists the members of one topic, one line each, with a `[[link]]` per member. A hub may be longer than the 2,000 characters other notes are held to. A topic with four or more notes is a candidate for a hub.
+
+## The page on how to answer
+
+The note named `how-to-answer` says how you want replies to read and what you want looked up before one is given. Every chat gets it as instructions, not as background, whichever AI runs the chat; terminal tabs and the daemon's own sessions get it at the top of their memory block.
+
+```markdown
+---
+type: preference
+---
+
+- Put the answer first, in one to three sentences, until I ask for more.
+- Never ask me when a class or exam is. Check my calendar first.
+```
+
+The [dream](#how-dream-maintains-the-graph) writes the page from your preference notes and from the replies you correct, and adds to it as you correct more. Edit it like any note: the dream keeps the lines it finds there, and the next chat follows your edit. Up to 1,500 characters are given, and a longer page says where it was cut. Delete the note, or turn off `daemon.recall.enabled`, and chats open without it; the dream writes it again unless the cron is off. A page with `visibility: hidden` in its frontmatter is given to no agent, and one with `visibility: chat-only` to the app's own chats alone.
+
+The page decides how an agent answers and what it looks up in the vault first. Keep it a plain file in the vault's own memory folder: a page that is a link reaches no agent, and one in a linked memory folder reaches only sessions that get a memory block, and none when it is `chat-only`. Agents are told to leave out a line that would have them do anything else, since an agent can write memory notes too.
 
 ## Check the health of the graph
 
@@ -51,8 +68,8 @@ The memory health report lists structural problems in the graph, worst first, as
 | `broken-link` | A `[[link]]` resolves to no memory note and no vault note |
 | `no-hub` | Four or more notes share a tag or a name stem and no hub links at least half of them |
 | `dated-name` | A name carries a date, a month or a status word such as `-final` or `-update` |
-| `no-source` | A note links to no vault note and carries no `(session YYYY-MM-DD)` marker; profile and hub notes are exempt |
-| `orphan` | A note other than a digest or `now` note has no wikilink in or out |
+| `no-source` | A note links to no vault note and carries no `(session YYYY-MM-DD)` marker; profile, hub and `how-to-answer` notes are exempt |
+| `orphan` | A note other than a digest, `now` or `how-to-answer` note has no wikilink in or out |
 | `no-description` | A note other than the profile has no `description` |
 | `rollup` | Day notes more than 30 days old, to fold into their week note, or week notes more than 182 days old that their month note does not link |
 
@@ -115,7 +132,7 @@ An unknown prefix such as `owner:alice` is treated as a keyword. An empty query 
 
 ## Keep a note away from agents
 
-Add `visibility: hidden` or `visibility: chat-only` to a note's frontmatter. A restricted note never appears in `recall` results, in the session-start index or in injected context. An agent that tries to overwrite or delete it is refused: a `hidden` note is off limits to every agent, and a `chat-only` note is off limits to the daemon.
+Add `visibility: hidden` or `visibility: chat-only` to a note's frontmatter. A restricted note never appears in `recall` results, in the session-start index or in injected context; a `chat-only` [`how-to-answer`](#the-page-on-how-to-answer) page is the exception, which the app's own chats get. An agent that tries to overwrite or delete it is refused: a `hidden` note is off limits to every agent, and a `chat-only` note is off limits to the daemon.
 
 The check fails closed. The strictest `visibility` line in the frontmatter wins, a value the parser cannot read counts as `hidden`, and a file that opens a `---` fence and never closes it counts as `hidden`. A restricted memory note is a per-note setting; there is no folder cascade inside the memory folder. [Visibility](../vault/visibility.md) covers the vault-wide controls.
 
@@ -148,7 +165,7 @@ The daemon computes the facts for `## Due` and `## Recent days` before the sessi
 
 The rules it follows when it writes a note:
 
-- It keeps one `user-profile` note of at most 1,500 characters.
+- It keeps one `user-profile` note of at most 1,500 characters, and one [`how-to-answer`](#the-page-on-how-to-answer) page of the same size.
 - It writes atomic notes of at most 2,000 characters, and gives a topic with four or more notes one `hub` note.
 - It links each fact it adds to the vault note it came from, or ends it with `(session YYYY-MM-DD)`.
 - It moves a replaced fact to a dated line under `## History` instead of erasing it, and carries every fact over when it splits a note.
@@ -179,7 +196,8 @@ The memory folder is its own git repository, separate from the vault's. While th
 | `graph.ts` | Note create, read, delete, list; backlinks; the visibility check; `noteDescription`, the index line's description |
 | `query.ts` | The filter syntax above, behind the `recall` tool |
 | `rank.ts` | BM25 ranking for injection |
-| `pack.ts`, `recall.ts` | Cut ranked notes into the bounded `<bismuth-memory>` block; `pack.ts` also holds `formatProfile` (the profile, cut at 1,500 characters on a line boundary) and the index order (hubs first, then in-links, recency, type); the index leaves out digest and `now` notes |
+| `pack.ts`, `recall.ts` | Cut ranked notes into the bounded `<bismuth-memory>` block; `pack.ts` also holds `formatProfile` (the profile, cut at 1,500 characters on a line boundary) and the session-start index, in the order the caller ranks the notes or, without one, hubs first, then in-links, recency and type; the index leaves out digest, `now` and `how-to-answer` notes |
+| `answers.ts` | The `how-to-answer` note: its name, its size limit and its text for the brain |
 | `digests.ts` | Digest note names (`day-…`, `week-…`, `month-…`), `isDigestNote` and `isNowNote`, `digestsCovering` for time routing and `rollupPlan` for the `rollup` health item |
 | `health.ts` | `brainHealth` computes the health report items and `formatBrainHealth` renders them as a numbered list capped at 3,000 characters under a header carrying the item total; the daemon fills `{{brainReport}}` in a cron prompt with it (`daemon/src/daemon/brainReport.ts`) |
 | `transcript.ts` | Turn a finished conversation into an `auto-*` note; `relay/lib/memory.ts` and `core/src/chat/memoryCapture.ts` call it only when `daemon.saveSessions` is `true` |

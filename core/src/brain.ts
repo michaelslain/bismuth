@@ -4,6 +4,7 @@ import {
     MEMORY_BANNER,
     MEMORY_BLOCK_TAG,
     defang,
+    formatAnswers,
     formatProfile,
     formatSessionStart,
     isMemoryNoteVisibleToDaemon,
@@ -15,6 +16,8 @@ import { loadShownNotes } from './shownMemory'
 import { buildVaultMap, formatVaultMap } from './vaultMap'
 import type { VaultMap } from './vaultMap'
 import { formatUsedFiles, rankUsedFiles, USED_BUDGET_CHARS, USED_WINDOW_DAYS } from './usedFiles'
+import { noteUseRank } from './usedNotes'
+import type { NoteUse } from './usedNotes'
 import { buildDenyPaths } from './visibility'
 import type { DenyEntry } from './visibility'
 
@@ -35,6 +38,8 @@ export type BrainOpts = {
     channel: BrainChannel
     budgetChars?: number
     waitMs?: number
+    /** The session's instructions settle the page on how to answer (chatAnswersNote.ts): they hold it, or it is hidden from the session. */
+    instructed?: boolean
 }
 
 export type BrainDeps = {
@@ -44,6 +49,9 @@ export type BrainDeps = {
     loadNotes: (memoryDir: string, channel: BrainChannel) => Promise<MemoryNote[]>
     /** The vault's most-used files, most used first (core/src/usedFiles.ts); built with the map and cached with it. */
     usedFiles?: (vaultDir: string, opts: { channel: BrainChannel; deny: DenyEntry[] }) => Promise<string[]>
+    /** The memory notes agents opened in the vault's recent chats (core/src/usedNotes.ts); built and cached like `usedFiles`.
+     *  Without it, or when it fails or is late, the index keeps the order the notes alone give; with no chats to go by it is ordered by when notes were written. */
+    noteUses?: (vaultDir: string, opts: { channel: BrainChannel }) => Promise<NoteUse[]>
     formatProfile?: typeof formatProfile
     formatSessionStart?: typeof formatSessionStart
     now?: () => number
@@ -69,7 +77,7 @@ function formatNow(notes: MemoryNote[], maxChars: number): string | null {
 
 // The most-used list builds beside the map and never holds it up: `used` fills in when it lands, and
 // `usedReady` lets a caller wait for it within its own time.
-type Built = { map: VaultMap; used: string[]; usedReady: Promise<void> }
+type Built = { map: VaultMap; used: string[]; noteUses?: NoteUse[]; usedReady: Promise<void> }
 type Entry = { built?: Built; builtAt?: number; pending?: Promise<Built | null> }
 
 export function createBrainComposer(deps: BrainDeps) {
@@ -98,9 +106,10 @@ export function createBrainComposer(deps: BrainDeps) {
             live.pending = (async () => {
                 const deny = await deps.denyFor(vaultDir, channel)
                 const used = deps.usedFiles ? deps.usedFiles(vaultDir, { channel, deny }).catch(() => []) : null
+                const uses = deps.noteUses ? deps.noteUses(vaultDir, { channel }).catch(() => undefined) : null
                 const map = await deps.buildMap(vaultDir, { deny })
                 const built: Built = { map, used: [], usedReady: Promise.resolve() }
-                if (used) built.usedReady = used.then(u => void (built.used = u))
+                built.usedReady = Promise.all([used?.then(u => void (built.used = u)), uses?.then(u => void (built.noteUses = u))]).then(() => {})
                 if (generation(vaultDir) === gen && cache.get(key) === live) {
                     live.built = built
                     live.builtAt = now()
@@ -122,7 +131,7 @@ export function createBrainComposer(deps: BrainDeps) {
         const started = now()
         const built = await mapFor(opts.vaultDir, opts.channel, waitMs)
         const map = built?.map
-        if (built && built.map.notes > 0) {
+        if (built) {
             await withDeadline(built.usedReady, Math.max(0, waitMs - (now() - started)))
         }
 
@@ -135,7 +144,9 @@ export function createBrainComposer(deps: BrainDeps) {
             }
         }
 
-        const sections: string[] = []
+        const answers = opts.instructed || !notes.length ? null : formatAnswers(notes)
+        const answersPart = answers ? [`# How to answer\n\n${answers}`] : []
+        const sections: string[] = [...answersPart]
         const profile = notes.length ? (deps.formatProfile ?? formatProfile)(notes, PROFILE_BUDGET_CHARS) : null
         if (profile) sections.push(`# Who you are working with\n\n${profile.trim()}`)
         const nowSection = notes.length ? formatNow(notes, NOW_BUDGET_CHARS) : null
@@ -156,6 +167,7 @@ export function createBrainComposer(deps: BrainDeps) {
 
         const fmt = deps.formatSessionStart ?? formatSessionStart
         const profileParts = [
+            ...answersPart,
             ...(profile ? [`# Who you are working with\n\n${profile.trim()}`] : []),
             ...(nowSection ? [nowSection] : []),
         ]
@@ -163,8 +175,9 @@ export function createBrainComposer(deps: BrainDeps) {
         const leads = [lead, profileLead && profileLead !== lead ? profileLead : undefined, undefined].filter(
             (l, i, all) => i === all.length - 1 || l !== undefined,
         )
+        const rank = built?.noteUses ? noteUseRank(built.noteUses, now()) : undefined
         for (const l of leads) {
-            const full = fmt(notes, { budgetChars: budget, ...(l ? { lead: l } : {}) })
+            const full = fmt(notes, { budgetChars: budget, ...(l ? { lead: l } : {}), ...(rank ? { rank } : {}) })
             if (!full) break // no notes: every lead variant yields null
             if (full.length <= budget) return full
         }
@@ -197,6 +210,10 @@ const shared = createBrainComposer({
         const at = Date.now()
         const sources = await gatherUseEvents(vaultDir, { ...o, now: at, days: USED_WINDOW_DAYS })
         return rankUsedFiles(sources, { now: at })
+    },
+    noteUses: async (vaultDir, o) => {
+        const { gatherNoteUses } = await import('./usedFilesEvidence')
+        return gatherNoteUses(vaultDir, { ...o, now: Date.now() })
     },
 })
 

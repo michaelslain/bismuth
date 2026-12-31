@@ -7,7 +7,7 @@ import { gitEnv } from '../src/backup'
 import { tempDir } from './tempDirs'
 import { buildDenyPaths } from '../src/visibility'
 import { formatUsedFiles, rankUsedFiles, USED_HEADING } from '../src/usedFiles'
-import { candidatesInLog, gatherUseEvents, useTarget } from '../src/usedFilesEvidence'
+import { gatherNoteUses, gatherUseEvents, usesInLog, useTarget } from '../src/usedFilesEvidence'
 
 const DAY = 86_400_000
 const NOW = Date.parse('2026-12-01T12:00:00Z')
@@ -60,19 +60,19 @@ test('a log yields read paths with times, skipping writes, subagents and cron se
         read('2026-11-30T00:00:03Z', { command: "cat '/v/my notes/d.md'" }, 'Bash'),
     ].join('\n')
     // Shell words are kept as candidates too; gathering drops those that are not vault files.
-    const paths = candidatesInLog(log, vault).map(c => c.path)
+    const paths = usesInLog(log, vault).files.map(c => c.path)
     expect(paths).toContain('notes/a.md')
     expect(paths).toContain('my notes/d.md')
     expect(paths.some(p => p.endsWith('b.md') || p.endsWith('c.md'))).toBe(false)
     const cron = [line({ type: 'user', message: { content: '[Cron: daily] go' } }), read('2026-11-30T00:00:00Z', { file_path: '/v/a.md' })]
-    expect(candidatesInLog(cron.join('\n'), vault)).toEqual([])
+    expect(usesInLog(cron.join('\n'), vault)).toEqual({ files: [], notes: [] })
 })
 
 test('a Windows path in a tool input is read against a Windows vault', () => {
     const log = read('2026-11-30T00:00:00Z', { file_path: 'C:\\Users\\m\\vault\\notes\\a.md' })
-    expect(candidatesInLog(log, 'C:\\Users\\m\\vault').map(c => c.path)).toEqual(['notes/a.md'])
+    expect(usesInLog(log, 'C:\\Users\\m\\vault').files.map(c => c.path)).toEqual(['notes/a.md'])
     const lower = read('2026-11-30T00:00:00Z', { file_path: 'c:\\users\\m\\vault\\b.md' })
-    expect(candidatesInLog(lower, 'C:\\Users\\m\\vault').map(c => c.path)).toEqual(['b.md'])
+    expect(usesInLog(lower, 'C:\\Users\\m\\vault').files.map(c => c.path)).toEqual(['b.md'])
 })
 
 const tmp = tempDir('used-files-')
@@ -129,4 +129,34 @@ test('a vault without its own repository has no edits, even inside another repos
     await $`git -C ${outer} -c user.email=t@t -c user.name=t commit -qm one`.env(gitEnv()).quiet()
     const [, edited] = await gatherUseEvents(vault, { channel: 'chat', deny: [], now: Date.now(), days: 30, rules: { default: 'all', sessions: {} } })
     expect(edited).toEqual([])
+})
+
+test('a log yields the memory notes it opened, by path or from inside the folder', () => {
+    const log = [
+        read('2026-11-30T00:00:00Z', { file_path: '/v/.daemon/memory/econ-1.md' }),
+        read('2026-11-30T00:00:01Z', { command: 'cd /v/.daemon/memory && cat quiz-dates.md | head' }, 'Bash'),
+        read('2026-11-30T00:00:02Z', { file_path: '/v/.daemon/memory/written.md' }, 'Edit'),
+        read('2026-11-30T00:00:03Z', { command: 'cat notes.md' }, 'Bash'),
+    ].join('\n')
+    expect(usesInLog(log, '/v').notes.map(n => n.path)).toEqual(['econ-1', 'quiz-dates'])
+})
+
+test('note uses come from visible chats of the window, one entry a chat', async () => {
+    const vault = join(tmp, 'note-vault')
+    const config = join(tmp, 'note-claude')
+    mkdirSync(join(vault, '.daemon'), { recursive: true })
+    writeFileSync(join(vault, '.settings'), JSON.stringify({ chatVisibility: { default: 'all', secret: 'hidden' } }))
+    const dir = join(config, 'projects', encodeProjectDir(vault))
+    mkdirSync(dir, { recursive: true })
+    const open = (at: string, name: string) => read(at, { file_path: join(vault, '.daemon', 'memory', `${name}.md`) })
+    writeFileSync(join(dir, 'one.jsonl'), [open('2026-11-30T00:00:00Z', 'a'), open('2026-09-01T00:00:00Z', 'old')].join('\n'))
+    writeFileSync(join(dir, 'secret.jsonl'), open('2026-11-30T00:00:00Z', 'private'))
+    const prev = process.env.CLAUDE_CONFIG_DIR
+    process.env.CLAUDE_CONFIG_DIR = config
+    try {
+        expect(await gatherNoteUses(vault, { channel: 'chat', now: NOW })).toEqual([{ name: 'a', at: Date.parse('2026-11-30T00:00:00Z'), chat: 'one' }])
+    } finally {
+        if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR
+        else process.env.CLAUDE_CONFIG_DIR = prev
+    }
 })

@@ -178,6 +178,17 @@ export function readDaemonEnabledSync(vault: string): boolean {
     return fallback
 }
 
+/** Whether agents are given memory without asking (`daemon.enabled` and `daemon.recall.enabled`), read fresh. */
+export function readRecallEnabledSync(vault: string): boolean {
+    if (!readDaemonEnabledSync(vault)) return false
+    try {
+        const parsed = parse(readPlainSync(join(vault, SETTINGS_FILE))) as { daemon?: { recall?: { enabled?: unknown } } } | null
+        return parsed?.daemon?.recall?.enabled === true
+    } catch {
+        return false
+    }
+}
+
 /**
  * The `mcp.registerWith` list: which OTHER agent CLIs the user opted into registering Bismuth's
  * MCP server with (Claude Code always registers; see core/src/bismuthInstall.ts). Naming a CLI

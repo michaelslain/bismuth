@@ -20,6 +20,8 @@ import { CRON_PREFIX } from '../../memory/src/transcript'
 import { gitEnv } from './backup'
 import { isVaultFile, vaultPathsIn, WRITE_TOOLS } from './toolPaths'
 import type { UseEvent } from './usedFiles'
+import { memoryNotesIn, NOTE_USE_DAYS } from './usedNotes'
+import type { NoteUse } from './usedNotes'
 import { isDeniedPath } from './visibility'
 import type { DenyEntry } from './visibility'
 
@@ -32,10 +34,13 @@ export function useTarget(rel: string): string {
 
 type Candidate = { path: string; at: number }
 
-/** The paths one session log's tool calls name, with their times, before any check against the vault.
- *  Subagent entries are skipped, a cron session yields nothing, and a write is not a use. */
-export function candidatesInLog(jsonl: string, vault: string): Candidate[] {
-    const out: Candidate[] = []
+/** What one session log's tool calls name: the vault's files, before any check against the vault, and its memory notes. */
+export type LogUse = { files: Candidate[]; notes: Candidate[] }
+
+/** Subagent entries are skipped, a cron session yields nothing, and a write is not a use. */
+export function usesInLog(jsonl: string, vault: string): LogUse {
+    const files: Candidate[] = []
+    const notes: Candidate[] = []
     for (const line of jsonl.split('\n')) {
         if (!line) continue
         let e: { type?: string; isSidechain?: boolean; timestamp?: string; message?: { content?: unknown } }
@@ -48,7 +53,7 @@ export function candidatesInLog(jsonl: string, vault: string): Candidate[] {
         const c = e.message?.content
         if (e.type === 'user') {
             const text = typeof c === 'string' ? c : Array.isArray(c) ? (c.find(b => b?.type === 'text')?.text ?? '') : ''
-            if (typeof text === 'string' && text.startsWith(CRON_PREFIX)) return []
+            if (typeof text === 'string' && text.startsWith(CRON_PREFIX)) return { files: [], notes: [] }
             continue
         }
         if (e.type !== 'assistant' || !Array.isArray(c)) continue
@@ -56,20 +61,24 @@ export function candidatesInLog(jsonl: string, vault: string): Candidate[] {
         if (Number.isNaN(at)) continue
         for (const b of c as { type?: string; name?: string; input?: unknown }[]) {
             if (b?.type !== 'tool_use' || WRITE_TOOLS.has(b.name ?? '')) continue
-            for (const path of vaultPathsIn(b.input, vault, () => true)) out.push({ path, at })
+            for (const path of vaultPathsIn(b.input, vault, () => true)) files.push({ path, at })
+            for (const path of memoryNotesIn(b.name ?? '', b.input)) notes.push({ path, at })
         }
     }
-    return out
+    return { files, notes }
 }
 
-// One parsed log per file, kept while its size and mtime hold.
-const logCache = new Map<string, { size: number; mtime: number; vault: string; found: Candidate[] }>()
+// One parsed log per file, kept while its size and mtime hold. The promise is kept, so the two lists built at the same
+// time (used files, used notes) read each log once.
+const logCache = new Map<string, { size: number; mtime: number; vault: string; found: Promise<LogUse> }>()
 
-async function logCandidates(file: string, vault: string, size: number, mtime: number): Promise<Candidate[]> {
+function logUses(file: string, vault: string, size: number, mtime: number): Promise<LogUse> {
     const hit = logCache.get(file)
     if (hit && hit.size === size && hit.mtime === mtime && hit.vault === vault) return hit.found
-    const found = candidatesInLog(await readPlain(file), vault)
+    const found = readPlain(file).then(text => usesInLog(text, vault))
     logCache.set(file, { size, mtime, vault, found })
+    // a read that failed is tried again next time
+    found.catch(() => logCache.get(file)?.found === found && logCache.delete(file))
     return found
 }
 
@@ -82,11 +91,11 @@ function vaultSpellings(vaultDir: string): string[] {
     }
 }
 
-/** Files agents opened in the vault's chats since `since`, from chats `channel` may see. */
-async function fetchEvents(
+/** What agents opened in the vault's chats since `since`, one entry a chat, from chats `channel` may see. */
+async function chatUses(
     vaultDir: string,
     opts: { channel: ChatVisibilityChannel; since: number; rules?: ChatVisibilityRules },
-): Promise<Candidate[]> {
+): Promise<{ chat: string; use: LogUse }[]> {
     let rules = opts.rules
     if (!rules) {
         const read = await readChatVisibility(vaultDir).catch(() => null)
@@ -96,7 +105,7 @@ async function fetchEvents(
     }
     // The daemon's own sessions run in the vault too; what they read is not the person's use.
     const daemonIds = readDaemonSessionIds(vaultDir)
-    const out: Candidate[] = []
+    const out: { chat: string; use: LogUse }[] = []
     for (const spelling of vaultSpellings(vaultDir)) {
         for (const dir of claudeProjectDirs([spelling])) {
             const names = await readdir(dir).catch(() => [] as string[])
@@ -108,8 +117,8 @@ async function fetchEvents(
                 const file = join(dir, name)
                 const st = await stat(file).catch(() => null)
                 if (!st || st.mtimeMs < opts.since) continue
-                const found = await logCandidates(file, spelling, st.size, st.mtimeMs).catch(() => [])
-                for (const e of found) if (e.at >= opts.since) out.push(e)
+                const use = await logUses(file, spelling, st.size, st.mtimeMs).catch(() => null)
+                if (use) out.push({ chat: id, use })
             }
         }
     }
@@ -154,10 +163,11 @@ export async function gatherUseEvents(
     opts: { channel: ChatVisibilityChannel; deny: DenyEntry[]; now: number; days: number; rules?: ChatVisibilityRules },
 ): Promise<UseEvent[][]> {
     const since = opts.now - opts.days * DAY_MS
-    const [fetched, edited] = await Promise.all([
-        fetchEvents(vaultDir, { channel: opts.channel, since, ...(opts.rules ? { rules: opts.rules } : {}) }),
+    const [chats, edited] = await Promise.all([
+        chatUses(vaultDir, { channel: opts.channel, since, ...(opts.rules ? { rules: opts.rules } : {}) }),
         editEvents(vaultDir, since),
     ])
+    const fetched = chats.flatMap(c => c.use.files).filter(e => e.at >= since)
     const ok = new Map<string, boolean>()
     const keep = async (rel: string): Promise<boolean> => {
         const known = ok.get(rel)
@@ -179,4 +189,11 @@ export async function gatherUseEvents(
         return out
     }
     return [await clean(fetched), await clean(edited)]
+}
+
+/** The memory notes agents opened in the vault's chats of the last `NOTE_USE_DAYS`. */
+export async function gatherNoteUses(vaultDir: string, opts: { channel: ChatVisibilityChannel; now: number; rules?: ChatVisibilityRules }): Promise<NoteUse[]> {
+    const since = opts.now - NOTE_USE_DAYS * DAY_MS
+    const chats = await chatUses(vaultDir, { channel: opts.channel, since, ...(opts.rules ? { rules: opts.rules } : {}) })
+    return chats.flatMap(({ chat, use }) => use.notes.filter(e => e.at >= since).map(e => ({ name: e.path, at: e.at, chat })))
 }

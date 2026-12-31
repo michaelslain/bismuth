@@ -376,6 +376,7 @@ These tools measure rather than judge. Each takes its own flags; read the header
 | `bench/basesPerfBench.ts` | Bases and tasks timing over a synthetic vault; compare the printed tables before and after a change | `bun run bench:bases-perf` |
 | `bench/recallEval.ts` | Memory-recall rankers against labelled cases; `--service [--embeddings off\|on] [--sources off\|on] [--explain]` runs them through the real recall service, and with sources on counts the vault, chat and docs injections | `bun bench/recallEval.ts --dir <memoryDir> --cases <file>` |
 | `bench/ruleFollowEval.ts` | Whether agents follow a recalled preference note on later turns it governs, today's placement against the note restated on that turn, from real chat logs | `bun bench/ruleFollowEval.ts --logs <claude project dir> --out <dir> --dry` |
+| `bench/openingReplay.ts` | Whether a chat opens with the memory notes it needs (`--index`, no model), and whether replies you objected to come out better than another checkout's (`--moments`) | `bun bench/openingReplay.ts --index --vault <dir> --out <dir> --logs <dir>` |
 | `bench/watch.sh` | A live progress view of a running `cssBaseline` or `storyAudit` sweep | `bash bench/watch.sh` in a second terminal |
 
 ## How it works

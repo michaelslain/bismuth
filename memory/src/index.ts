@@ -4,6 +4,8 @@
 // BISMUTH_MEMORY_DIR). Consumed by the daemon runtime, the relay recall/collect hooks,
 // and the per-session MCP memory tools.
 export * from './graph'
+export * from './answers'
+export * from './cutAtLine'
 export * from './query'
 export * from './search'
 export * from './recall'

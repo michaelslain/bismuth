@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { isMemoryNoteVisibleToDaemon, isProfileNote, noteDescription } from './graph'
+import { isAnswersNote } from './answers'
 import { memoryLinkIndex } from './health'
 import type { MemoryNote } from './graph'
 import { tokenize } from './rank'
@@ -281,7 +282,13 @@ function indexLine(note: MemoryNote): string {
     return defang(`[[${note.name}]] (${note.frontmatter.type})${d ? ` — ${d}` : ''}`)
 }
 
-export type SessionStartOpts = { budgetChars?: number; lead?: string }
+export type SessionStartOpts = {
+    budgetChars?: number
+    lead?: string
+    /** How likely this session is to need a note, from how the notes are used (core/src/usedNotes.ts). With it the index is
+     *  one list, likeliest first, whatever the notes' types; preference bodies are shown only in room no line needs. */
+    rank?: (note: MemoryNote) => number
+}
 
 /** The user-profile note's body, cut to `maxChars` at a line boundary; null when there is no
  *  profile note visible to the daemon. */
@@ -303,7 +310,7 @@ export function formatProfile(notes: MemoryNote[], maxChars: number = 1500): str
 /** Digest (`type: daily`) and `now` notes are reached through the session-start `# Now` section
  *  and time routing; a note per day would flood the index. */
 const isOffIndex = (n: MemoryNote): boolean =>
-    n.frontmatter.type === 'daily' || (n.frontmatter.type as string) === 'now' || n.name === 'now'
+    n.frontmatter.type === 'daily' || (n.frontmatter.type as string) === 'now' || n.name === 'now' || isAnswersNote(n)
 
 /** Rank value of a note for the index: how many other memory notes link to it. */
 function inLinkCounts(notes: MemoryNote[]): Map<string, number> {
@@ -316,7 +323,8 @@ function inLinkCounts(notes: MemoryNote[]): Map<string, number> {
  * short `preference` notes, at most `budgetChars` (default 9500; the hook's additionalContext cap
  * is 10,000). `opts.lead` (the profile and vault map) sits between the banner and the index and
  * counts against the budget. Every preference index line stays; the other lines are ordered by
- * value (hubs first, then in-links, recency, type) and each is kept or skipped on its own.
+ * value (hubs first, then in-links, recency, type) and each is kept or skipped on its own. With
+ * `opts.rank` that order replaces all of this.
  */
 export function formatSessionStart(notes: MemoryNote[], opts?: SessionStartOpts): string | null {
     const visible = notes.filter(isMemoryNoteVisibleToDaemon)
@@ -334,6 +342,11 @@ export function formatSessionStart(notes: MemoryNote[], opts?: SessionStartOpts)
         typeRank(a.frontmatter.type) - typeRank(b.frontmatter.type) ||
         a.name.localeCompare(b.name)
     const ranked = visible.filter(n => !isProfileNote(n) && !isOffIndex(n)).sort(byValue)
+    const rank = opts?.rank
+    if (rank) {
+        const p = new Map(ranked.map(n => [n, rank(n)]))
+        ranked.sort((a, b) => p.get(b)! - p.get(a)!)
+    }
 
     const footerReserve = 90
     const budget = opts?.budgetChars ?? SESSION_START_BUDGET
@@ -355,50 +368,55 @@ export function formatSessionStart(notes: MemoryNote[], opts?: SessionStartOpts)
     let remaining = budget - open.length - 1 - close.length - footerReserve
 
     const prefs = ranked.filter(n => n.frontmatter.type === 'preference')
-    const prefLines = new Map<string, string>()
-    for (const n of prefs) {
-        const l = indexLine(n)
-        if (l.length + 1 > remaining) continue
-        prefLines.set(n.name, l)
-        remaining -= l.length + 1
-    }
-
-    // With a lead (profile + map) the index lines of hubs, projects, people and facts keep at
-    // least this much room: preference bodies are the first thing to give way.
-    const bodiesBudget = lead ? Math.min(PREFERENCE_BODIES_BUDGET, Math.max(PREFERENCE_BODIES_FLOOR, remaining - OTHER_INDEX_RESERVE)) : PREFERENCE_BODIES_BUDGET
-    const bodies: string[] = []
-    let bodyCost = 0
-    for (const n of prefs) {
-        const body = n.content.trim()
-        if (!body || body.length > PREFERENCE_BODY_MAX) continue
-        const block = defang(`## ${n.name}\n${body}`)
-        if (bodyCost + block.length + 2 > bodiesBudget) continue
-        // keep room for the section title
-        if (block.length + 2 + 30 > remaining) continue
-        bodies.push(block, '')
-        bodyCost += block.length + 2
-        remaining -= block.length + 2
-        // a shown body replaces its index line
-        const shown = prefLines.get(n.name)
-        if (shown !== undefined) {
-            prefLines.delete(n.name)
-            remaining += shown.length + 1
+    const lines = new Map<string, string>()
+    let dropped = 0
+    const addLines = (ns: MemoryNote[]) => {
+        for (const n of ns) {
+            const l = indexLine(n)
+            if (l.length + 1 > remaining) {
+                dropped++
+                continue
+            }
+            lines.set(n.name, l)
+            remaining -= l.length + 1
         }
     }
-    if (bodies.length) remaining -= '# Preferences'.length + 2
-
-    const otherLines: string[] = []
-    let dropped = prefs.length - prefLines.size - bodies.length / 2
-    for (const n of ranked) {
-        if (n.frontmatter.type === 'preference') continue
-        const l = indexLine(n)
-        if (l.length + 1 <= remaining) {
-            otherLines.push(l)
-            remaining -= l.length + 1
-        } else dropped++
+    const bodies: string[] = []
+    const addBodies = (budget: number) => {
+        let cost = 0
+        for (const n of prefs) {
+            const body = n.content.trim()
+            if (!body || body.length > PREFERENCE_BODY_MAX) continue
+            const block = defang(`## ${n.name}\n${body}`)
+            if (cost + block.length + 2 > budget) continue
+            // keep room for the section title
+            if (block.length + 2 + 30 > remaining) continue
+            bodies.push(block, '')
+            cost += block.length + 2
+            remaining -= block.length + 2
+            // a shown body replaces its index line
+            const shown = lines.get(n.name)
+            if (shown === undefined) dropped--
+            else {
+                lines.delete(n.name)
+                remaining += shown.length + 1
+            }
+        }
+        if (bodies.length) remaining -= '# Preferences'.length + 2
+    }
+    if (rank) {
+        addLines(ranked)
+        // a small memory leaves room: preferences are then shown whole
+        if (!dropped) addBodies(PREFERENCE_BODIES_BUDGET)
+    } else {
+        addLines(prefs)
+        // With a lead (profile + map) the index lines of hubs, projects, people and facts keep at
+        // least this much room: preference bodies are the first thing to give way.
+        addBodies(lead ? Math.min(PREFERENCE_BODIES_BUDGET, Math.max(PREFERENCE_BODIES_FLOOR, remaining - OTHER_INDEX_RESERVE)) : PREFERENCE_BODIES_BUDGET)
+        addLines(ranked.filter(n => n.frontmatter.type !== 'preference'))
     }
 
-    const out = [open.replace(/\n$/, ''), '', ...prefLines.values(), ...otherLines, '']
+    const out = [open.replace(/\n$/, ''), '', ...lines.values(), '']
     if (bodies.length) out.push('# Preferences', '', ...bodies)
     if (dropped > 0) out.push(`(${dropped} more notes not listed; use the recall tool to search them)`, '')
     out.push(close)
