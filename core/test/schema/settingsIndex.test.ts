@@ -25,6 +25,10 @@ describe('settingsIndex', () => {
 })
 
 describe('findSettings', () => {
+    it('finds both amounts of transparent mode by the name of the mode', () => {
+        for (const q of ['transparent', 'transparent mode'])
+            expect(ids(q)).toEqual(['appearance.transparentMode', 'appearance.transparency', 'appearance.transparencyBlur'])
+    })
     it('finds a setting by its name, from any section, the shared size first', () => {
         expect(ids('font').slice(0, 3)).toEqual([TEXT_SIZE_ID, 'appearance.editorFontSize', 'appearance.uiFontSize'])
         expect(ids('sidebar')).toContain('layout.sidebarSide')

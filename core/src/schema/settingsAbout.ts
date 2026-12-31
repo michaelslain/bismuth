@@ -214,8 +214,8 @@ export const SETTING_ALSO: Record<string, string> = {
     'appearance.cursorGlideMs': 'caret animation smooth',
     'appearance.cursorBlinkSeconds': 'caret flash speed',
     'appearance.transparentMode': 'translucent opacity glass blur background',
-    'appearance.transparency': 'opacity translucent strength',
-    'appearance.transparencyBlur': 'frosted glass',
+    'appearance.transparency': 'transparent mode opacity translucent strength',
+    'appearance.transparencyBlur': 'transparent mode frosted glass',
     'appearance.pdfDarkMode': 'invert night',
 
     'graph.spin': 'rotate animation',

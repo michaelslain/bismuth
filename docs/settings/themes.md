@@ -106,6 +106,8 @@ appearance:
 
 Turn it on there, or run **Toggle transparent mode** from the command palette. `transparency` is the share of the desktop let through, in percent, and `transparencyBlur` how blurred it is, in px.
 
+To change them while you watch the window, open `.settings`, press Cmd+F (Ctrl+F on Windows and Linux), type `transparent` and use the arrows around each number.
+
 - Text, cards, pictures and PDF pages stay solid. Menus and dialogs let only a little through, and are solid on a macOS too old to blur what lies under them.
 - Words that would be hard to read over a bright desktop (under a dark theme) or a dark one (under a light theme) are drawn a little lighter or darker. Above 15 percent the brightest desktops start to cost contrast.
 - A terminal whose letters would not read on the page keeps its panel: a light theme's, which is dark.
