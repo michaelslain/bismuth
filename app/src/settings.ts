@@ -15,6 +15,7 @@ import { api } from './api'
 import { readCache, writeCache } from './viewCache'
 import { diffLeaves, snapshotSettings } from './settingsDiff'
 import saveChanges from './saveSettings'
+import { forCommand, settingWriters } from './outsideCommand'
 import { SETTINGS_FILE } from './tabIds'
 import {
     DEFAULTS,
@@ -583,8 +584,9 @@ if (typeof window !== 'undefined') {
                 //    setSettings callers; debounce, then PATCH only the leaves that changed
                 //    since lastSnapshot. Skip until the first hydrate completes so we don't
                 //    persist the synchronous defaults seed over the user's file.
+                const writers = settingWriters()
                 createEffect(() => {
-                    JSON.stringify(settings) // track all fields
+                    writers.changed(snapshotSettings(settings)) // tracks all fields
                     if (!hydrated) return
                     clearTimeout(persistTimer)
                     persistTimer = setTimeout(() => {
@@ -593,7 +595,8 @@ if (typeof window !== 'undefined') {
                         ) as unknown as Record<string, unknown>
                         const changes = diffLeaves(lastSnapshot, current)
                         lastSnapshot = current
-                        void saveChanges(changes, api.setSetting)
+                        for (const its of writers.take(changes))
+                            void forCommand(its.id, () => saveChanges(its.changes, api.setSetting))
                     }, 600)
                 })
 

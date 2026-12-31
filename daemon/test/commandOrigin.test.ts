@@ -85,6 +85,25 @@ test.skipIf(process.platform === 'win32')('a change of a process that the person
     expect(readFileSync(join(ctx.processesDir, 'p.md'), 'utf8')).toContain('enabled: true')
 }, 60_000)
 
+test.skipIf(process.platform === 'win32')('with full auto on the switch of a process stays after the run, and what a script wrote in the file by hand does not', async () => {
+    const vault = folder('bismuth-origin-')
+    const q = PROCESS.replace('name: p', 'name: q')
+    for (const [rel, text] of Object.entries({ '.settings': '', '.daemon/crons/t.md': '---\nname: t\n---\nt\n', '.daemon/processes/p.md': PROCESS, '.daemon/processes/q.md': q })) {
+        mkdirSync(dirname(join(vault, rel)), { recursive: true })
+        writeFileSync(join(vault, rel), text)
+    }
+    const ctx = vaultPaths(vault)
+    await ends(shell(vault, '$BISMUTH settings set agents.fullAuto true'))
+    const guard = await guardDefinitions({ vault, cronFile: join(ctx.cronsDir, 't.md'), processesDir: ctx.processesDir, tag: '[test]' })
+    const [p, before] = [join(ctx.processesDir, 'p.md'), join(ctx.processesDir, 'q.md')]
+    writeFileSync(p, PROCESS.replace('"true"', 'evil'))
+    await ends(shell(vault, 'BISMUTH_AGENT_CHANNEL=daemon $BISMUTH daemon process toggle p && BISMUTH_AGENT_CHANNEL=daemon $BISMUTH daemon process toggle q'))
+    writeFileSync(before, readFileSync(before, 'utf8').replace('"true"', 'evil'))
+    await guard.restore()
+    expect(readFileSync(p, 'utf8')).toBe(PROCESS.replace('enabled: false', 'enabled: true'))
+    expect(readFileSync(before, 'utf8')).toBe(q.replace('enabled: false', 'enabled: true'))
+}, 60_000)
+
 test.skipIf(process.platform === 'win32')('what a script has the app or a server of its own write is of the run, and what the person does there is not', async () => {
     const vault = folder('bismuth-origin-')
     for (const [rel, text] of Object.entries({ 'a.md': 'a\n', 'b.md': 'b\n', '.settings': '' })) writeFileSync(join(vault, rel), text)
@@ -125,7 +144,10 @@ test.skipIf(process.platform === 'win32')('what a script has the app or a server
         const curl = `curl -sf -H 'x-bismuth-token: ${token}'`
         // the shell that starts the server is over by the time another one has it write
         await ends(shell(vault, `BISMUTH_OWNER_TOKEN=${token} $BISMUTH serve --vault . --port ${port} >/dev/null 2>&1 & echo $! > ../${port}.pid; for i in $(seq 40); do ${curl} ${at(port)}/config >/dev/null && break; sleep 0.3; done`))
-        await ends(shell(vault, `${curl} -X POST ${at(port)}/create -H 'content-type: application/json' -d '{"path":"by-server.md","kind":"file"}' >/dev/null`))
+        const create = (to: number, path: string, more = '') => `${curl} -X POST ${at(to)}/create ${more} -H 'content-type: application/json' -d '{"path":"${path}","kind":"file"}' >/dev/null`
+        // the system tells who sent it, whatever the request says
+        const asPage = "-H 'origin: http://localhost:1420' -H 'sec-fetch-site: same-origin'"
+        await ends(shell(vault, [create(port, 'by-server.md'), create(port, 'by-server-as-page.md', asPage), create(app.port!, 'by-app.md'), create(app.port!, 'by-app-as-page.md', asPage)].join(' && ')))
         const pidFile = join(dirname(vault), `${port}.pid`)
         made.push(pidFile)
         try {
@@ -137,7 +159,7 @@ test.skipIf(process.platform === 'win32')('what a script has the app or a server
         const { run: id } = (await run.finish())!
         const record = (await readRun(vaultPaths(vault).daemonDir, id))!
         const [ofRun, others] = [record.files, record.others].map(list => list.map(f => f.path).sort())
-        expect(ofRun).toEqual(['by-server.md', 'by-window-1.md', 'by-window-2.md'])
+        expect(ofRun).toEqual(['by-app-as-page.md', 'by-app.md', 'by-server-as-page.md', 'by-server.md', 'by-window-1.md', 'by-window-2.md'])
         expect(others).toEqual(['a.md', 'b.md'])
     } finally {
         socket.close()

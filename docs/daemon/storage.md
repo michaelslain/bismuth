@@ -29,6 +29,7 @@ The daemon keeps its state in two places: one machine directory shared by every 
 | `vaults-seen.json` | `{ "<vault path>": "<ISO>" }` | When each vault was last in use |
 | `codex/<id>/` | Codex's own state and sessions | `CODEX_HOME` for one vault's daemon on the Codex backend; `<id>` is derived from the vault path |
 | `held-definitions/<vault hash>/<time>-<id>.json` | JSON | The cron and process definitions as they were when a running cron began, so a run that is cut off [is undone at the next start](crons-and-processes.md#what-a-cron-session-cannot-change). Deleted when the run ends, or kept as `.kept` when it holds a text that is nowhere else |
+| `held-processes/<hash>.json` | `{ file, text, held, at, by }` | A background process as it last ran, while a chat [waits for your answer](crons-and-processes.md#when-an-agent-changes-a-background-process) about a change to it. The next start of the app puts back one that an app left without an answer |
 | `started-processes/<hash>` | the text of a pid file | Each background process the daemon started, so that it stops only its own |
 | `definition-notes/<vault hash>/<hash>.json` | `{ path, changes }`: the last whole text and the later changes of a setting or a part, each with its time | The cron and process files you last saved, switched, renamed or deleted, so the [end of a cron run](crons-and-processes.md#what-a-cron-session-cannot-change) leaves them |
 | `logs/bismuth-daemon.{stdout,stderr}.log` | text | The service's output |

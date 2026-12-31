@@ -193,7 +193,7 @@ import type { PdfHighlightEdits } from '../../core/src/pdfHighlightStore'
 import type { PdfHighlightRead } from '../../core/src/drawing/pdfHighlights'
 import { moveMark, settledPath, type MoveMark } from './editor/moveTrail'
 import type { MovedLinks } from '../../core/src/linkFollow'
-import { commandDone, commandHeaders } from './outsideCommand'
+import { commandDone, commandHeaders, keepCommand } from './outsideCommand'
 import { moveOver } from './pendingMoves'
 import { plural } from './plural'
 import { sleep } from './debounce'
@@ -737,8 +737,10 @@ export const api = {
     // editor autosave + .settings persistence actually reach disk.
     /** Held by a move, it lands where the file is when the move is over, back at the old path when it failed.
      *  `mark`: when the file had `path`, for a writer that has held it since (moveTrail.ts `holdFile`). */
-    write: (path: string, contents: string, mark = moveMark()) =>
-        whereItIs(path, mark, at => noteSave(at, put('/file', { path: at, contents })).then(() => {})),
+    write: (path: string, contents: string, mark = moveMark()) => {
+        const forIt = keepCommand()
+        return whereItIs(path, mark, at => forIt(() => noteSave(at, put('/file', { path: at, contents }))).then(() => {}))
+    },
     // Optimistic-concurrency write (#46): only writes if the file still holds `baseText`; a
     // mismatch resolves a conflict instead of throwing, so the note editor's autosave can merge the
     // two edits (see app/src/editor/saveReconcile.ts) rather than silently overwrite a concurrent

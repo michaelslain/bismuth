@@ -2,7 +2,7 @@
 // of one, a daemon run's own tools, a chat's. A line of the person's is never marked, and no save fails for the marks.
 import { afterEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEdits } from '../src/aiLines/chatLines'
 import { linksMoved } from '../src/aiLines/othersText'
@@ -436,4 +436,34 @@ test('a note of the same name in other letter case keeps its marks', async () =>
     if (existsSync(join(vault, 'note.md'))) return // one file, on this disk
     await writeNote(vault, 'note.md', 'another\n')
     expect(ledgers(vault)).toHaveLength(1)
+})
+
+test.skipIf(process.platform === 'win32').each([false, true])('the marks of a run land where they were kept as it began, though a script leads .daemon elsewhere meanwhile (marks there before: %p)', async hadMarks => {
+    const vault = vaultWith({ 'a.md': 'mine\n' })
+    const [was, evil] = [tempDir('daemon-was-'), tempDir('daemon-evil-')]
+    const lead = (to: string) => {
+        rmSync(join(vault, '.daemon'), { force: true })
+        symlinkSync(to, join(vault, '.daemon'))
+    }
+    lead(was)
+    if (hadMarks) await asAgent(vault, 'a.md', 'mine\nearlier\n')
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 't' })
+    await run.toolStarted('sh', {})
+    put(vault, 'a.md', `${read(vault, 'a.md')}by the run\n`)
+    // a git that leads the link elsewhere as it is asked for the texts that the marks are made of
+    const [bin, path, git] = [tempDir('git-'), process.env.PATH, Bun.which('git')]
+    const swap = `case "$*" in *"cat-file --batch") ln -sfn '${evil}' '${join(vault, '.daemon')}';; esac`
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\n${swap}\nexec '${git}' "$@"\n`, { mode: 0o755 })
+    process.env.PATH = `${bin}:${path}`
+    try {
+        await run.toolFinished('sh')
+        await run.finish()
+    } finally {
+        process.env.PATH = path
+    }
+    expect(realpathSync(join(vault, '.daemon'))).toBe(realpathSync(evil))
+    expect(ledgers(vault)).toEqual([])
+    lead(was)
+    expect(marked(vault, 'a.md')).toEqual([...(hadMarks ? ['earlier | ai'] : []), 'by the run | daemon | t'])
 })

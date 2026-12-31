@@ -202,6 +202,12 @@ export function touchesOwnFolder(place: string): boolean {
     return isWithin(own, at) || isWithin(at, own)
 }
 
+/** Whether `place` is in the folder where Bismuth keeps its own files, or is that folder. */
+export function isInOwnFolder(place: string): boolean {
+    const [at, own] = [place, bismuthHome()].map(realForm) as [string, string]
+    return isWithin(at, own)
+}
+
 export const hasFullAuto = (vault: string): boolean => read(vault).fullAuto === true
 
 export function setFullAuto(vault: string, isOn: boolean): void {

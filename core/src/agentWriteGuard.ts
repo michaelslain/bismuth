@@ -14,16 +14,16 @@ import { bismuthHome } from './bismuthHome'
 import { folderRulesOf } from './folderVisibility'
 import { agentSettingsDir } from './claudeArgs'
 import { COPY_NOTE, isInCopy, makeHiddenFreeCopy, removeHiddenFreeCopy } from './hiddenFreeCopy'
-import { commandPrint, takeOnce } from './outsideWriteStore'
+import { commandPrint, isInOwnFolder, takeOnce } from './outsideWriteStore'
 import { settingsToolVerdict, type SettingsToolVerdict } from './settingsGuard'
-import { processWriteRefusal } from './processWriteGuard'
+import { findProcessVaults, processVaults, processWriteRefusal } from './processWriteGuard'
 import { textAfter } from './toolEdit'
 import {
     absDenyPaths, AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, holdsHiddenOfOthers, hasUnruledOfOthers, holdsUnruledOfOthers, isDeniedPath, isHiddenByOthers, isNoteEntry, hiddenByAnyName, hasNameOutside, leadsTo, normalizeForCompare,
     unseenForms, settingsOfOthers, vaultsThatHide, type DenyEntry,
 } from './visibility'
 import {
-    hiddenRefusal, learnCalledSkill, placesByName, toolWriteRefusal, WORKTREE_REFUSAL, worktreeRefusal, writeVerdict, writtenPath, type WriteReach,
+    hiddenRefusal, learnCalledSkill, namedFiles, OWN_FOLDER_REFUSAL, placesByName, toolWriteRefusal, WORKTREE_REFUSAL, worktreeRefusal, writeVerdict, writtenPath, type WriteReach,
 } from './agentWriteReach'
 import { makesOwnWorktrees } from './claudeWorktrees'
 
@@ -138,6 +138,9 @@ export function guardWrites(
             if (said && 'no' in said) return answer('deny', said.no)
             const refusal = said ? undefined : refusalFor(call.tool_name, call.tool_input, call.cwd ?? '', reach)
             if (refusal !== undefined) return answer(asksPerson(call.permission_mode) && !isFinal(call.tool_name, call.tool_input, call.cwd ?? '', reach) ? 'ask' : 'deny', refusal)
+            // a place that needs no yes may be the settings of a vault inside this one, or where a link of some vault keeps its processes
+            const held = (await heldPlace(call, reach.vaultRoot)) ?? (said ? undefined : await heldProcess(call, reach.vaultRoot))
+            if (held !== undefined) return answer('deny', held)
         }
         let out = {}
         for (const hook of then) out = { ...out, ...(await hook(input, id, options)) }
@@ -174,20 +177,60 @@ export function guardWrites(
     }
 }
 
+/** Why `call` may not have a daemon run something else (processWriteGuard.ts). A check that breaks is a reason too. */
+async function heldProcess({ tool_name, tool_input, cwd }: Call, vault: string): Promise<string | undefined> {
+    if (writtenPath(tool_name, tool_input) === undefined) return undefined
+    try {
+        await findProcessVaults(vault)
+        return processWriteRefusal(tool_name, tool_input, placesByName(tool_name, tool_input, cwd || vault), vault)
+    } catch (e) {
+        return failed(e)
+    }
+}
+
+/** The vault whose settings the file at `place` holds, or would hold: a `settings.yaml` is that only in a folder that is a
+ *  vault already, since other programs have files of that name. */
+function settingsRootOf(place: string): string | undefined {
+    const [file] = SETTINGS_SHAPES as [string]
+    const shape = SETTINGS_SHAPES.find(s => normalizeForCompare(place).endsWith(normalizeForCompare(`/${s}`)))
+    if (shape === undefined) return undefined
+    const root = place.slice(0, -shape.length - 1)
+    return shape === 'settings.yaml' && ![file, '.daemon'].some(n => existsSync(join(root, n))) ? undefined : root
+}
+
+/** Why `call` may not write where it lands: in the folder where Bismuth keeps the list of vaults and what the person allowed,
+ *  or in the settings of a vault what is the person's alone to change, whether this machine lists that vault or not. */
+async function heldPlace({ tool_name, tool_input, cwd }: Call, vault: string): Promise<string | undefined> {
+    const from = cwd || vault
+    if (writtenPath(tool_name, tool_input) === undefined) return undefined
+    try {
+        await findProcessVaults(vault)
+        const places = placesByName(tool_name, tool_input, from).filter(p => p !== null)
+        // the vault itself may be kept in there
+        const isOwn = (place: string) => isInOwnFolder(vault) && isWithin(normalizeForCompare(place), normalizeForCompare(leadsTo(vault)))
+        if (places.some(p => isInOwnFolder(p) && !isOwn(p))) return OWN_FOLDER_REFUSAL
+        // the settings may be a link to a file of any name
+        const byName = [...places, ...namedFiles(tool_name, tool_input, from)].flatMap(p => settingsRootOf(p) ?? [])
+        const byLink = processVaults(vault).filter(root => SETTINGS_SHAPES.some(s => places.some(p => normalizeForCompare(p) === normalizeForCompare(leadsTo(join(root, s))))))
+        for (const root of new Set([...byName, ...byLink])) {
+            const settings = settingsVerdict(tool_name, tool_input, from, root)
+            if (settings.kind === 'refuse') return settings.reason
+        }
+        return undefined
+    } catch (e) {
+        return failed(e)
+    }
+}
+
 /** `hooks` with the check of a write of the settings of `vault` first, for a session that has no other check of its
- *  writes: the person's lock holds there too, and no change may loosen what is hidden. So is a write that has the daemon run
- *  something else (processWriteGuard.ts). */
+ *  writes: the person's lock holds there too, and no change may loosen what is hidden. So are {@link heldPlace} and
+ *  {@link heldProcess}. */
 export function guardSettings(vault: string, hooks: SessionHooks = {}): SessionHooks {
     const guard: PreToolUse = async input => {
-        const { tool_name, tool_input, cwd = '' } = input as unknown as Call
-        const settings = settingsVerdict(tool_name, tool_input, cwd, vault)
-        if (settings.kind === 'refuse') return answer('deny', settings.reason)
-        try {
-            const refusal = processWriteRefusal(tool_name, tool_input, placesByName(tool_name, tool_input, cwd || vault), vault)
-            return refusal === undefined ? {} : answer('deny', refusal)
-        } catch (e) {
-            return answer('deny', failed(e))
-        }
+        const call = input as unknown as Call
+        const settings = settingsVerdict(call.tool_name, call.tool_input, call.cwd ?? '', vault)
+        const refusal = settings.kind === 'refuse' ? settings.reason : ((await heldPlace(call, vault)) ?? (await heldProcess(call, vault)))
+        return refusal === undefined ? {} : answer('deny', refusal)
     }
     return { ...hooks, PreToolUse: [...(hooks.PreToolUse ?? []), { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [guard] }] }
 }

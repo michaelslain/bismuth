@@ -3,7 +3,7 @@
 // command says what it was started by, and the daemon, which knows its sessions, judges that when it reads the note
 // (daemon/src/daemon/commandOrigin.ts).
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
@@ -12,8 +12,9 @@ import { createRequire } from 'node:module'
 export type LineProc = { pid: number; group: number; startedAt: number; isSystem?: boolean }
 
 /** `line`: the command and all that is above it, up to the system's first process, which is left out. `from`: what the
- *  system says the command goes back to, the process responsible for it on a Mac and its place among the services on Linux. */
-export type CommandWriter = { line: LineProc[]; from?: number | string }
+ *  system says the command goes back to, the process responsible for it on a Mac and its place among the services on Linux.
+ *  `isPage`: it asked as a page does, so it may be the person's own window. */
+export type CommandWriter = { line: LineProc[]; from?: number | string; isPage?: true }
 
 /** `[[days-]hours:]minutes:seconds`, as `ps` gives the age of a process. */
 export function ageOf(etime: string): number {
@@ -71,14 +72,31 @@ export function lineIn(listed: string, pid: number, now: number): LineProc[] {
 /** By its place, since what started the command says where names are looked for. */
 const PS = ['/bin/ps', '/usr/bin/ps', '/run/current-system/sw/bin/ps']
 
+const PS_ARGS = ['-axo', 'pid=,ppid=,pgid=,etime=,comm=']
+const psPath = () => PS.find(p => existsSync(p)) ?? 'ps'
+const outputOptions = (timeout: number) => ({ encoding: 'utf8' as const, timeout, maxBuffer: 1 << 26, env: { LC_ALL: 'C', PATH: process.env.PATH } })
+
+/** What the program at `path` prints within `limitMs`; empty where it fails. */
+export const outputOf = (path: string, args: string[], limitMs: number): Promise<string> =>
+    new Promise(done => execFile(path, args, outputOptions(limitMs), (_, stdout) => done(stdout ?? '')))
+
+function writerIn(listed: string, pid: number, now: number): CommandWriter | undefined {
+    const line = lineIn(listed, pid, now)
+    return line.length === 0 ? undefined : { line, from: process.platform === 'darwin' ? responsiblePid(pid) : cgroupOf(pid) }
+}
+
 /** Undefined where the system does not say, as on Windows. */
 function look(): CommandWriter | undefined {
     if (process.platform === 'win32') return undefined
     const now = Date.now()
-    const { stdout } = spawnSync(PS.find(p => existsSync(p)) ?? 'ps', ['-axo', 'pid=,ppid=,pgid=,etime=,comm='], { encoding: 'utf8', timeout: 5_000, maxBuffer: 1 << 26, env: { LC_ALL: 'C', PATH: process.env.PATH } })
-    const line = lineIn(stdout ?? '', process.pid, now)
-    if (line.length === 0) return undefined
-    return { line, from: process.platform === 'darwin' ? responsiblePid(process.pid) : cgroupOf(process.pid) }
+    return writerIn(spawnSync(psPath(), PS_ARGS, outputOptions(5_000)).stdout ?? '', process.pid, now)
+}
+
+/** The process `pid` as a {@link CommandWriter}, looked up within `limitMs`; undefined where the system does not say. */
+export async function writerOfPid(pid: number, limitMs: number): Promise<CommandWriter | undefined> {
+    if (process.platform === 'win32') return undefined
+    const now = Date.now()
+    return writerIn(await outputOf(psPath(), PS_ARGS, limitMs), pid, now)
 }
 
 let isCommand = false
@@ -127,13 +145,15 @@ const isFromPage = (headers: Headers): boolean => headers.has('origin') || heade
 const ALWAYS_THE_PERSONS = '/gcal/sync'
 
 /** Runs `run`, which answers a request of the owner to `path` with these headers, for the command that made it or had a window make
- *  it (`writerOf` knows that by its id), or for the person in a window. */
-export function forRequest<T>(path: string, headers: Headers, writerOf: (id: string) => CommandWriter | undefined, run: () => T): T {
+ *  it (`writerOf` knows that by its id), or for the person in a window. `sender` is the process that the system says sent it
+ *  (connectionWriter.ts), which goes before what the request says of itself. */
+export function forRequest<T>(path: string, headers: Headers, writerOf: (id: string) => CommandWriter | undefined, run: () => T, sender?: CommandWriter): T {
     if (path === ALWAYS_THE_PERSONS) return asked.run(null, run)
+    const its = writerOf(headers.get(FOR_HEADER) ?? '') ?? (sender && isFromPage(headers) ? { ...sender, isPage: true as const } : sender)
+    if (its) return asked.run(its, run)
     const header = headers.get(WRITER_HEADER)
     if (header !== null) return forWriter(header, run)
-    const its = writerOf(headers.get(FOR_HEADER) ?? '')
-    return its || isFromPage(headers) ? asked.run(its ?? null, run) : run()
+    return isFromPage(headers) ? asked.run(null, run) : run()
 }
 
 /** What to say of this process in a note of a write; undefined in one that serves the app, but for what a command asked of it.
@@ -146,12 +166,14 @@ export function commandWriter(): CommandWriter | undefined {
 }
 
 /** Whether two commands were started by the same: a note of the one may be joined with one of the other. */
-export const isSameStarter = (a: CommandWriter | undefined, b: CommandWriter | undefined): boolean =>
-    JSON.stringify(a && [a.from, a.line.slice(1).map(p => p.pid)]) === JSON.stringify(b && [b.from, b.line.slice(1).map(p => p.pid)])
+export const isSameStarter = (a: CommandWriter | undefined, b: CommandWriter | undefined): boolean => starterOf(a) === starterOf(b)
+
+/** What started a command, as text to compare. */
+export const starterOf = (its: CommandWriter | undefined): string => (its ? JSON.stringify([its.from, its.isPage, its.line.slice(1).map(p => p.pid)]) : '')
 
 /** `value`, read from a file, as a {@link CommandWriter}; undefined for anything else. */
 export function asWriter(value: unknown): CommandWriter | undefined {
-    const { line, from } = (value ?? {}) as Partial<CommandWriter>
+    const { line, from, isPage } = (value ?? {}) as Partial<CommandWriter>
     if (!Array.isArray(line) || line.length === 0 || !line.every(p => [p?.pid, p?.group, p?.startedAt].every(Number.isFinite))) return undefined
-    return { line, ...((typeof from === 'number' || typeof from === 'string') && { from }) }
+    return { line, ...((typeof from === 'number' || typeof from === 'string') && { from }), ...(isPage === true && { isPage }) }
 }

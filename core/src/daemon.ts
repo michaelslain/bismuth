@@ -52,7 +52,7 @@ import { FileInTheWay } from './heldFolder'
 import { noteDefinition, noteEdit } from './definitionNotes'
 import { switched } from './processChange'
 import { askFirst, assertNoHiddenNote, definitionText, existsAlready, processTemplate, resolveDaemonFile, slugOf } from './definitionFiles'
-import { checkOutsideWrite, movedMeanwhile, worksForAgent, type CheckOptions } from './outsideWrite'
+import { checkOutsideWrite, movedMeanwhile, worksForAgent, type CheckOptions, type LetThrough } from './outsideWrite'
 
 export { daemonMachineDir, registeredVaultRoots } from './vaultRegistry'
 
@@ -787,12 +787,14 @@ export function setOwner(deviceId: string): Owner {
 const KEEPS: CheckOptions = { keeps: true }
 
 /** Has a cron run that ends leave this change of a definition as it is: `text` is what it reads now, null once deleted.
- *  With `switchOf`, the person saw no more of it than its switch, and nothing else in it counts as theirs. */
-function noteChange(home: string, subdir: 'crons' | 'processes', base: string, text: string | null, switchOf?: { md: string; isOn: boolean }): void {
-    // an agent's change of a process was allowed by the person, who saw the text; that of a cron is asked of nobody
+ *  With `switchOf`, the person saw no more of it than its switch, and nothing else in it counts as theirs: a script of the
+ *  run may have written the rest by hand. */
+function noteChange(home: string, subdir: 'crons' | 'processes', base: string, text: string | null, switchOf?: { md: string; isOn: boolean; by?: LetThrough }): void {
+    // an agent's change of a process that the person was asked about is theirs as a whole, since they saw the text; that of
+    // a cron is asked of nobody
     if (basename(home) !== '.daemon' || (subdir === 'crons' && worksForAgent())) return
     const path = `.daemon/${subdir}/${base}.md`
-    if (switchOf && text !== null && !worksForAgent()) noteEdit(dirname(home), path, switchOf.md, text, [{ key: 'enabled', value: switchOf.isOn }])
+    if (switchOf && text !== null && switchOf.by !== 'asked') noteEdit(dirname(home), path, switchOf.md, text, [{ key: 'enabled', value: switchOf.isOn }], undefined, worksForAgent())
     else noteDefinition(dirname(home), path, text, undefined, worksForAgent())
 }
 
@@ -844,7 +846,7 @@ function setEnabled(
     home: string,
 ): string {
     let base: string | null | undefined
-    let change: { md: string; text: string } | undefined
+    let change: { md: string; text: string; by?: LetThrough } | undefined
     if (subdir === 'crons')
         base = inOwnCrons(home, crons => {
             const found = resolveDaemonFile(crons.dir, name)
@@ -864,13 +866,13 @@ function setEnabled(
                 checkOutsideWrite(file, { ...KEEPS, ahead: true })
                 // the text that is asked about is the one that is written
                 const md = readPlainSync(file)
-                askFirst(home, enabled ? 'on' : 'off', name, found, md)
+                const by = askFirst(home, enabled ? 'on' : 'off', name, found, md)
                 // the rest of a process reads as before
-                change = { md, text: switched(md, enabled) }
+                change = { md, text: switched(md, enabled), by }
                 writeChecked(file, change.text, KEEPS)
             })
     }
-    if (base && change) noteChange(home, subdir, base, change.text, { md: change.md, isOn: enabled })
+    if (base && change) noteChange(home, subdir, base, change.text, { md: change.md, isOn: enabled, by: change.by })
     if (base) return base
     throw notFound(subdir, name)
 }
@@ -911,6 +913,15 @@ export function setProcessEnabled(
     const base = asNamed('processes', name, () => setEnabled('processes', name, enabled, home))
     writeTrigger(join(home, 'processes'), base)
 }
+
+/** Has the process in `<home>/processes/<base>.md` read `text`. The daemon is not told: it goes on with what it runs. */
+export function writeProcess(home: string, base: string, text: string): void {
+    atProcess(home, `${base}.md`, at => writeChecked(at, text, KEEPS))
+    noteChange(home, 'processes', base, text)
+}
+
+/** Tells the daemon that the process `base` reads otherwise, or is gone. */
+export const tellProcess = (home: string, base: string): void => writeTrigger(join(home, 'processes'), base)
 
 /**
  * Request the daemon to run a cron NOW, out of schedule: drop a trigger file at

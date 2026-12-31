@@ -28,6 +28,7 @@ import type {
     ChatModelGroup,
 } from '../../chat'
 import { stripEditorContext } from '../../chat'
+import { withInput } from '../../chat/toolInputs'
 import {
     newSubagentRoster,
     observeSubagentFrame,
@@ -145,14 +146,14 @@ function toolPartFrames(
         !toolsFinished.has(callId)
     ) {
         toolsFinished.add(callId)
-        frames.push({
+        frames.push(withInput({
             type: 'tool-result',
             id: callId,
             content: toolContent(
                 status === 'error' ? (st.error ?? st.output) : st.output,
             ),
             isError: status === 'error',
-        })
+        }, st.input))
     }
     // Live turns only: a replayed export passes no roster. opencode's live `pending` event carries
     // `input: {}` (the model is still streaming the arguments), so a task row starts off the first

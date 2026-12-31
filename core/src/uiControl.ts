@@ -170,9 +170,12 @@ const pending = new Map<
 const writers = new Map<string, { by: CommandWriter; at: number }>()
 const WRITES_FOR_MS = 60_000
 
+/** Each request of the window for the command keeps it known for longer: a mod may go on for minutes. */
 export function writerOfCommand(reqId: string, now = Date.now()): CommandWriter | undefined {
     const its = writers.get(reqId)
-    return its && now - its.at < WRITES_FOR_MS ? its.by : undefined
+    if (!its || now - its.at >= WRITES_FOR_MS) return undefined
+    its.at = Math.max(its.at, now)
+    return its.by
 }
 
 /** Register (or replace) a window's control socket, keyed by its stable window id (`?w=`). A
@@ -270,7 +273,7 @@ export function sendCommand(
         })
     const reqId = randomUUID()
     if (by) {
-        for (const id of writers.keys()) if (!writerOfCommand(id)) writers.delete(id)
+        for (const [id, { at }] of writers) if (Date.now() - at >= WRITES_FOR_MS) writers.delete(id)
         writers.set(reqId, { by, at: Date.now() })
     }
     return new Promise<UiReply>(resolve => {

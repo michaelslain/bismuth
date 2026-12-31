@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { AsyncResource } from 'node:async_hooks'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { forWriter, lineIn, WRITER_HEADER, type CommandWriter } from '../src/commandWriter'
+import { forRequest, forWriter, lineIn, WRITER_HEADER, type CommandWriter } from '../src/commandWriter'
 import { definitionNotes, definitionNotesDir, noteDefinition, noteDefinitions, noteEdit, notingWrites, stopFollowing, textHash } from '../src/definitionNotes'
 import { moveEntry, writeNote } from '../src/files'
 import { moveWithLinks } from '../src/linkFix/moveLinks'
@@ -36,6 +36,18 @@ test('every change stays apart that a command of its own made, and none of the a
     // once no run goes by it
     stopFollowing(vault, top)
     expect(definitionNotes(vault, 0, top)).toEqual([])
+})
+
+test('what a page saves gives way last, whoever sends requests as one', () => {
+    const [vault, top] = [vaultWith('0'), tempDir('notes-')]
+    const [window, script] = [[7, 8], [9, 1000]].map(pids => ({ line: pids.map(pid => ({ pid, group: pid, startedAt: 1 })) }) as CommandWriter)
+    const page = new Headers({ origin: 'http://localhost:1420' })
+    const save = (n: number, sender: CommandWriter, headers = page) => forRequest('/file', headers, () => undefined, () => noteEdit(vault, PATH, String(n), String(n + 1), undefined, top), sender)
+    const texts = () => definitionNotes(vault, 0, top)[0]!.changes.map(c => c.text)
+    save(0, window!)
+    for (let n = 1; n < 520; n++) save(n, { line: [{ pid: 5000 + n, group: 1, startedAt: 1 }, ...script!.line] }, n % 2 ? page : new Headers())
+    expect(texts().length).toBeLessThanOrEqual(500)
+    expect(texts()).toContain('1')
 })
 
 test('what is no change in the notes is left out, and the rest counts', () => {

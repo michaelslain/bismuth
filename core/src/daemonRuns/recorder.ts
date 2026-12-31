@@ -19,6 +19,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { markRunChanges, type RunChange } from '../aiLines/runLines'
+import { marksPlace, markingAt, type MarksPlace } from '../aiLines/store'
 import { openTreeSnapshots, snapshotsLeaveFolder, type TreeSnapshots } from '../backup'
 import { isProbe } from '../liveWatch'
 import { PLAN_STATE_FILE } from '../planStateFile'
@@ -229,6 +230,8 @@ class Recording {
     private foldCase = false
     /** {@link linkedDaemon} as the run found it: a script of the run can lead the link elsewhere. */
     private linked: string | null = null
+    /** Where the marks of ai's lines were as the run began, for the same reason. */
+    private marksAt: MarksPlace | undefined
     private done: Promise<{ run: string; files: number } | undefined> | null = null
     private readonly dir: string
 
@@ -246,6 +249,7 @@ class Recording {
     async begin(): Promise<'ok' | 'no-repo' | 'failed'> {
         this.foldCase = foldsCase(this.vault)
         this.linked = linkedDaemon(this.vault)
+        this.marksAt = marksPlace(this.vault)
         for (const area of AREAS) {
             const state = await repoState(this.vault, area, this.limitMs)
             if (state === 'none') {
@@ -449,7 +453,10 @@ class Recording {
      *  run waits for it. */
     private mark(changes: RunChange[], trees: string[]): void {
         const { name } = this.record
-        this.marking = this.marking.then(() => markRunChanges(this.vault, name, changes, trees)).catch(e => log('ai lines', e))
+        const at = this.marksAt
+        // the daemon keeps nothing there
+        if (!at) return
+        this.marking = this.marking.then(() => markingAt(at, () => markRunChanges(this.vault, name, changes, trees))).catch(e => log('ai lines', e))
     }
 
     /** Bring every area up to now, and save when that changed the record. `extra` are tool calls

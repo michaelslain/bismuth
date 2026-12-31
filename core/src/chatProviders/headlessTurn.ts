@@ -8,6 +8,7 @@ import { holdTurn, type TurnHold } from '../agentBackends/confinement'
 import { setTurnVault } from '../agentBackends/localModelProbe'
 import type { BackendId } from '../agentBackends/catalog'
 import type { ChatFrame, ChatImage } from '../chat'
+import { endProcessWrites } from '../chat/chatProcessWrites'
 
 export type HeadlessTurn = {
     backend: BackendId
@@ -85,6 +86,7 @@ export function runHeadlessTurn(
                 // best effort
             }
             try {
+                endProcessWrites(chatId)
                 backend.closeChat(chatId)
             } catch {
                 // closing is best effort; the outcome is already decided

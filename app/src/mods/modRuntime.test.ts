@@ -9,6 +9,7 @@ import {
     type ModPermission,
     type WorkerToHost,
 } from '../../../core/src/mods/types'
+import { commandHeaders, forCommand } from '../outsideCommand'
 import {
     createModRuntime,
     type ModClock,
@@ -110,6 +111,10 @@ function setup(initial: ModListEntry[]) {
     const workers: FakeWorker[] = []
     const sources: string[] = []
     const toasts: string[] = []
+    /** Set to what the app saves as a mod has it run a command. */
+    const onRun = { do: () => {} }
+    /** The notes saved, each with the command from outside that it was marked with. */
+    const written: [string, string | undefined][] = []
     const failures: string[] = []
     const faults: { id: string; fault: unknown }[] = []
     const published: { list: ModListEntry[]; c: ModContributions }[] = []
@@ -125,10 +130,10 @@ function setup(initial: ModListEntry[]) {
             },
             modFetch: () => new Promise(r => (hold.fetch = r as never)),
             read: async () => 'text',
-            write: async () => {},
+            write: async (path: string) => void written.push([path, commandHeaders('/file', { path })['X-Bismuth-For']]),
             tree: async () => [],
         } as never,
-        runAppCommand: () => {},
+        runAppCommand: () => onRun.do(),
         openPath: () => {},
         toast: m => toasts.push(m),
         failureToast: m => failures.push(m),
@@ -148,6 +153,8 @@ function setup(initial: ModListEntry[]) {
         workers,
         sources,
         toasts,
+        written,
+        onRun,
         failures,
         faults,
         published,
@@ -377,6 +384,37 @@ describe('faults', () => {
 // ---- host requests, hooks, views ----
 
 describe('requests and hooks', () => {
+    test('what the app saves of the person when a mod closes their pane is not of the command that runs the mod', async () => {
+        const s = await boot(['tidy'], { permissions: ['app'] })
+        const saved: (string | undefined)[] = []
+        s.onRun.do = () => void saved.push(commandHeaders('/file', { path: 'card.md' })['X-Bismuth-For'], commandHeaders('/create', { path: 'made.md' })['X-Bismuth-For'])
+        forCommand('c1', () => s.rt.run('mod:tidy:add'))
+        await flush()
+        s.workers[0]!.say({ t: 'request', req: 1, method: 'app.run', args: ['close-tab'] })
+        await flush()
+        expect(saved).toEqual([undefined, 'c1'])
+    })
+
+    test('a note that a mod saves for a command from outside is marked, while all it does is for that one', async () => {
+        const s = await boot(['tidy'], { permissions: ['notes:write'] })
+        const [w] = s.workers
+        const save = async (path: string) => {
+            w.say({ t: 'request', req: 1, method: 'notes.write', args: [path, 'x'] })
+            await flush()
+        }
+        await save('before.md')
+        forCommand('c1', () => s.rt.run('mod:tidy:add'))
+        await flush()
+        await save('its.md')
+        s.rt.run('mod:tidy:add')
+        await save('either.md')
+        w.say({ t: 'done', call: 1, ok: true, value: undefined })
+        await save('mine.md')
+        w.say({ t: 'done', call: 2, ok: true, value: undefined })
+        await save('after.md')
+        expect(s.written).toEqual([['before.md', undefined], ['its.md', 'c1'], ['either.md', undefined], ['mine.md', undefined], ['after.md', undefined]])
+    })
+
     test('a refused request replies with the error and is not a fault', async () => {
         const s = await boot()
         const w = s.workers[0]

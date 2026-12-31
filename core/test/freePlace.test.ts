@@ -3,7 +3,7 @@ import { closeSync, constants, mkdirSync, readdirSync, readFileSync, realpathSyn
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { isFreePlace } from '../src/freePlace'
-import { blockedWrite, checkOutsideWrite, guardOutsideWrites, settleBlockedWrite, unguardOutsideWrites } from '../src/outsideWrite'
+import { blockedWrite, checkOutsideWrite, findVaultsInside, guardOutsideWrites, settleBlockedWrite, unguardOutsideWrites, vaultsInside } from '../src/outsideWrite'
 import { replaceHere } from '../src/atomicWrite'
 import { atChecked, openAt, writeChecked } from '../src/checkedWrite'
 import { tempDir } from './helpers'
@@ -48,6 +48,23 @@ test('another vault in a temp folder is not free, listed or not', () => {
     guardOutsideWrites({ vaults: [vault], others: [listed] })
     for (const at of [join(other, 'x.md'), join(other, 'sub/x.md')]) expect(() => checkOutsideWrite(at), at).toThrow('outside the vault')
     expect(() => checkOutsideWrite(join(listed, 'x.md'))).toThrow()
+})
+
+test('where a vault inside a listed one keeps its processes is not free, though no list has that vault', () => {
+    const [vault, listed, kept, free] = [folder(), folder(), folder(), folder()]
+    mkdirSync(join(listed, 'Work/inner/.daemon'), { recursive: true })
+    symlinkSync(kept, join(listed, 'Work/inner/.daemon/processes'))
+    const before = process.env.BISMUTH_DAEMON_DIR
+    process.env.BISMUTH_DAEMON_DIR = folder()
+    try {
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([listed]))
+        guardOutsideWrites({ vaults: [vault] })
+        expect(() => checkOutsideWrite(join(free, 'new.md'))).not.toThrow()
+        expect(() => checkOutsideWrite(join(kept, 'new.md'))).toThrow('outside the vault')
+    } finally {
+        if (before === undefined) delete process.env.BISMUTH_DAEMON_DIR
+        else process.env.BISMUTH_DAEMON_DIR = before
+    }
 })
 
 test('a file that somebody makes after the check is not replaced', async () => {
@@ -104,4 +121,22 @@ test('a command writes the file it made again, and one it did not make still ask
     writeFileSync(join(out, 'theirs.md'), 'kept')
     expect(() => writeChecked(join(out, 'theirs.md'), 'b')).toThrow('outside the vault')
     expect(readFileSync(join(out, 'theirs.md'), 'utf8')).toBe('kept')
+})
+
+test('the vaults inside another are known again after a while, with no look that holds up the caller', async () => {
+    const root = folder()
+    mkdirSync(join(root, 'a/one/.daemon'), { recursive: true })
+    for (let i = 0; i < 300; i++) mkdirSync(join(root, `f${i}/x/y`), { recursive: true })
+    expect(vaultsInside([root])).toEqual([join(root, 'a/one')])
+    mkdirSync(join(root, 'a/one/deep/two/.daemon'), { recursive: true })
+    const real = performance.now.bind(performance)
+    performance.now = () => real() + 60_000
+    try {
+        // as of the last look, which is followed by another
+        expect(vaultsInside([root])).toEqual([join(root, 'a/one')])
+        await findVaultsInside([root])
+        expect(vaultsInside([root]).sort()).toEqual([join(root, 'a/one'), join(root, 'a/one/deep/two')])
+    } finally {
+        performance.now = real
+    }
 })

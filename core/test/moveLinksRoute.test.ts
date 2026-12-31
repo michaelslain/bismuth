@@ -2,8 +2,10 @@
 import { afterAll, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { sessions, type ChatSession } from '../src/chat/registry'
 import { OWED_DIR, owe, owedMoves } from '../src/linkFix/owedMoves'
 import { createServer } from '../src/server'
+import { buildDenyPaths } from '../src/visibility'
 import { makeVault, tempDir } from './helpers'
 import { agentFetch, ownerFetch } from './support/ownerFetch'
 import { sweepTempDirs } from './tempDirs'
@@ -81,4 +83,23 @@ test('a refused move answers its error and changes no link', async () => {
         expect(read(vault, 'n.md')).toBe('see [[research/Plan]]\n')
         expect(existsSync(join(vault, 'research/Plan.md'))).toBe(true)
     })
+})
+
+test('an open chat knows that a hidden note moved as soon as it has, before any link follows', async () => {
+    const vault = vaultOf()
+    writeFileSync(join(vault, 'n.md'), 'see [[secret]]\n')
+    // what the vault held as the chat was told, each time
+    const told: [isMoved: boolean, links: string][] = []
+    const session = { id: 'open', cwd: vault, deniedEntries: await buildDenyPaths(vault, 'chat') }
+    Object.defineProperty(session, 'visibilityDirty', { set: () => void told.push([!existsSync(join(vault, 'secret.md')) && existsSync(join(vault, 'kept.md')), read(vault, 'n.md')]) })
+    sessions.set('open', session as unknown as ChatSession)
+    try {
+        await on(vault, async move => {
+            expect((await move(ownerFetch, 'secret.md', 'kept.md')).status).toBe(200)
+            expect(told[0]).toEqual([true, 'see [[secret]]\n'])
+            expect(read(vault, 'n.md')).toBe('see [[kept]]\n')
+        })
+    } finally {
+        sessions.delete('open')
+    }
 })

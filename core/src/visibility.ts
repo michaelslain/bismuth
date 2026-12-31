@@ -3870,7 +3870,7 @@ export function machineDenyPaths(): string[] {
             ...['vault-vectors', 'chat-vectors', 'recall', 'cluster-names'].map(dir => bismuthHome('cache', dir)),
             layoutCacheDir(),
             process.env.BISMUTH_GCAL_DIR || bismuthHome('gcal'),
-            ...['held-definitions', 'definition-notes', 'started-processes'].map(dir => join(process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon'), dir)),
+            ...['held-definitions', 'held-processes', 'definition-notes', 'started-processes'].map(dir => join(process.env.BISMUTH_DAEMON_DIR || bismuthHome('daemon'), dir)),
             bismuthHome('doctor-backups'),
             bismuthHome('logs', 'app-errors.jsonl'),
             bismuthHome('moves'),

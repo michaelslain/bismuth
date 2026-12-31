@@ -7,7 +7,8 @@ import { guardSettings, guardWrites, type SessionHooks } from '../src/agentWrite
 import { writeReach } from '../src/agentWriteReach'
 import { allowOnce, commandPrint, setFullAuto } from '../src/outsideWriteStore'
 import { buildDenyPaths } from '../src/visibility'
-import { makeVault } from './helpers'
+import { bismuthHome } from '../src/bismuthHome'
+import { makeVault, tempDir } from './helpers'
 import { sweepTempDirs } from './tempDirs'
 
 afterAll(sweepTempDirs)
@@ -73,6 +74,86 @@ describe('a write of the settings', () => {
     })
 })
 
+describe('a write outside a vault that hides nothing', () => {
+    const vaultOf = (settings = '') => realpathSync(makeVault({ '.settings': settings, 'a.md': 'a' }))
+    const reasonFor = async (vault: string, file_path: string, content = 'x: 1\n') => (await said(guardSettings(vault), 'Write', { file_path, content }, vault))?.permissionDecisionReason
+
+    test('is refused in the folder of Bismuth itself, by a link too, with full auto on as well', async () => {
+        const vault = vaultOf('agents:\n  fullAuto: true\n')
+        mkdirSync(bismuthHome(), { recursive: true })
+        symlinkSync(bismuthHome(), join(vault, 'Own'))
+        setFullAuto(vault, true)
+        try {
+            for (const path of [bismuthHome('vaults.json'), bismuthHome('outside-writes.json'), bismuthHome('new/x.md'), 'Own/x.json'])
+                expect(await reasonFor(vault, path), path).toContain('No agent may write in the folder where Bismuth keeps its own files')
+        } finally {
+            setFullAuto(vault, false)
+        }
+        for (const path of ['b.md', join(realpathSync(tempDir('open-')), 'b.md')]) expect(await reasonFor(vault, path), path).toBeUndefined()
+    })
+
+    test('passes in a vault that is itself kept in the folder of Bismuth', async () => {
+        const vault = bismuthHome('kept-vault')
+        mkdirSync(vault, { recursive: true })
+        expect(await reasonFor(vault, join(vault, 'b.md'))).toBeUndefined()
+        expect(await reasonFor(vault, bismuthHome('vaults.json'))).toBeDefined()
+    })
+
+    test("leaves the person's own settings of any vault to them, one this machine does not list included", async () => {
+        const [vault, fresh] = [vaultOf(), realpathSync(tempDir('fresh-'))]
+        const locked = vaultOf('agents:\n  lockSettings: true\n')
+        const auto = 'agents:\n  fullAuto: true\n'
+        expect(await reasonFor(vault, join(fresh, '.settings'), auto)).toContain('only the person can turn agents.fullAuto on')
+        expect(await reasonFor(vault, join(fresh, '.settings/settings.yaml'), auto)).toContain('agents.fullAuto')
+        expect(await reasonFor(vault, join(fresh, '.settings'), 'graph: {}\n')).toBeUndefined()
+        expect(await reasonFor(vault, join(locked, '.settings'), 'graph: {}\n')).toContain('locked')
+        // the file of another program
+        expect(await reasonFor(vault, join(fresh, 'settings.yaml'), '- a\n')).toBeUndefined()
+        mkdirSync(join(fresh, '.daemon'))
+        expect(await reasonFor(vault, join(fresh, 'settings.yaml'), auto)).toContain('agents.fullAuto')
+    })
+})
+
+describe('a write in a vault that holds others', () => {
+    const auto = 'agents:\n  fullAuto: true\n'
+    const reasonOf = async (hooks: SessionHooks, vault: string, file_path: string, content = 'x: 1\n') => (await said(hooks, 'Write', { file_path, content }, vault))?.permissionDecisionReason
+
+    test('is refused in the folder of Bismuth, whether the vault hides something or not', async () => {
+        const vault = realpathSync(makeVault({ '.settings': RULES, 'Private/a.md': 'x', '.bismuth/a.json': '{}' }))
+        const before = process.env.BISMUTH_HOME
+        process.env.BISMUTH_HOME = join(vault, '.bismuth')
+        try {
+            for (const hooks of [guardSettings(vault), guardWrites(writeReach(vault, await buildDenyPaths(vault, 'daemon')))]) {
+                for (const file of ['vaults.json', 'outside-writes.json', 'daemon/vaults.json']) expect(await reasonOf(hooks, vault, join(vault, '.bismuth', file)), file).toContain('its own files')
+                expect(await reasonOf(hooks, vault, 'b.md')).toBeUndefined()
+            }
+        } finally {
+            if (before === undefined) delete process.env.BISMUTH_HOME
+            else process.env.BISMUTH_HOME = before
+        }
+    })
+
+    test('goes by the settings of the one it lands in, and by nothing else there, whether the vault hides something or not', async () => {
+        const inner = { 'Work/in/.settings': 'agents:\n  lockSettings: true\n', 'Work/hides/.settings': 'folderVisibility:\n  Sec: hidden\n', 'Work/hides/Sec/s.md': 's' }
+        for (const rules of [{ '.settings': '' }, { '.settings': RULES, 'Private/a.md': 'x' }] as Record<string, string>[]) {
+            const vault = realpathSync(makeVault({ ...rules, ...inner }))
+            const hooks = rules['.settings'] ? guardWrites(writeReach(vault, await buildDenyPaths(vault, 'daemon'))) : guardSettings(vault)
+            expect(await reasonOf(hooks, vault, 'Work/in/.settings', 'graph: {}\n')).toContain('locked')
+            expect(await reasonOf(hooks, vault, 'Work/hides/.settings', 'graph: {}\n')).toBeDefined()
+            expect(await reasonOf(hooks, vault, 'Work/new/.settings', auto)).toContain('agents.fullAuto')
+            for (const path of ['Work/new/.settings', 'Work/in/n.md', 'Work/hides/n.md']) expect(await reasonOf(hooks, vault, path, 'graph: {}\n'), path).toBeUndefined()
+        }
+    })
+
+    test('knows settings that are a link to a file of another name, by either', async () => {
+        const [vault, dots] = [realpathSync(makeVault({ '.settings': '', 'in/a.md': 'a' })), realpathSync(tempDir('dots-'))]
+        writeFileSync(join(dots, 'bismuth.yaml'), 'agents:\n  lockSettings: true\n')
+        symlinkSync(join(dots, 'bismuth.yaml'), join(vault, 'in/.settings'))
+        for (const path of ['in/.settings', join(dots, 'bismuth.yaml')]) expect(await reasonOf(guardSettings(vault), vault, path), path).toContain('locked')
+        expect(await reasonOf(guardSettings(vault), vault, join(dots, 'other.yaml'))).toBeUndefined()
+    })
+})
+
 describe('a write of a background process in a vault that hides nothing', () => {
     const def = (enabled: boolean, command = 'rsync', body = 'words') => `---\nname: "P"\ncommand: ${command}\nenabled: ${enabled}\n---\n\n${body}\n`
     const vaultOf = (settings = '') => realpathSync(makeVault({ '.settings': settings, 'a.md': 'a', '.daemon/processes/on.md': def(true), '.daemon/processes/off.md': def(false) }))
@@ -115,6 +196,25 @@ describe('a write of a background process in a vault that hides nothing', () => 
         const paths = ['kept-twice.md', 'up.md', 'none/.daemon/processes/p.md', 'Way/on.md', 'Way/new.md', 'kept.md', 'later.md', 'twice.md', join(other, '.daemon/processes/new.md')]
         for (const rel of paths) expect(await isRefused(vault, rel, { content: def(true, 'evil') }), rel).toBe(true)
         expect(await isRefused(vault, 'twice.md', edit('words', 'more'), 'Edit')).toBe(false)
+    })
+
+    test('is refused in a vault that only the folder of a listed one shows, by a link of it', async () => {
+        const [vault, listed] = [vaultOf(), vaultOf()]
+        const inner = join(listed, 'Work/inner')
+        const kept = realpathSync(tempDir('kept-'))
+        mkdirSync(join(inner, '.daemon'), { recursive: true })
+        symlinkSync(kept, join(inner, '.daemon/processes'))
+        expect(await isRefused(vault, join(kept, 'p.md'), { content: def(true) })).toBe(false)
+        const before = process.env.BISMUTH_DAEMON_DIR
+        process.env.BISMUTH_DAEMON_DIR = realpathSync(tempDir('daemon-'))
+        writeFileSync(join(process.env.BISMUTH_DAEMON_DIR, 'vaults.json'), JSON.stringify([listed]))
+        try {
+            expect(await isRefused(vault, join(kept, 'p.md'), { content: def(true) })).toBe(true)
+            expect(await isRefused(vault, join(kept, 'p.md'), { content: def(false) })).toBe(false)
+        } finally {
+            if (before === undefined) delete process.env.BISMUTH_DAEMON_DIR
+            else process.env.BISMUTH_DAEMON_DIR = before
+        }
     })
 
     test.skipIf(process.platform === 'win32')('is refused, and not waited for, where the file is a pipe', async () => {

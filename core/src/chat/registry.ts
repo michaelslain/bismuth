@@ -110,6 +110,8 @@ export function makeInputQueue(): InputQueue {
 
 export interface ChatSession {
     id: string
+    /** Its file tools are checked before they write (chatProviders/sessionSink.ts). */
+    checksWrites: true
     /** The vault dir; the query()'s cwd so `claude` operates against the user's notes. */
     cwd: string
     /** CHAT_LINE_REF_NOTE when the vault's editor shows line numbers, else '' — read once per

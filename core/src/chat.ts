@@ -549,6 +549,7 @@ async function createSession(
     const input = makeInputQueue()
     const session: ChatSession = {
         id: chatId,
+        checksWrites: true,
         cwd,
         lineRefNote: await chatLineRefNoteFor(cwd),
         input,

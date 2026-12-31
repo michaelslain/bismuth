@@ -9,6 +9,7 @@ import { readPlainSync } from '@bismuth/memory'
 import { isOnIn, parseFrontmatter, processSettings } from './definitionHead'
 import { findVaultRoot } from './findVaultRoot'
 import { fullAutoOf } from './fullAuto'
+import { findVaultsInside, vaultsInside } from './outsideWrite'
 import { textAfter } from './toolEdit'
 import { readRegisteredVaultRoots } from './vaultRegistry'
 import { leadsTo, normalizeForCompare } from './visibility'
@@ -28,10 +29,21 @@ const orUndefined = <T>(look: () => T): T | undefined => {
     }
 }
 
-/** The vaults whose process a write to `place` may change. A list of them that cannot be read leaves the two that are known
- *  without it. */
+/** `vault` and those this machine lists. A list that cannot be read leaves what is known without it. */
+const knownVaults = (vault: string): string[] => Array.from(new Set([vault, ...(orUndefined(() => readRegisteredVaultRoots()) ?? [])]))
+
+/** `vault`, those this machine lists, and those inside any of them. */
+export const processVaults = (vault: string): string[] => {
+    const known = knownVaults(vault)
+    return Array.from(new Set([...known, ...vaultsInside(known)]))
+}
+
+/** Has {@link processVaults} know the vaults inside others as they are now, while other work goes on. */
+export const findProcessVaults = (vault: string): Promise<void> => findVaultsInside(knownVaults(vault))
+
+/** The vaults whose process a write to `place` may change. */
 const vaultsNear = (place: string, vault: string): string[] =>
-    Array.from(new Set([vault, findVaultRoot(dirname(place)) ?? vault, ...namedVault(place), ...(orUndefined(() => readRegisteredVaultRoots()) ?? [])]))
+    Array.from(new Set([vault, findVaultRoot(dirname(place)) ?? vault, ...namedVault(place), ...processVaults(vault)]))
 
 /** The folder whose process `place` is by its name alone: it may be made a vault later. */
 const namedVault = (place: string): string[] => (/[\\/]\.daemon[\\/]processes[\\/][^\\/]+$/i.test(place) ? [dirname(dirname(dirname(place)))] : [])
@@ -51,7 +63,7 @@ function definesProcess(place: string, root: string): boolean {
 }
 
 /** Whether the daemon runs something by a definition that reads `text`. */
-const runs = (text: string): boolean => isOnIn(text) && !!parseFrontmatter(text).frontmatter.command
+export const runs = (text: string): boolean => isOnIn(text) && !!parseFrontmatter(text).frontmatter.command
 
 /** Why a call of the file tool `tool`, which writes at one of `places` (agentWriteReach.ts, `placesByName`), is refused for
  *  a background process, or undefined. With full auto on in the vault of the process, nothing is. */

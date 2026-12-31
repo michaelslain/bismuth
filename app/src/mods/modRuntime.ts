@@ -23,6 +23,7 @@ import { iconLibraryState, loadIconLibrary } from '../icons/iconLibrary'
 import { isIconName } from '../icons/registry'
 import { isPlainPath } from './modOpenPath'
 import { callHost } from './hostApi'
+import { commandNow, forCommand, forModCommand } from '../outsideCommand'
 import type { NoteEvent } from './noteEvents'
 import { workerSource } from './workerBootstrap'
 
@@ -61,7 +62,8 @@ export type ModRuntime = ModViewSource & {
 /** One thing the host is waiting on a worker for. The clock for it stops while the host serves
  *  the mod's own requests: `pausedAt` is the mod's paused total when the wait began. */
 type Wait = { start: number; pausedAt: number; during: string }
-type Call = { resolve(v: unknown): void; reject(e: Error): void; wait: Wait }
+/** `by`: the command from outside that had it made (outsideCommand.ts). */
+type Call = { resolve(v: unknown): void; reject(e: Error): void; wait: Wait; by?: string }
 type Running = {
     id: string
     entry: ModListEntry
@@ -233,7 +235,7 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
     ): Promise<unknown> {
         return new Promise((resolve, reject) => {
             const id = ++m.callSeq
-            m.calls.set(id, { resolve, reject, wait: newWait(m, during) })
+            m.calls.set(id, { resolve, reject, wait: newWait(m, during), by: commandNow() })
             send(m, build(id))
         })
     }
@@ -244,18 +246,20 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
         }
     }
 
+    /** The command from outside that the mod works for: a request does not say which call it is for, so that is told only while
+     *  all that go on are of one command. */
+    function commandOf(m: Running): string | undefined {
+        const all = new Set(Array.from(m.calls.values(), c => c.by))
+        return all.size === 1 ? [...all][0] : undefined
+    }
+
     function serve(m: Running, msg: Extract<WorkerToHost, { t: 'request' }>): void {
         const now = clock.now()
         if (m.serving++ === 0) m.pauseStart = now
-        callHost(
-            {
-                manifest: m.manifest,
-                deps,
-                refresh: viewId => fireRefresh(m.id, viewId),
-            },
-            msg.method,
-            msg.args,
-        )
+        const ctx = { manifest: m.manifest, deps, refresh: (viewId?: string) => fireRefresh(m.id, viewId) }
+        // anything but a note that the mod writes may have the app save what the person typed
+        const forIt = msg.method === 'notes.write' ? forModCommand : forCommand
+        forIt(commandOf(m), () => callHost(ctx, msg.method, msg.args))
             .then(
                 value => ({ t: 'reply', req: msg.req, ok: true, value }) as const,
                 e => ({ t: 'reply', req: msg.req, ok: false, error: message(e) }) as const,

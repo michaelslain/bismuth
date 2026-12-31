@@ -202,7 +202,7 @@ Every `settings` subcommand is in the [CLI reference](../cli/reference.md).
 ## What may an agent change in the settings?
 
 An AI session may change every setting of a vault, hidden notes or not, with `bismuth settings set` and `unset`, `folder-visibility`, `folder-icon` or its file tools on `.settings`.
-Only these changes are refused:
+Only these changes are refused, in the settings of any vault:
 
 | Refused change | Why |
 |---|---|
@@ -256,7 +256,7 @@ bismuth link-writes allow ~/Documents/Trips  # a folder or file outside it
 bismuth link-writes forget ~/Documents/Archive
 ```
 
-This covers `bismuth` commands and the memory tools, and in a vault with hidden notes the file tools of a Claude Code session (`Write`, `Edit`, `NotebookEdit`). A shell is held by its own permission mode and [sandbox](visibility-enforcement.md).
+This covers `bismuth` commands and the memory tools, and in a vault with hidden notes the file tools of a Claude Code session (`Write`, `Edit`, `NotebookEdit`). In a vault without hidden notes those tools write anywhere but in Bismuth's own folder, a [background process](../daemon/crons-and-processes.md#when-an-agent-changes-a-background-process) that is on, and [the settings that only you change](#what-may-an-agent-change-in-the-settings). A shell is held by its own permission mode and [sandbox](visibility-enforcement.md).
 
 For a file tool:
 

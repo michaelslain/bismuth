@@ -420,24 +420,97 @@ function daemonLinks(root: string): string[] {
     return found
 }
 
-/** The vaults in the vault at `root`, by the files that make one: this machine may not list them. */
-function innerVaults(root: string): string[] {
+/** Looks for the vaults in the vault at `root`, by the files that make one: this machine may not list them. One folder for each
+ *  step, those near the top first, each by `entries`. */
+function* innerWalk(root: string, entries = entriesIn): Generator<undefined, string[], undefined> {
     const found: string[] = []
-    const look = (dir: string) => {
-        for (const e of entriesIn(dir)) {
+    const dirs = [root]
+    // it grows as it goes
+    for (const dir of dirs) {
+        for (const e of entries(dir)) {
             if (e.name.startsWith('.') || e.name === 'node_modules' || !e.isDirectory()) continue
             const path = join(dir, e.name)
             if (['.daemon', ...AGENT_PROTECTED_PATHS].some(p => entryAt(join(path, p)))) found.push(path)
-            look(path)
+            if (dirs.length < MOST_FOLDERS || entries === entriesIn) dirs.push(path)
+            else if (!cut.has(root)) {
+                cut.add(root)
+                console.error(`[vaults] ${root} has more than ${MOST_FOLDERS} folders: a vault deep inside it that is not in the list of vaults may be missed`)
+            }
         }
+        yield
     }
-    look(root)
     return found
 }
 
-/** What the vaults inside those of this process keep behind a link, and the daemon of any vault in `kept`. */
+/** Every step of `walk`, one after the other. */
+function walked<T>(walk: Generator<undefined, T, undefined>): T {
+    for (;;) {
+        const step = walk.next()
+        if (step.done) return step.value
+    }
+}
+
+/** How long the vaults found in one are taken for all there are, and how many folders of it are looked in: a check must not
+ *  hold up what has nothing to do with that vault. */
+const INNER_MS = 10_000
+const MOST_FOLDERS = 20_000
+
+const inside = new Map<string, { at: number; found: string[] }>()
+/** The looks that go on beside other work, and the vaults too large to look through. */
+const looking = new Map<string, Promise<void>>()
+const cut = new Set<string>()
+
+/** As long as such a look goes on before other work gets its turn. */
+const SLICE_MS = 5
+
+/** {@link entriesIn}, empty for any folder that does not answer: one on a drive that is away stops no write elsewhere. */
+function entriesOrNone(dir: string): Dirent[] {
+    try {
+        return entriesIn(dir)
+    } catch {
+        return []
+    }
+}
+
+const isFresh = (root: string): boolean => performance.now() - (inside.get(root)?.at ?? -Infinity) < INNER_MS
+
+async function lookInside(root: string): Promise<void> {
+    const walk = innerWalk(root, entriesOrNone)
+    for (let until = performance.now() + SLICE_MS; ; ) {
+        const step = walk.next()
+        if (step.done) return void inside.set(root, { at: performance.now(), found: step.value })
+        if (performance.now() < until) continue
+        await new Promise<void>(done => void setImmediate(done))
+        until = performance.now() + SLICE_MS
+    }
+}
+
+/** Has {@link vaultsInside} know the vaults in those of `roots` as they are now, while other work goes on. */
+export async function findVaultsInside(roots: string[]): Promise<void> {
+    await Promise.all(
+        roots.filter(root => !isFresh(root)).map(root => {
+            const its = looking.get(root) ?? lookInside(root).finally(() => looking.delete(root))
+            looking.set(root, its)
+            return its
+        }),
+    )
+}
+
+/** The vaults in each vault of `roots`, whichever the machine lists, as of the last look, which is followed by another once it is
+ *  old. What cannot be looked in is passed over. */
+export function vaultsInside(roots: string[]): string[] {
+    void findVaultsInside(roots.filter(root => inside.has(root))).catch(() => {})
+    return roots.flatMap(root => {
+        const found = inside.get(root)?.found ?? walked(innerWalk(root, entriesOrNone))
+        if (!inside.has(root)) inside.set(root, { at: performance.now(), found })
+        return found
+    })
+}
+
+/** What the vaults inside those in `kept` keep behind a link, and the daemon of any vault in `kept`. */
 function placesBehindLinks(kept: Kept[]): string[] {
-    const inner = guard!.roots.filter(r => kept.some(k => k.root === r)).flatMap(innerVaults)
+    const isOwn = ({ root }: Kept) => guard!.roots.includes(root)
+    const inner = [...kept.filter(isOwn).flatMap(k => walked(innerWalk(k.root))), ...vaultsInside(kept.filter(k => !isOwn(k)).map(k => k.root))]
     const ofInner = (vault: string): string[] => {
         try {
             return [...KEPT_BY_DAEMON.map(f => follow(join(vault, f)) ?? join(vault, f)), ...keptOf(vault).places]
@@ -452,7 +525,7 @@ function placesBehindLinks(kept: Kept[]): string[] {
 const behindLinks = new WeakMap<Kept[], string[]>()
 
 /** Whether a new file at `landing`, where one needs no yes, would be in what a daemon goes by after all: behind any link in
- *  the `.daemon` of a vault, one in a vault of this process that is not in `kept` included. */
+ *  the `.daemon` of a vault, one inside another vault, which `kept` does not hold, included. */
 function isBehindDaemon(landing: string, kept: Kept[]): boolean {
     const places = behindLinks.get(kept) ?? placesBehindLinks(kept)
     behindLinks.set(kept, places)
@@ -509,12 +582,17 @@ function takeYes(vault: string): void {
     for (const landing of takeOnce(vault, commandPrint(guard.command()))) guard.allowed.add(landing)
 }
 
-/** Before an agent's command changes a background process: throws until the person has said yes to `change`. Nothing in
+/** How an agent's change of a background process was let through: the person was `asked` and saw its text, or they turned
+ *  `fullAuto` on and saw nothing of it. */
+export type LetThrough = 'asked' | 'fullAuto'
+
+/** Before an agent's command changes a background process: throws until the person has said yes to `change`. Undefined in
  *  a process that works for the person. */
-export function checkProcessChange(change: ProcessChange): void {
-    if (!guard) return
+export function checkProcessChange(change: ProcessChange): LetThrough | undefined {
+    if (!guard) return undefined
     takeYes(change.vault)
-    if (guard.allowed.has(change.landing) || fullAutoOf(change.vault) === 'on') return
+    if (guard.allowed.has(change.landing)) return 'asked'
+    if (fullAutoOf(change.vault) === 'on') return 'fullAuto'
     block(change)
     throw createError('ASKS_FIRST', `refused: "${change.path}" is a background process, and only the person can allow an agent to change it`, 403)
 }

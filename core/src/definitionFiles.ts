@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { readPlainSync } from '@bismuth/memory'
 import { AppError } from './error'
 import { parseFrontmatter } from './frontmatter'
-import { checkProcessChange, worksForAgent, type ProcessAction, type ProcessChange } from './outsideWrite'
+import { checkProcessChange, worksForAgent, type LetThrough, type ProcessAction, type ProcessChange } from './outsideWrite'
 import { processChange } from './processChange'
 import { frontmatterVisibility, leadsTo, normalizeForCompare } from './visibility'
 
@@ -99,10 +99,9 @@ export const definitionText = (subdir: 'crons' | 'processes', name: string, fron
 
 export const processTemplate = (name: string) => [`name: ${JSON.stringify(name.trim())}`, `command: echo`, `args: ["replace me"]`, `enabled: false`]
 
-/** Has an agent ask before it changes the process `name`, whose file `base` reads `text`. */
-export function askFirst(home: string, action: ProcessAction, name: string, base: string, text: string): void {
-    if (worksForAgent()) checkProcessChange(processChange(dirname(home), { action, name, base, text }))
-}
+/** Has an agent ask before it changes the process `name`, whose file `base` reads `text`. Returns what let it through. */
+export const askFirst = (home: string, action: ProcessAction, name: string, base: string, text: string): LetThrough | undefined =>
+    worksForAgent() ? checkProcessChange(processChange(dirname(home), { action, name, base, text })) : undefined
 
 /** The change of a process as {@link askFirst} asks for it, worked out from what is there now. Throws where the command
  *  would fail too. */

@@ -89,6 +89,9 @@ import { startGcalTicker } from './server/gcalTicker'
 import { handleUpgrade, createWebsocketHandlers, type WsData, type WsDeps } from './server/websocket'
 import { dispatchRoute } from './server/dispatch'
 import { forRequest } from './commandWriter'
+import { putBackLeft } from './chat/chatProcessWrites'
+import { inOrder, writerOfConnection } from './connectionWriter'
+import { findProcessVaults } from './processWriteGuard'
 import { writerOfCommand } from './uiControl'
 import { MOD_FETCH_HEADER } from './mods/modFetch'
 import { runStandalone } from './server/cli'
@@ -773,6 +776,9 @@ export function createServer(cfg: CoreConfig) {
         appConfig: () => appConfig,
         effectiveMemoryDir,
     }
+    putBackLeft()
+    void findProcessVaults(cfg.vault).catch(() => {})
+    const answered = inOrder()
     const server = Bun.serve<WsData>({
         port: cfg.port ?? 4321,
         // Loopback only: every client (the app, the CLI, the relay, the Tauri shell) runs on this
@@ -813,7 +819,10 @@ export function createServer(cfg: CoreConfig) {
             const channel = requestChannel(req)
             const answer = () => dispatchRoute(req, url, cfg, routes, mutatingRoutes)
             if (channel !== 'owner') return writingAs({ by: channel === 'daemon' ? 'daemon' : 'chat' }, answer)
-            return forRequest(url.pathname, req.headers, writerOfCommand, answer)
+            if (req.method === 'GET') return forRequest(url.pathname, req.headers, writerOfCommand, answer)
+            const from = server.requestIP(req)?.port
+            const find = async () => (from === undefined || server.port === undefined ? undefined : writerOfConnection(from, server.port))
+            return answered(cfg.vault, find, sender => forRequest(url.pathname, req.headers, writerOfCommand, answer, sender))
         },
 
         websocket: createWebsocketHandlers(wsDeps),

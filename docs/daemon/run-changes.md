@@ -21,7 +21,7 @@ Click a finished run's row in the log to unfold it.
 
 - A file's row ends with the lines added and removed, after `new` for a file the run created or `deleted` for one it removed.
 - Click a file's row to read its diff. Green lines were added and red lines removed. `open plan.md` under the diff opens the file.
-- `also changed while it ran // not put back` lists files that changed during the run through your own edits in the app, through your own `bismuth` commands, or through another run. They are never part of a put back.
+- `also changed while it ran // not put back` lists files that changed during the run through your own edits in the app, through your own `bismuth` commands, or through another run. They are never part of a put back. What a script of the run has the app write, by a `bismuth app` command or a request to the app's server, is the run's.
 - A file that is not text, such as an image, shows `not text // no preview`. It can be put back like any other.
 - A long diff ends with `the rest is not shown // open the file`.
 - `some changes could not be recorded` means git failed or was too slow at some point of the run. What is listed can still be put back.
@@ -68,7 +68,7 @@ In any vault, only you can put back a run that changed settings, a cron or a ser
 - Text you type to the daemon in its chat. Chat sessions are not runs.
 - A symlink's change is listed under `also changed while it ran` and never put back.
 
-While a run's shell command is open, a save from another program (a different editor, a sync client) cannot be told from the command's own work, so it counts as the run's. Saves made in Bismuth are always told apart, and so are what you write with a `bismuth` command and a chat's edits: a file a chat writes is the chat's, and while a chat runs a shell command, nothing changed then counts as the run's. When two runs have shell commands open at once, a file changed then is listed in both. A cron or process file that the daemon [puts back](crons-and-processes.md#what-a-cron-session-cannot-change) while the run goes on is not listed. `redo` restores anything a put back took with it.
+While a run's shell command is open, a save from another program (a different editor, a sync client) cannot be told from the command's own work, so it counts as the run's. A file that both you and that command write is listed as yours. Saves made in Bismuth are always told apart, and so are what you write with a `bismuth` command and a chat's edits: a file a chat writes is the chat's, and while a chat runs a shell command, nothing changed then counts as the run's. When two runs have shell commands open at once, a file changed then is listed in both. A cron or process file that the daemon [puts back](crons-and-processes.md#what-a-cron-session-cannot-change) while the run goes on is not listed. `redo` restores anything a put back took with it.
 
 Records are deleted with the activity log after 30 days, or kept for good with [`daemon.keepLogs`](storage.md#keep-every-log-with-daemonkeeplogs).
 
@@ -96,4 +96,4 @@ A record is `.daemon/logs/runs/<id>.json` (`RunRecord` in `types.ts`): the run's
 
 `undoRun` in `undo.ts` reverses a file's edits newest first. A file still at the run's result becomes what it was before; one that differs is merged three ways, and a conflict leaves the whole file. The bytes being replaced are stored as blobs and the plan is written to `undone` before the first file changes, so a put back that is cut short is finished by running it again. Each file is noted in `<id>.done` once it is written, both ends of a move together, and the next try passes over it; a line that is cut off, or of an older put back, counts for nothing, and the file is then checked as any other. A file's ink and companion note travel with it when it is renamed back and are never replaced. `redoRun` is the same reversal over `undone.files`.
 
-Source: `core/src/daemonRuns/{types,recorder,userWrites,store,view,undo,writePaths,hiddenFiles}.ts`, `core/src/{backup,commandWriter}.ts`, `core/src/routes/{daemon,ownerWrite}.ts`, `daemon/src/daemon/{runHooks,commandOrigin}.ts`, `daemon/src/lib/activityLog.ts`, `cli/src/commands/daemon.ts`, `cli/src/ownWrites.ts`, `app/src/daemon/{RunChanges,DaemonLogRow,runChangesText,daemonRunStore}.ts*`, `app/src/ui/DiffView.tsx`
+Source: `core/src/daemonRuns/{types,recorder,userWrites,store,view,undo,writePaths,hiddenFiles}.ts`, `core/src/{backup,commandWriter,connectionWriter}.ts`, `core/src/routes/{daemon,ownerWrite}.ts`, `daemon/src/daemon/{runHooks,commandOrigin}.ts`, `daemon/src/lib/activityLog.ts`, `cli/src/commands/daemon.ts`, `cli/src/ownWrites.ts`, `app/src/daemon/{RunChanges,DaemonLogRow,runChangesText,daemonRunStore}.ts*`, `app/src/ui/DiffView.tsx`

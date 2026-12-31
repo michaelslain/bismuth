@@ -44,7 +44,7 @@ function fileOf(vault: string, input: unknown): string | null {
     return vaultSpellings(vault, resolve(vault, p))[0] ?? null
 }
 
-function readOnly(frame: Extract<ChatFrame, { type: 'tool-use' }>): boolean {
+export function isReadOnlyTool(frame: Extract<ChatFrame, { type: 'tool-use' }>): boolean {
     return READ_ONLY.has(frame.name.toLowerCase()) || (frame.kind !== undefined && READ_ONLY.has(frame.kind.toLowerCase()))
 }
 
@@ -60,7 +60,7 @@ export function endChatToolWrites(session: object): void {
 export function noteChatToolWrite(session: object, vault: string | undefined, frame: ChatFrame): void {
     if (!vault) return
     if (frame.type === 'tool-use') {
-        if (readOnly(frame)) return
+        if (isReadOnlyTool(frame)) return
         const file = fileOf(vault, frame.input)
         if (file === null) return
         let calls = open.get(session)

@@ -11,6 +11,7 @@
 // untrusted `unknown` and degrades to an empty/neutral result rather than throwing — a field
 // present in one SDK generation and absent in another must never crash a turn.
 import type { ChatFrame } from '../../chat'
+import { withInput } from '../../chat/toolInputs'
 
 // ── JSON-RPC 2.0 envelope ─────────────────────────────────────────────────────────────────────
 
@@ -574,6 +575,14 @@ export function toolCallContentText(content: unknown): string {
     return parts.join('\n')
 }
 
+/** What a ToolCall says of the files it writes, wherever ACP has it. */
+const placesOf = ({ rawInput, locations, content, kind }: { rawInput?: unknown; locations?: unknown; content?: unknown; kind?: unknown }) => ({
+    ...(rawInput !== undefined && { rawInput }),
+    ...(Array.isArray(locations) && { locations }),
+    ...(Array.isArray(content) && { diffs: content.filter(c => (c as { type?: unknown } | null)?.type === 'diff').map(c => ({ path: (c as { path?: unknown }).path })) }),
+    ...(typeof kind === 'string' && { kind }),
+})
+
 /**
  * Build a `tool-use` frame's `input` from a ToolCall.
  *
@@ -768,14 +777,14 @@ export function translateSessionUpdate(
                 !state.toolsResolved.has(id)
             ) {
                 state.toolsResolved.add(id)
-                frames.push({
+                frames.push(withInput({
                     type: 'tool-result',
                     id,
                     content:
                         toolResultText(u.content, u.rawOutput) ||
                         (state.toolOutput.get(id) ?? ''),
                     isError: status === 'failed' || terminalExitFailed(u),
-                })
+                }, placesOf(u)))
             }
             return frames
         }
@@ -791,14 +800,14 @@ export function translateSessionUpdate(
             if (state.toolsResolved.has(id)) return [] // never double-resolve a chip
             state.toolsResolved.add(id)
             return [
-                {
+                withInput({
                     type: 'tool-result',
                     id,
                     content:
                         toolResultText(u.content, u.rawOutput) ||
                         (state.toolOutput.get(id) ?? ''),
                     isError: status === 'failed' || terminalExitFailed(u),
-                },
+                }, placesOf(u)),
             ]
         }
 

@@ -11,6 +11,7 @@
 // parameterized over the session object via structural typing, so each provider keeps its own
 // registry + provider-specific teardown (closeChat) at the call site.
 import type { ChatFrame, ChatImage, ChatSink } from '../chat'
+import { checkProcessWrites, endProcessWrites, rememberProcesses } from '../chat/chatProcessWrites'
 import { noteChatToolWrite } from '../chat/chatToolWrites'
 
 /** Cap on frames buffered while detached — enough for any realistic turn's tail. A runaway turn
@@ -25,6 +26,8 @@ export const MAX_BUFFERED_FRAMES = 2000
  *  (chat.ts's ChatSession, opencode/opencode.ts's OpencodeSession, the ACP driver's session, codex/driver.ts's
  *  session) satisfies it structurally, so each provider passes its own session object. */
 export interface SessionSink {
+    /** Each write of its file tools is checked before it is made (agentWriteGuard.ts). */
+    checksWrites?: true
     sink: ChatSink
     detached: boolean
     buffer: ChatFrame[]
@@ -57,6 +60,7 @@ export type LiveTranscript = {
  *  pushed, so a long outage keeps the most recent tail (where result/done/permission live) instead
  *  of a stale head. */
 export function emit(session: SessionSink, frame: ChatFrame): void {
+    checkProcessWrites(session, frame)
     // a chat's write while a daemon run records is the user's, not the run's (chat/chatToolWrites.ts)
     noteChatToolWrite(session, (session as { cwd?: string }).cwd, frame)
     if (isTranscriptFrame(frame)) recordFrame(session, frame)
@@ -220,6 +224,7 @@ export function scheduleSessionClose(
             return
         }
         s.closeTimer = undefined
+        endProcessWrites((s as { id?: string }).id)
         close()
     }, ms)
 }
@@ -274,6 +279,7 @@ export function recordUserMessage(
     images?: ChatImage[],
     id?: string,
 ): void {
+    rememberProcesses(s)
     recordFrame(s, {
         type: 'user-message',
         text,

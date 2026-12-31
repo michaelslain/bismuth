@@ -34,6 +34,7 @@ export function askInChat(
     name: string,
     { waitMs = WAIT_MS, gone, input }: { waitMs?: number; gone?: AbortSignal; input?: Record<string, unknown> } = {},
 ): Promise<OutsideAnswer> {
+    if (gone?.aborted) return Promise.resolve('waiting')
     const key = JSON.stringify([landingsOf(asked), command])
     let id = [...pending].find(([, p]) => p.chatId === chatId && p.key === key)?.[0]
     if (id === undefined) {

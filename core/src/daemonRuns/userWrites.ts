@@ -430,13 +430,14 @@ function notedPaths(vault: string, paths: readonly unknown[]): string[] {
  * `beginLongUserWrite`, which also sees a run that starts in the middle of it.
  */
 export function beginUserWrite(vault: string, paths: string[]): (() => void) | undefined {
-    if (!isListening(vault)) return undefined
+    if (!isRecording(vault)) return undefined
     const writes = openUserWrites(vault)
     writes.add(paths)
     return writes.end
 }
 
-const isListening = (vault: string) => (existsSync(recDir(vault)) || existsSync(keptRecDir(vault))) && anyRecording(vault)
+/** Whether a run of the daemon in `vault` is recorded now. */
+export const isRecording = (vault: string): boolean => (existsSync(recDir(vault)) || existsSync(keptRecDir(vault))) && anyRecording(vault)
 
 export type OpenWrites = {
     /** The person is about to write `paths` too (as in {@link beginUserWrite}). */
@@ -458,7 +459,7 @@ export function openUserWrites(vault: string): OpenWrites {
     // The notes are written again when the runs that were listening ended and another one started
     const put = (added?: (typeof notes)[number]) => {
         if (isThere()) return added && append(vault, { ...added, w: commandWriter() })
-        if (!isListening(vault)) return
+        if (!isRecording(vault)) return
         for (const note of notes) append(vault, { ...note, w: commandWriter() })
         files = notesFiles(vault)
     }
@@ -485,7 +486,7 @@ export function openUserWrites(vault: string): OpenWrites {
 /** The guard of a run that goes on put `paths` back as the run found them. Nobody else changed them, but it is no change of
  *  the run's either. */
 export function notePutBack(vault: string, paths: string[]): void {
-    if (!isListening(vault)) return
+    if (!isRecording(vault)) return
     const now = Date.now()
     append(vault, { n: noteId(), b: now, e: now, p: notedPaths(vault, paths), g: true })
 }

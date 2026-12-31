@@ -15,7 +15,7 @@ import { findVaultRoot } from './findVaultRoot'
 import { isFreePlace } from './freePlace'
 import { fullAutoOf } from './fullAuto'
 import { outsideWriteAt, type OutsideWrites } from './outsideWrite'
-import { canAllowAlways, isAlwaysAllowed, touchesOwnFolder, type Command } from './outsideWriteStore'
+import { canAllowAlways, isAlwaysAllowed, isInOwnFolder, touchesOwnFolder, type Command } from './outsideWriteStore'
 import { calledSkill } from './sessionSkills'
 import {
     AGENT_PROTECTED_PATHS, bothSpellings, closedPlaces, gitHistoryPaths, isDeniedPath, normalizeForCompare, runFolders, sandboxAllowWrite, vaultWriteProtectedPaths,
@@ -156,6 +156,17 @@ const NESTED_CODE = new RegExp(`/(${CLAUDE_PROJECT_CODE.map(p => normalizeForCom
 /** `path` as a tool is given it, and without the spaces around it, which Claude Code may leave out. */
 const spellings = (path: string): string[] => Array.from(new Set([path, path.trim()]))
 
+/** The file that a call of a file tool names, by each reading of its path, with the links of its folder followed and its own not. */
+export function namedFiles(tool: string, input: unknown, cwd: string): string[] {
+    const path = writtenPath(tool, input)
+    if (path === undefined) return []
+    return spellings(path).flatMap(p => {
+        const whole = resolve(cwd, fromHome(p))
+        const folder = writePlace(dirname(whole))
+        return folder === null ? [] : [join(folder, basename(whole))]
+    })
+}
+
 /** Every place that a call of a file tool may write, by the names in its path and by the links on it where a `..` follows
  *  one, null for one that cannot be told. None for any other call. */
 export function placesByName(tool: string, input: unknown, cwd: string): (string | null)[] {
@@ -180,7 +191,7 @@ function landing(path: string, cwd: string): string | null {
 
 const HIDDEN_PLACE = 'This file is off-limits to AI sessions by the visibility settings of this vault. Do not try to reach it another way.'
 
-const OWN_FOLDER_REFUSAL =
+export const OWN_FOLDER_REFUSAL =
     'No agent may write in the folder where Bismuth keeps its own files: they keep hidden notes hidden. Do not try another way: say what you wanted to change.'
 
 const CLOSED_REFUSAL =
@@ -231,6 +242,7 @@ function placeVerdict(path: string, cwd: string, reach: WriteReach): PlaceVerdic
     if (place === null) return { kind: 'untold', reason: UNTOLD_REFUSAL }
     const at = normalizeForCompare(place)
     const folder = reach.open.find(f => isWithin(place, f))
+    if (isInOwnFolder(place) && !(folder !== undefined && isInOwnFolder(folder))) return { kind: 'never', reason: OWN_FOLDER_REFUSAL }
     if (folder !== undefined)
         return within(at, reach.closed) || NESTED_CODE.test(normalizeForCompare(place.slice(folder.length).replace(/^\/*/, '/')))
             ? { kind: 'untold', reason: CLOSED_REFUSAL }

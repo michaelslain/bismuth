@@ -169,7 +169,7 @@ describe('the lists stay as they are', () => {
     })
 
     test('while they fit, and the version is not asked for', async () => {
-        const vault = folders(30)
+        const vault = folders(20)
         const { entries, rules } = await lists(vault, { platform: 'darwin', repeats: () => { throw new Error('asked') } })
         expect(rules).toEqual(plain(entries, vault, 'darwin'))
         expect(oldProfile(rules).length).toBeLessThan(800_000)

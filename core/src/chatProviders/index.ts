@@ -20,6 +20,7 @@ import {
     type BackendId,
 } from '../agentBackends/catalog'
 import { framesForApp } from '../chat/historyFrames'
+import { endProcessWrites } from '../chat/chatProcessWrites'
 import { answerOutside, dropOutside } from './outsideAsk'
 import { privateChats } from './privateErase'
 import type { SessionSink } from './sessionSink'
@@ -431,6 +432,7 @@ export function closeChat(chatId: string): void {
     cancelPending(chatId)
     chatModes.delete(chatId)
     writtenTo.delete(chatId)
+    endProcessWrites(chatId)
     dropOutside(chatId)
     // Every backend that holds this id, not just the first owner: a resume can leave a torn-down
     // session behind, and closing twice is a no-op per driver.

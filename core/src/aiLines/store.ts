@@ -11,9 +11,11 @@ import { basename, dirname, join } from 'node:path'
 import { readPlainSync } from '@bismuth/memory'
 import { replaceHere } from '../atomicWrite'
 import { atChecked, makeFolderFor } from '../checkedWrite'
-import { inDaemonFolder } from '../daemonFolders'
+import { inDaemonFolder, isDaemonFolder } from '../daemonFolders'
 import { foldPath, normalizeWritePath } from '../daemonRuns/userWrites'
 import { mayWriteAt, worksForAgent } from '../outsideWrite'
+import { standIn } from '../standIn'
+import { leadsTo } from '../visibility'
 import { AI_LINES_DIR } from './place'
 import { advance, clearLines, parseLedger, type AiSource, type Ledger } from './spans'
 
@@ -33,7 +35,24 @@ export const isMarkable = (rel: string): boolean => /\.md$/i.test(rel) && !/^\.(
 
 /** One name for a note, whatever the letter case it was named in. */
 const nameOf = (rel: string): string => `${createHash('sha256').update(foldPath(rel)).digest('hex').slice(0, 32)}.json`
-const fileOf = (vault: string, rel: string): string => join(vault, AI_LINES_DIR, nameOf(rel))
+
+/** Where the marks of a vault really are, for work that goes on while a script may lead `.daemon` elsewhere. */
+export type MarksPlace = { vault: string; real: string }
+
+const held = new AsyncLocalStorage<MarksPlace>()
+
+/** The place of the marks now, or undefined where the daemon may not write there. */
+export function marksPlace(vault: string): MarksPlace | undefined {
+    const real = leadsTo(join(vault, AI_LINES_DIR))
+    return isDaemonFolder(vault, real) ? { vault, real } : undefined
+}
+
+/** Runs `work`, whose marks of the notes of that vault are kept at `place`, wherever `.daemon` leads by then. */
+export const markingAt = <T>(place: MarksPlace, work: () => T): T => held.run(place, work)
+
+const heldFor = (vault: string): string | undefined => (held.getStore()?.vault === vault ? held.getStore()!.real : undefined)
+const dirOf = (vault: string): string => heldFor(vault) ?? join(vault, AI_LINES_DIR)
+const fileOf = (vault: string, rel: string): string => join(dirOf(vault), nameOf(rel))
 
 const log = (what: string, e: unknown) => {
     // an agent's sandbox closes the folder in a vault that hides something: the app then marks what the agent did
@@ -56,8 +75,16 @@ export function readLedger(vault: string, rel: string): Ledger | null {
 
 /** Has `work` change the ledger `name`, standing in their folder, when the daemon may write there. */
 function inLedgers(vault: string, name: string, work: (at: string) => void): void {
-    const file = join(vault, AI_LINES_DIR, name)
+    const file = join(dirOf(vault), name)
     if (!mayWriteAt(file)) return
+    const real = heldFor(vault)
+    if (real !== undefined) {
+        // it may be written in as it was judged when it was held, and nothing is made behind a link put on the way since
+        if (leadsTo(real) !== real) return
+        makeFolderFor(file, { own: true })
+        standIn(real, at => (at === real ? { result: work(name) } : undefined))
+        return
+    }
     makeFolderFor(file, { own: true })
     atChecked(file, { own: true, replaces: true }, (at, stands) => inDaemonFolder(vault, stands ? '.' : dirname(at), () => work(basename(at))))
 }
@@ -169,13 +196,13 @@ function notesIn(vault: string, rel: string): string[] {
 /** The marks of the note or folder `from`, which is at `to` now, go along. */
 export function moveLedgers(vault: string, from: string, to: string): void {
     try {
-        if (!existsSync(join(vault, AI_LINES_DIR))) return
+        if (!existsSync(dirOf(vault))) return
         // a file of any kind: a note that is a text file for a while keeps its marks
         const notes = isFolder(vault, to) ? notesIn(vault, to).map(n => `/${n}`) : ['']
         const pairs = notes.map(n => [nameOf(from + n), nameOf(to + n)] as const).filter(([a, b]) => a !== b)
         for (const [was, is] of pairs) {
-            const has = existsSync(join(vault, AI_LINES_DIR, was))
-            if (!has && !existsSync(join(vault, AI_LINES_DIR, is))) continue
+            const has = existsSync(join(dirOf(vault), was))
+            if (!has && !existsSync(join(dirOf(vault), is))) continue
             // without one of its own, the marks at the new name are of a note that was there before
             inLedgers(vault, is, at => (has ? renameSync(was, at) : rmSync(at, { force: true })))
         }

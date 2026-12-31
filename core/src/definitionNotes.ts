@@ -9,7 +9,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, open
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
-import { asWriter, commandWriter, isSameStarter, type CommandWriter } from './commandWriter'
+import { asWriter, commandWriter, isSameStarter, starterOf, type CommandWriter } from './commandWriter'
 import { parseJsonObj } from './daemonState'
 import { toPosix } from './posixPath'
 import { leadsTo, normalizeForCompare } from './visibility'
@@ -103,6 +103,17 @@ const nextAt = (): number => (lastAt = Math.max(Date.now(), lastAt + 0.001))
 
 const isOfMove = (c: DefinitionChange) => c.movedFrom !== undefined || c.takenFrom !== undefined || c.isMovedAway === true
 
+/** The first change to give way in a long note. What they saved in the app does so last, and not to a script that starts one
+ *  command after the other: of the rest it is one by whoever made the most. */
+function leastNeeded(changes: DefinitionChange[]): number {
+    const byCommand = changes.filter(c => c.by && !isOfMove(c))
+    const rest = byCommand.some(c => !c.by!.isPage) ? byCommand.filter(c => !c.by!.isPage) : byCommand
+    const sizes = new Map<string, number>()
+    for (const c of rest) sizes.set(starterOf(c.by), (sizes.get(starterOf(c.by)) ?? 0) + 1)
+    const most = Math.max(...sizes.values())
+    return Math.max(0, changes.indexOf(rest.find(c => sizes.get(starterOf(c.by)) === most)!))
+}
+
 /** `before` and then `next`. A whole text stands for all before it, but for those up to the last move: the changes
  *  of the other name rest on them, and what had this name before the move is known by that. */
 function withNext(before: DefinitionChange[], next: DefinitionChange): DefinitionChange[] {
@@ -116,8 +127,7 @@ function withNext(before: DefinitionChange[], next: DefinitionChange): Definitio
             continue
         }
         if (changes.length <= MOST) break
-        // what they saved in the app is not to give way to a script that starts one command after the other
-        changes.splice(Math.max(0, changes.findIndex(c => c.by && !isOfMove(c))), 1)
+        changes.splice(leastNeeded(changes), 1)
     }
     return changes
 }
@@ -187,9 +197,9 @@ export const noteDefinition = (vault: string, path: string, text: string | null 
     note(vault, path, () => ({ text: typeof text === 'string' ? asBytes(text) : text && Buffer.from(text).toString('latin1') }), top, isAllowed)
 
 /** Notes that `path` was saved with `text`, made of `before`, of which the person saw a part. With `keys`, they changed
- *  these settings and nothing else. */
-export const noteEdit = (vault: string, path: string, before: string, text: string, keys?: SetKey[], top?: string): void =>
-    note(vault, path, () => (before === text && !keys ? undefined : { text: asBytes(text), from: [textHash(asBytes(before))], ...(keys && { keys }) }), top)
+ *  these settings and nothing else. `isAllowed` is that of {@link noteDefinition}. */
+export const noteEdit = (vault: string, path: string, before: string, text: string, keys?: SetKey[], top?: string, isAllowed = false): void =>
+    note(vault, path, () => (before === text && !keys ? undefined : { text: asBytes(text), from: [textHash(asBytes(before))], ...(keys && { keys }) }), top, isAllowed)
 
 /** Notes those of `paths` as they are now, right after they were written, where the writer does not know the text. */
 export function noteDefinitions(vault: string, paths: readonly string[], top?: string): void {
