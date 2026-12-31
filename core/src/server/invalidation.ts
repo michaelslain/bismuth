@@ -42,6 +42,7 @@ import { migrateDaemonState } from '../daemon'
 import type { RouteContext } from '../routes/context'
 import { isDaemonRuntimeNoise } from './daemonNoise'
 import { createBaseIndex } from './baseIndex'
+import { asModFiles } from '../mods/modConsent'
 
 export type InvalidationDeps = Pick<
     RouteContext,
@@ -56,6 +57,10 @@ export type InvalidationDeps = Pick<
     bumpVersion(): number
     /** Has the next request work out anew which notes are hidden from it. */
     forgetDenied(): void
+    /** A change is being taken in; what it returns is told whether it only changed the text of notes (denyMemo.ts). */
+    changing?(): (isQuiet: boolean) => void
+    /** `.settings` was changed. */
+    settingsChanged?(): void
     /** The rows feeds hold the changes to `paths` now; null when they were dropped as a whole. */
     feedsFollowed(paths: string[] | null): void
 }
@@ -232,7 +237,7 @@ export function createInvalidation(deps: InvalidationDeps) {
         dirty: { graph: boolean; tree: boolean },
         vaultTouched = true,
         swapped = false,
-    ) {
+    ): Promise<{ moved: boolean }> {
         if (dirty.graph) graphCache.invalidate()
         if (dirty.tree) treeCache.invalidate()
         // A write under `.mods/` rides the SSE `paths` and nothing else: a mod's files are not notes,
@@ -292,9 +297,26 @@ export function createInvalidation(deps: InvalidationDeps) {
         }
         const version = deps.bumpVersion()
         invalidateRecallDenyPlans(cfg.vault)
-        sse.publish({ version, paths, dirty })
+        // a mod can be a link to a folder of the vault: the app knows its files by where the mod is
+        sse.publish({ version, paths: [...paths, ...asModFiles(cfg.vault, paths)], dirty })
         // A swapped folder changes files nobody named, beside the ones named above.
         if (swapped) sse.publish({ version: deps.bumpVersion(), paths: [], dirty })
+        return { moved }
+    }
+
+    /** Whether a change of `paths` left every note's level as it was, by what they are and what was found of them. */
+    const isQuiet = (paths: string[], dirty: { tree: boolean }, moved: boolean): boolean =>
+        paths.length > 0 && !dirty.tree && !moved && paths.every(p => p.endsWith('.md') && !p.split('/').some(s => s.startsWith('.')))
+
+    /** Runs `work`, which takes a change in and answers whether it is a quiet one. */
+    async function takeIn(work: () => Promise<boolean>): Promise<void> {
+        const settle = deps.changing?.()
+        let quiet = false
+        try {
+            quiet = await work()
+        } finally {
+            settle?.(quiet)
+        }
     }
 
     // Re-fingerprint changed vault notes; report whether the graph and/or tree
@@ -313,6 +335,7 @@ export function createInvalidation(deps: InvalidationDeps) {
             // settings.yaml (now under .settings/) is dot-hidden, so it must be matched
             // BEFORE the isWatchIgnored drop below.
             if (isSettingsPath(p)) {
+                deps.settingsChanged?.()
                 await followRules()
                 // turned off by hand, it takes the person to turn it on again (fullAuto.ts)
                 fullAutoOf(cfg.vault)
@@ -411,7 +434,9 @@ export function createInvalidation(deps: InvalidationDeps) {
 
     // Single entry point for vault content/structure changes (API mutations +
     // file-watch). With no paths the change extent is unknown, so refresh both.
-    async function invalidate(...paths: string[]) {
+    const invalidate = (...paths: string[]): Promise<void> => takeIn(() => takeInPaths(paths))
+
+    async function takeInPaths(paths: string[]): Promise<boolean> {
         forgetHidden()
         const swapped = swapsFolder(paths)
         // The write that triggered this may land inside the parse cache's racy window or keep its
@@ -423,7 +448,8 @@ export function createInvalidation(deps: InvalidationDeps) {
                 ? { graph: true, tree: true }
                 : await classifyVault(paths)
         if (swapped) dirty.graph = dirty.tree = true
-        await applyDirty(paths, dirty, true, swapped)
+        const { moved } = await applyDirty(paths, dirty, true, swapped)
+        return !swapped && isQuiet(paths, dirty, moved)
     }
 
     /** Schedule vault changes for debounced processing. */
@@ -459,7 +485,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                 pendingVault.clear()
                 pendingVaultUnknown = false
                 pendingMemory = false
-                void (async () => {
+                void takeIn(async () => {
                     let dirty = { graph: false, tree: false }
                     // An event of unknown extent names no path, but the settings and themes are read
                     // again only where they are named, here and in the app.
@@ -506,7 +532,7 @@ export function createInvalidation(deps: InvalidationDeps) {
                     // A pure memory-dir batch (no vault paths, extent known) never touched the
                     // vault — skip the cache drops entirely.
                     const vaultTouched = unknown || vaultPaths.length > 0
-                    await applyDirty(
+                    const { moved } = await applyDirty(
                         unknown ? [] : vaultPaths,
                         dirty,
                         vaultTouched,
@@ -514,7 +540,9 @@ export function createInvalidation(deps: InvalidationDeps) {
                     )
                     if (named.length)
                         sse.publish({ version: deps.bumpVersion(), paths: named, dirty })
-                })()
+                    // the notes the daemon remembers are in a folder with a level of its own
+                    return !unknown && !swapped && !memory && isQuiet(vaultPaths, dirty, moved)
+                })
             },
             flushDelayMs(
                 Date.now(),

@@ -16,8 +16,8 @@ import { MOD_DIR } from '../../../core/src/mods/types'
 import { readDeniedIn } from '../../../core/src/readDenied'
 import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
-import { noteModSet, readingModRefusal } from '../../../core/src/mods/modConsent'
-import { gateMods, hidesFromMods } from '../../../core/src/mods/modGate'
+import { noteModSet } from '../../../core/src/mods/modConsent'
+import { gateMods } from '../../../core/src/mods/modGate'
 
 /** The mod id the command names, or a usage failure. */
 function idOf(args: string[], verb: string): string {
@@ -55,13 +55,6 @@ async function visibleMods(vault: string): Promise<ModListEntry[]> {
     return found
 }
 
-/** Switching a mod on is the person's yes to what it reads: in a vault that hides a note from the agent, an agent does
- *  not do it for a mod that reads notes. */
-async function refuseReadingMod(vault: string, mod: ModListEntry): Promise<void> {
-    if (!agentChannel() || !mod.permissions.includes('notes:read')) return
-    if (hidesFromMods(await agentDenyEntries(vault))) fail(readingModRefusal(mod.id))
-}
-
 /** The mod, or the standard unknown-id failure. */
 async function mustFind(vault: string, id: string) {
     const mod = (await unseen(vault, id)) ? null : await getMod(vault, id)
@@ -73,10 +66,9 @@ async function switchMod(args: string[], on: boolean) {
     const vault = requireVault(args)
     const id = idOf(args, on ? 'enable' : 'disable')
     const mod = await mustFind(vault, id)
-    if (on) await refuseReadingMod(vault, mod)
     const { setSettingInFile } = await import('../../../core/src/settings')
     const write: WriteSetting = async (path, value) => {
-        if (!(await writtenByApp(vault, { path, value }))) await setSettingInFile(vault, path, value, { modsChecked: true })
+        if (!(await writtenByApp(vault, { path, value }))) await setSettingInFile(vault, path, value)
         // the person's own hand: the mod as it is now is agreed to, or no more
         if (!cliIsAgentHand()) noteModSet(vault, path, value)
     }

@@ -252,6 +252,25 @@ describe('sync', () => {
         expect(s.published).toHaveLength(told)
     })
 
+    test('a mod that waits for the person is on and does not run, with no fault', async () => {
+        const s = await boot(['tidy'], { adds: { commands: [{ id: 'go', label: 'go' }] } })
+        const waiting = { ...entry('tidy', { adds: { commands: [{ id: 'go', label: 'go' }] } }), waits: true as const }
+        expect(s.published.at(-1)!.c.commands).toHaveLength(1)
+        s.setList([waiting])
+        await s.rt.sync()
+        expect(s.workers[0].terminated).toBe(true)
+        expect(s.workers).toHaveLength(1)
+        expect(s.published.at(-1)!.c.commands).toHaveLength(0)
+        expect(s.published.at(-1)!.list[0]).toMatchObject({ state: 'on', waits: true })
+        // its files are refused before the list says that it waits
+        const late = setup([entry('tidy', { permissions: ['notes:read'] })])
+        late.refuse.file = 'main.js is not in tidy'
+        late.refuse.then = [waiting]
+        await late.rt.sync()
+        expect(late.workers).toHaveLength(0)
+        expect([...s.faults, ...late.faults, ...s.failures, ...late.failures]).toEqual([])
+    })
+
     test('a running mod starts anew when it is limited, and when it is no more', async () => {
         const s = await boot(['reader'], { permissions: ['notes:read'] })
         await s.rt.sync()

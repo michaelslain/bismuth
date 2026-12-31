@@ -733,7 +733,7 @@ export async function resolveOpencodeLocal(
         sink({
             type: 'error',
             code: 'spawn',
-            message: localUnreachableMessage(res.url),
+            message: localUnreachableMessage(res.url, res.needsKey),
         })
         return { ok: false }
     }

@@ -1,11 +1,11 @@
 // core/src/routes/mods.ts: the personal-mods routes. All owner-only: a mod's folder holds code that
 // runs in the app, so an agent channel must never list, switch or feed it.
 import { existsSync, realpathSync } from 'node:fs'
-import { isAbsolute, join, posix, relative } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 import { SETTINGS_SHAPES } from '@bismuth/memory'
 import { ignoreBrokenSettings, setSettingInFile } from '../settings'
 import { AppError } from '../error'
-import { FAULTS_FILE, MANIFEST_FILE, MOD_DIR, MOD_FILE_CHANGED, MOD_FILE_UNTOLD } from '../mods/types'
+import { FAULTS_FILE, MOD_DIR, MOD_FILE_CHANGED, MOD_FILE_UNTOLD, type ModListEntry } from '../mods/types'
 import {
     ModInvalidError,
     listMods,
@@ -14,14 +14,14 @@ import {
     setModEnabled,
     type WriteSetting,
 } from '../mods/modStore'
-import { agreedMods, isAgreedText, noteModSet } from '../mods/modConsent'
+import { agreedMods, isAgreedText, madeOf, noteModSet } from '../mods/modConsent'
 import { modFetch } from '../mods/modFetch'
-import { gateMods, refusesModText } from '../mods/modGate'
+import { gateMods, isKeptHidden, refusesModText } from '../mods/modGate'
 import { isOneOf, pathsOf, readOpened, type OpenedText } from '../mods/openedText'
 import { resolveInVault } from '../files'
 import { toPosix } from '../posixPath'
 import { hiddenNameCheck, hiddenOutsideCheck } from '../strayLink'
-import { isWithin, leadsTo, textRestricted } from '../visibility'
+import { isWithin, textRestricted } from '../visibility'
 import { filterTree, folderRestricted } from '../visibilityFilter'
 import { normalizeVaultRel } from '../writeGate'
 import { ok, error, requireQueryParam, type Handler, type RouteContext } from './context'
@@ -40,7 +40,7 @@ export default function modsRoutes(ctx: RouteContext): Routes {
     /** Throws when it cannot be told. */
     const isHidden = async (req: Request, path: string, text?: string): Promise<boolean> =>
         // no list has a note that is not there: its folders say, where a link leads too
-        (!existsSync(join(cfg.vault, path)) && (await folderRestricted(cfg.vault, 'daemon'))(path)) || hiddenNow(asDaemon(req), path, text)
+        (!existsSync(join(cfg.vault, path)) && (await folderRestricted(cfg.vault, 'daemon'))(path)) || hiddenNow(asDaemon(req), path, text, ctx.denyEntriesKept)
     /** The place of a resolved path in the vault; null for one outside. */
     const relInVault = (real: string): string | null => {
         const rel = toPosix(relative(realpathSync(cfg.vault), real))
@@ -57,7 +57,7 @@ export default function modsRoutes(ctx: RouteContext): Routes {
     const settingsFiles = SETTINGS_SHAPES.map(shape => join(cfg.vault, shape))
     /** {@link isHidden} for the text of a file that was open, whatever is at `path` by now. */
     const isHiddenText = async (req: Request, path: string, opened: OpenedText): Promise<boolean> => {
-        if (isOneOf(opened, [...pathsOf(await ctx.denyEntriesForRequest(asDaemon(req))), ...settingsFiles]) || isHiddenElsewhere(opened)) return true
+        if (isOneOf(opened, [...pathsOf(await ctx.denyEntriesKept(asDaemon(req))), ...settingsFiles]) || isHiddenElsewhere(opened)) return true
         const real = relInVault(opened.real)
         return (await isHidden(req, path, opened.text)) || (real !== null && real !== normalizeVaultRel(path) && isHidden(req, real, opened.text))
     }
@@ -67,23 +67,20 @@ export default function modsRoutes(ctx: RouteContext): Routes {
         const home = realpathSync(join(cfg.vault, dir))
         if (!isWithin(opened.real, home)) throw new Error('the mod folder was changed while a file of it was read')
         const real = relInVault(opened.real)
-        const folder = relInVault(home)
-        const denied = await ctx.denyEntriesForRequest(asDaemon(req)).catch(() => null)
+        const denied = await ctx.denyEntriesKept(asDaemon(req)).catch(() => null)
         // what a file of the mod says of its own level counts for agents, not for the mod
         const others = (denied ?? []).filter(e => !e.rel.startsWith(`${dir}/`))
-        const manifest = join(home, MANIFEST_FILE)
         // where that cannot be told no folder counts as hidden, and the mod is judged like any other
         const isFolderHidden = await folderRestricted(cfg.vault, 'daemon').catch(() => () => false)
         const agreed = agreedMods(cfg.vault)
         // of a mod in a hidden folder, and of one outside the vault with no list to look in, what the person agreed to: that a
         // mod is there says nothing, since a chat can have made it before the folder was hidden
         const isAgreed =
-            folder !== dir &&
             !opened.hasSecondName &&
             !!agreed &&
             Object.hasOwn(agreed, id) &&
             isAgreedText(agreed[id]!, path, opened.text) &&
-            ((!denied && real === null) || isFolderHidden(dir) || others.some(e => leadsTo(e.abs) === manifest && isFolderHidden(posix.dirname(e.rel))))
+            ((!denied && real === null) || isKeptHidden(cfg.vault, id, denied ?? [], isFolderHidden))
         if (isAgreed) return false
         if (real === null) {
             if (opened.hasSecondName || !denied) return isHiddenText(req, `${dir}/${path}`, opened)
@@ -97,7 +94,11 @@ export default function modsRoutes(ctx: RouteContext): Routes {
         return !isOwn && isHiddenText(req, `${dir}/${path}`, opened)
     }
     return {
-        'GET /mods': ownerOnly(ctx, async () => ok(await gateMods(cfg.vault, await listMods(cfg.vault)))),
+        'GET /mods': ownerOnly(ctx, async () => {
+            // what each is made of is told from before it is read, so that a change meanwhile is one since it was shown
+            const made = new Map((await listMods(cfg.vault)).filter(m => m.valid).map(m => [m.id, madeOf(cfg.vault, m.id)]))
+            return ok((await gateMods(cfg.vault, await listMods(cfg.vault))).map(m => ({ ...m, ...(made.has(m.id) && { made: made.get(m.id)! }) })))
+        }),
         'GET /mods/file': ownerOnly(ctx, async (req, url) => {
             const id = url.searchParams.get('id') ?? ''
             const path = url.searchParams.get('path') ?? ''
@@ -144,9 +145,9 @@ export function modsMutatingRoutes(ctx: RouteContext): Routes {
     // the person's own requests, also where this process was started from an agent's shell
     const write: WriteSetting = (path, value) => setSettingInFile(cfg.vault, path, value, { asAgent: false })
     // switched by the person: agreed to, or no more, as soon as the setting is written
-    const switchByPerson: WriteSetting = async (path, value) => {
+    const switchByPerson = (made?: string): WriteSetting => async (path, value) => {
         await write(path, value)
-        noteModSet(cfg.vault, path, value)
+        noteModSet(cfg.vault, path, value, made)
     }
     const body = async (req: Request): Promise<Record<string, unknown>> => {
         try {
@@ -165,9 +166,12 @@ export function modsMutatingRoutes(ctx: RouteContext): Routes {
                     const b = await body(req)
                     if (typeof b.id !== 'string' || typeof b.on !== 'boolean')
                         return error('id and on are required', 400)
+                    // `made`: the mod as the page that was clicked showed it
+                    if (b.made !== undefined && typeof b.made !== 'string') return error('made must be text', 400)
+                    const made = b.made
                     try {
-                        const [told] = await gateMods(cfg.vault, [await setModEnabled(cfg.vault, b.id, b.on, switchByPerson)])
-                        return ok(told)
+                        const [told] = await gateMods(cfg.vault, [await setModEnabled(cfg.vault, b.id, b.on, switchByPerson(made))])
+                        return ok({ ...told!, made: madeOf(cfg.vault, b.id) } satisfies ModListEntry)
                     } catch (e) {
                         if (e instanceof ModInvalidError)
                             return Response.json(

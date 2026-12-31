@@ -4,15 +4,38 @@
 // where an agent cannot write: one file for each vault, changed by one process at a time.
 import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { join, posix, resolve } from 'node:path'
+import { join, posix, relative, resolve } from 'node:path'
 import { readPlainBytesSync, readPlainSync } from '@bismuth/memory'
 import { parse } from 'yaml'
 import { writeFileAtomicSync } from '../atomicWrite'
 import { bismuthHome, vaultCacheKey } from '../bismuthHome'
 import { withFileLock } from '../fileLock'
+import { toPosix } from '../posixPath'
 import { isWithin } from '../visibility'
 import { normalizeVaultRel } from '../writeGate'
 import { MANIFEST_FILE, MOD_DIR, MOD_ID_RE } from './types'
+
+/** `paths`, which were changed in the vault, as files of the mods that are links to the folders they are in. */
+export function asModFiles(vault: string, paths: readonly string[]): string[] {
+    if (paths.length === 0) return []
+    try {
+        const top = realpathSync(vault)
+        const at = join(vault, MOD_DIR)
+        const isElsewhere = realpathSync(at) !== join(top, MOD_DIR)
+        const linked = readdirSync(at, { withFileTypes: true }).filter(d => MOD_ID_RE.test(d.name) && (isElsewhere || d.isSymbolicLink()))
+        const real = linked.length > 0 ? paths.map(p => join(top, p)) : []
+        return linked.flatMap(({ name }) => {
+            try {
+                const dir = realpathSync(join(at, name))
+                return real.filter(p => p === dir || isWithin(p, dir)).map(p => posix.join(MOD_DIR, name, toPosix(relative(dir, p))))
+            } catch {
+                return []
+            }
+        })
+    } catch {
+        return []
+    }
+}
 
 /** What the person agreed to of one mod: its permissions, and a hash of the text of each of its files by path. */
 export type Agreed = { permissions: string[]; files: Record<string, string> }
@@ -113,9 +136,16 @@ const agreeTo = (vault: string, id: string): Agreed => ({ permissions: permissio
 /** What a Mac writes in a folder by itself. */
 const isLitter = (rel: string): boolean => /^(\.DS_Store|\._.*)$/.test(posix.basename(rel))
 
+const counted = (files: Record<string, string>): string[] => Object.keys(files).filter(rel => !isLitter(rel))
+
+const hashOf = ({ permissions, files }: Agreed): string =>
+    print(JSON.stringify([[...permissions].sort(), counted(files).sort().map(rel => [rel, files[rel]])]))
+
+/** What a yes to the mod `id` would agree to now, as one hash: the same for as long as the mod is as it was shown. */
+export const madeOf = (vault: string, id: string): string => hashOf(agreeTo(vault, id))
+
 /** Whether the mod is made of the files that were agreed to, and of no other. */
 export function hasAgreedFiles(vault: string, id: string, { files }: Agreed): boolean {
-    const counted = (all: Record<string, string>) => Object.keys(all).filter(rel => !isLitter(rel))
     const now = modFiles(vault, id)
     const names = counted(now)
     return names.length === counted(files).length && names.every(rel => Object.hasOwn(files, rel) && files[rel] === now[rel])
@@ -203,11 +233,18 @@ export function agreedMods(vault: string): AgreedMods | undefined {
  *  nothing: a line that is cut, or half typed, and is there again in a later save says nothing new. */
 const leftOut = new Map<string, Map<string, Agreed | null>>()
 
-/** The person switched `id` on: they agree to what it asks and what it is made of now. */
-export function agreeToMod(vault: string, id: string): void {
+/** The person switched `id` on: they agree to what it asks and what it is made of now. With `made`, the {@link madeOf} of
+ *  the mod as they saw it, one that changed since is on with none of its files agreed to. */
+export function agreeToMod(vault: string, id: string, made?: string): void {
     if (!MOD_ID_RE.test(id)) return
     leftOut.get(vault)?.delete(id)
-    change(vault, agreed => void (agreed[id] = agreeTo(vault, id)))
+    change(vault, agreed => {
+        const now = agreeTo(vault, id)
+        if (made === undefined) return void (agreed[id] = now)
+        // no more than `made` tells of
+        const seen = made === hashOf(now) ? counted(now.files) : []
+        agreed[id] = { ...now, files: Object.fromEntries(seen.map(rel => [rel, now.files[rel]!])) }
+    })
 }
 
 /** The person switched `id` off: it takes them to have it run again. */
@@ -218,10 +255,10 @@ export function withdrawMod(vault: string, id: string): void {
 }
 
 /** The person set the setting at `path` to `value`, or took it out (undefined). */
-export function noteModSet(vault: string, path: readonly string[], value: unknown): void {
+export function noteModSet(vault: string, path: readonly string[], value: unknown, made?: string): void {
     const [section, id, ...deeper] = path
     if (section !== 'mods' || deeper.length > 0) return
-    if (id !== undefined) return value === true ? agreeToMod(vault, id) : withdrawMod(vault, id)
+    if (id !== undefined) return value === true ? agreeToMod(vault, id, made) : withdrawMod(vault, id)
     // the whole section names each mod: one agreed to already stays agreed to as it was
     const on = switched(value)
     leftOut.delete(vault)
@@ -280,8 +317,3 @@ export function agreeToModFileSaved(vault: string, path: string, before: string 
         if (isAgreedText(agreed[id]!, rel, before) || (before === '' && !Object.hasOwn(files, rel))) files[rel] = print(saved)
     })
 }
-
-/** What an agent is told when it may not switch the mod `id` on. */
-export const readingModRefusal = (id: string): string =>
-    `Refused: ${id} asks to read notes, and this vault hides some from AI sessions. ` +
-    'That is the yes to what it reads, so only the person can switch it on (the mods page, or their own terminal).'

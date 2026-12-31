@@ -136,7 +136,7 @@ export async function aiEngine(req: EngineRequest, deps: AiDeps = {}): Promise<A
     const resolve = deps.resolveLocal ?? resolveLocalSpawn
     let found = await resolve(id, req.vault, model, req.images)
     if (found.kind === 'off') return { backend: id, ...(model ? { model } : {}), local: null, room: null, reply: null, atOnce: turnConcurrency() }
-    if (found.kind === 'unreachable') throw new AppError('AI_UNAVAILABLE', localUnreachableMessage(found.url), 503)
+    if (found.kind === 'unreachable') throw new AppError('AI_UNAVAILABLE', localUnreachableMessage(found.url, found.needsKey), 503)
     let { local } = found
     const refuseBlind = () => {
         if (req.images && local.vision[local.model] === false)

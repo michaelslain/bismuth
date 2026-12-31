@@ -540,7 +540,7 @@ async function createSession(
             type: 'error',
             code: 'local-model-unreachable',
             binary: 'claude',
-            message: localUnreachableMessage(resolved.url),
+            message: localUnreachableMessage(resolved.url, resolved.needsKey),
         })
         return null
     }

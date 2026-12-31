@@ -18,7 +18,7 @@ import { setSettingInFile, unsetSettingInFile } from '../settings'
 import {
     opencodeServerId,
 } from '../chatProviders/opencode/opencodeConfig'
-import { readOpencodeServers } from '../chatProviders/opencode/opencodeLocalServers'
+import { savedOpencodeServers } from '../chatProviders/opencode/opencodeLocalServers'
 import { providerInfosFromV2 } from '../chatProviders/opencode/opencodeV2Translate'
 import {
     listProviders,
@@ -359,7 +359,7 @@ export default function agentsRoutes(
             opencodeRoute(
                 req,
                 async (client, b) => {
-                    const saved = await readOpencodeServers(cfg.vault)
+                    const saved = await savedOpencodeServers(cfg.vault)
                     const write = async (
                         next: typeof saved,
                     ): Promise<void> => {
@@ -369,13 +369,13 @@ export default function agentsRoutes(
                                 cfg.vault,
                                 ['chat', 'opencodeServers'],
                                 next,
-                                { asAgent: false },
+                                { asAgent: false, keepsAddresses: true },
                             )
                         else
                             await unsetSettingInFile(
                                 cfg.vault,
                                 ['chat', 'opencodeServers'],
-                                { asAgent: false },
+                                { asAgent: false, keepsAddresses: true },
                             )
                         // Detached: the refresh waits for any running opencode turn, and the
                         // answer below must not.

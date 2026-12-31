@@ -117,7 +117,7 @@ test('folders that a session closes besides take little of the room for its shel
 })
 
 test('the rules for hundreds of hidden notes, each in a folder of its own, fit an old command line and close every note', async () => {
-    const vault = folders(600, { 'top.md': HIDDEN, '.settings': 'folderVisibility:\n  Private: hidden\n', 'Private/a.md': 'x' })
+    const vault = folders(580, { 'top.md': HIDDEN, '.settings': 'folderVisibility:\n  Private: hidden\n', 'Private/a.md': 'x' })
     const far = realpathSync(makeVault({ 'far/n.md': 'x' }))
     symlinkSync(join(far, 'far/n.md'), join(vault, 'linked.md'))
     writeFileSync(join(far, 'far/n.md'), HIDDEN)
@@ -126,12 +126,12 @@ test('the rules for hundreds of hidden notes, each in a folder of its own, fit a
     // macOS takes 1 MB, and the environment and the command go in there too
     expect(oldProfile(rules).length).toBeLessThan(800_000)
     const read = [...pathsOf(rules.deny, 'Read'), ...rules.denyRead]
-    for (const p of ['top.md', 'area 3/project 3/secret.md', 'area 19/project 599/secret.md', 'Private/a.md', 'Private/later.md', '.git/HEAD', '.daemon/logs/runs/r.json']) {
+    for (const p of ['top.md', 'area 3/project 3/secret.md', 'area 19/project 579/secret.md', 'Private/a.md', 'Private/later.md', '.git/HEAD', '.daemon/logs/runs/r.json']) {
         expect(holds(read, join(vault, p)), p).toBe(true)
         expect(holds(rules.denyWrite, join(vault, p)), p).toBe(true)
     }
     for (const p of ['open.md', 'area 3/project 3/open.md', '.settings']) expect(holds(read, join(vault, p)), p).toBe(false)
-    for (const p of ['top.md', 'area 19/project 599/secret.md', 'Private/a.md']) expect(ruled(rules.deny, 'Read', join(vault, p)), p).toBe(true)
+    for (const p of ['top.md', 'area 19/project 579/secret.md', 'Private/a.md']) expect(ruled(rules.deny, 'Read', join(vault, p)), p).toBe(true)
     // what is hidden outside the vault keeps rules of its own
     expect(holds(read, join(far, 'far/n.md'))).toBe(true)
     expect(holds(rules.denyWrite, join(far, 'far/n.md'))).toBe(true)

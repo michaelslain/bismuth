@@ -17,6 +17,7 @@ localModel:
 - No config edits. Nothing is written to `~/.claude`, `~/.codex`, `~/.config/opencode` or `~/.config/goose`. The wiring is spawn-time env vars and flags, so running `claude` or `codex` yourself in a terminal is unaffected.
 - When it applies. Claude Code reads the setting when a chat opens (a chat already open keeps its server); Codex reads it on every turn. opencode and Goose read it when they next spawn.
 - No silent fallback. If the setting is on and the server answers `GET <url>/v1/models` with no models (not running, or nothing loaded), the chat shows `No local model server answered at <url> (or it lists no models). Start LM Studio or Ollama, or turn off localModel in .settings.` as an error.
+  When the settings name a key and none is kept for that address, the error says `No model could be listed at <url>, and no key for that address is kept on this computer.` and asks you to type it again.
   It does not fall back to your cloud account.
 - Model picker. While `localModel` is on, a chat's model picker lists the server's model ids only, and picking one applies from the next turn. A cloud model remembered from an earlier chat (a resumed chat's `opus`) is ignored unless the server lists it. Turn the setting off to use cloud models again.
 
@@ -27,7 +28,7 @@ localModel:
 | `enabled` | `false` | The master switch. |
 | `url` | `http://localhost:1234` | The server's base URL, without a trailing `/` or `/v1`. |
 | `model` | `""` | A model id exactly as the server lists it at `/v1/models`. Empty means the first listed model. LM Studio can load an id it does not list on demand, so the value is trusted as written. |
-| `apiKey` | `""` | Sent as a bearer token when set. Most local servers ignore it; the CLIs insist on some value, so a placeholder is used when this is empty. Bismuth shows an AI session only that [it is set](../vault/visibility-for-agents.md#what-may-an-agent-read-of-the-settings). |
+| `apiKey` | `""` | Sent as a bearer token when set. Most local servers ignore it; the CLIs insist on some value, so a placeholder is used when this is empty. Type it into `.settings`; it is [kept outside the vault](../settings/overview.md#where-does-a-key-that-you-type-into-settings-go), for this `url` alone. |
 
 ## Which backends use it?
 

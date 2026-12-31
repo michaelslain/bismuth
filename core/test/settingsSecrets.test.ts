@@ -3,10 +3,12 @@
 import { describe, expect, test } from 'bun:test'
 import { linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parse } from 'yaml'
 import { SETTINGS_SCHEMA } from '../src/schema/settingsSchema'
 import type { PropertyType } from '../src/schema/types'
+import { withKeys } from '../src/settingsKeys'
 import { createServer } from '../src/server'
-import { setSettingInFile } from '../src/settings'
+import { setSettingInFile, stowKeysInFile } from '../src/settings'
 import { keepSecrets, SECRET_SET, withoutSecrets } from '../src/settingsSecrets'
 import { makeVault, tempDir } from './helpers'
 
@@ -57,10 +59,9 @@ describe('the settings feed', () => {
         expect(feed.localModel.apiKey).toBe('sk')
     })
 
-    test('GET /settings gives the key to the person alone', async () => {
+    test('GET /settings gives no key, to the person neither', async () => {
         await served(makeVault({ '.settings': SETTINGS }), async get => {
-            expect(await (await get('/settings')).text()).toContain('sk-one')
-            for (const channel of ['chat', 'daemon']) {
+            for (const channel of [undefined, 'chat', 'daemon']) {
                 const text = await (await get('/settings', channel)).text()
                 expect(text).not.toContain('sk-')
                 expect(JSON.parse(text).localModel.apiKey).toBe(SECRET_SET)
@@ -95,14 +96,24 @@ describe('an agent that writes back what it was told', () => {
         expect(() => keepSecrets(['localModel', 'apiKey'], SECRET_SET, {})).toThrow('none is set here')
     })
 
-    test('keeps the key in the file', async () => {
+    test('keeps the key', async () => {
         const vault = makeVault({ '.settings': SETTINGS })
         await setSettingInFile(vault, ['localModel'], { model: 'm', apiKey: SECRET_SET }, { asAgent: true })
         const text = readFileSync(join(vault, '.settings'), 'utf8')
-        expect(text).toContain('sk-one')
-        expect(text).toContain('sk-a')
         expect(text).toContain('# mine')
-        expect(text).not.toContain(SECRET_SET)
+        expect(withKeys(vault, parse(text)).data).toMatchObject({ localModel: { model: 'm', apiKey: 'sk-one' }, chat: { opencodeServers: [{ apiKey: 'sk-a' }, { apiKey: '' }] } })
+        await stowKeysInFile(vault)
+        expect(readFileSync(join(vault, '.settings'), 'utf8')).not.toContain('sk-')
+    })
+
+    test('nor does the person lose one that is still typed out', async () => {
+        const vault = makeVault({ '.settings': SETTINGS })
+        await setSettingInFile(vault, ['localModel'], { model: 'm', apiKey: SECRET_SET }, { asAgent: false })
+        const data = () => withKeys(vault, parse(readFileSync(join(vault, '.settings'), 'utf8'))).data as { localModel: object }
+        expect(data().localModel).toEqual({ model: 'm', apiKey: 'sk-one' })
+        // and one that is kept stays named
+        await setSettingInFile(vault, ['localModel'], { model: 'n', apiKey: SECRET_SET }, { asAgent: false })
+        expect(data().localModel).toEqual({ model: 'n', apiKey: 'sk-one' })
     })
 })
 
@@ -116,7 +127,7 @@ describe('the text of a settings file', () => {
         linkSync(join(vault, '.settings'), join(vault, 'second.md'))
         mkdirSync(join(vault, 'x'))
         await served(vault, async get => {
-            expect(await (await get('/file?path=.settings')).text()).toContain('sk-one')
+            expect(await (await get('/file?path=.settings')).text()).toContain('# mine')
             for (const channel of ['chat', 'daemon']) {
                 for (const name of ['.settings', './.settings', 'x/../.settings', '/.settings', 'link.md', 'second.md', 'inner/.settings', 'other/.settings'])
                     for (const route of ['/file?path=', '/asset?path=', '/base?file=', '/meta?path=']) {

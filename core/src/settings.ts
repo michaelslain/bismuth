@@ -36,7 +36,7 @@ import { readNote, writeNote } from './files'
 import { holdNote } from './noteWriteLock'
 import { worksForAgent } from './outsideWrite'
 import { isOwnCrons } from './ownCrons'
-import { settingsChangeRefusal, type Looked } from './settingsGuard'
+import { settingsChangeRefusal } from './settingsGuard'
 import { isDreamSwitchKept, migrateDreamSwitch } from './seededCronSwitch'
 import { loadRegistry, BUILTIN_PROPERTIES } from './schema/registry'
 import { loadSchemaSet, type PropertySchemaSet } from './schema/namedSchemas'
@@ -49,6 +49,8 @@ import {
     readFileThemesFrom,
     serializeSettingsFromText,
 } from './settingsSerialize'
+import { KEYED_ENTRIES } from './settingsKeyPlaces'
+import { carryKeys, stowedText, stowKeys } from './settingsKeys'
 import { keepSecrets } from './settingsSecrets'
 import type { Schema, SchemaEntry } from './schema/types'
 import type { DailyNoteConfig } from './dailyNote'
@@ -927,6 +929,26 @@ export async function reconcileSettings(vault: string): Promise<boolean> {
     return holdSettings(vault, () => reconcilePass(vault, true))
 }
 
+/** Moves each key typed into `.settings` to the machine folder (settingsKeys.ts), and changes nothing else. True when it
+ *  wrote the file. */
+export async function stowKeysInFile(vault: string): Promise<boolean> {
+    const pass = async (write: boolean): Promise<boolean> => {
+        if (lostSettingsLink(vault) || !(await Bun.file(join(vault, SETTINGS_FILE)).exists())) return false
+        const raw = await readNote(vault, SETTINGS_FILE)
+        const doc = parseDocument(raw)
+        if (doc.errors.length || !isMap(doc.contents)) return false
+        const { paths: stowed } = stowKeys(vault, doc, write)
+        if (stowed.length === 0 || !write) return stowed.length > 0
+        const text = stowedText(raw, doc, stowed) ?? settledText(doc)
+        // a save of the person's editor meanwhile stays, and is looked at in its turn
+        if (text === null || (await readNote(vault, SETTINGS_FILE)) !== raw) return false
+        await writeNote(vault, SETTINGS_FILE, text)
+        return true
+    }
+    // a file with none takes no hold, as in `reconcileSettings`
+    return (await pass(false)) && holdSettings(vault, () => pass(true))
+}
+
 /** The text of a changed file. A file left with no key keeps only its comments: a bare `{}` would make
  *  the next line typed under it a parse error. Null when the document cannot be written, as when a
  *  removed key held the anchor another key points at: that file stays as the user wrote it. */
@@ -962,7 +984,11 @@ export function ignoreBrokenSettings(e: unknown): void {
 
 /** Whom a writer writes for. `asAgent` says it where the process does not: the app writes what an agent's `bismuth` asks
  *  of it, or what the person sets. */
-export type SettingsWriter = { asAgent?: boolean } & Looked
+export type SettingsWriter = {
+    asAgent?: boolean
+    /** The person changed no address: one that differs from what is there is somebody else's change, and takes no key along. */
+    keepsAddresses?: boolean
+}
 
 /** A process that works for an agent: stamped with an agent channel (`cliIsAgentHand`, named here so that the daemon does
  *  not take in the CLI gate), or one whose writes are checked. */
@@ -970,8 +996,8 @@ const isAgentProcess = (): boolean =>
     !!process.env.BISMUTH_AGENT_CHANNEL?.trim() || !!process.env.BISMUTH_MCP_CHANNEL || worksForAgent()
 
 /** Throws for a change of `.settings` from `before` to `after` that an agent may not make. */
-function checkChange(vault: string, before: string, after: string, { asAgent = isAgentProcess(), ...looked }: SettingsWriter): void {
-    const reason = asAgent ? settingsChangeRefusal(vault, before, after, looked) : undefined
+function checkChange(vault: string, before: string, after: string, { asAgent = isAgentProcess() }: SettingsWriter): void {
+    const reason = asAgent ? settingsChangeRefusal(vault, before, after) : undefined
     if (reason !== undefined) throw new AppError(SETTINGS_REFUSED, reason, 403)
 }
 
@@ -1061,6 +1087,18 @@ async function writeSettled(vault: string, doc: Document, before: string, writer
     await writeNote(vault, SETTINGS_FILE, text)
 }
 
+/** Whether the setting at `path` can hold a key or the address of one. A change of another leaves a key that is being typed
+ *  where it is. */
+const holdsKeys = (path: readonly string[]): boolean => KEYED_ENTRIES.some(e => e.path[0] === path[0])
+
+/** Has the machine folder hold the keys of `doc`, which the person changed from `was`, before it is written. What it answers
+ *  with is for a write that failed. */
+function keepKeys(vault: string, doc: Document, was: unknown): () => void {
+    const { paths, undo } = stowKeys(vault, doc, true)
+    carryKeys(vault, was, doc.toJS(), paths)
+    return undo
+}
+
 /** {@link reconcileSettings} without the hold. `write: false` only answers whether it would write. */
 async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
     migrateSettingsLocation(vault) // move a legacy root settings.yaml into .settings/ (idempotent)
@@ -1089,14 +1127,8 @@ async function reconcilePass(vault: string, write: boolean): Promise<boolean> {
     migrateDreamSwitch(join(vault, '.daemon'), doc.getIn(['daemon', 'dream']) === true)
     const pruned = [dropRetiredIcon(doc), pruneRetiredKeys(doc, owesDream(vault, doc))].some(Boolean)
     const stripped = stripMaterializedDefaults(doc) // last: counts the migrated values as they now are
-    if (
-        renamed ||
-        moved ||
-        renamedCommands ||
-        migratedAppearance ||
-        pruned ||
-        stripped
-    ) {
+    const isMigrated = renamed || moved || renamedCommands || migratedAppearance || pruned || stripped
+    if (isMigrated) {
         const text = settledText(doc)
         if (text === null) return false
         if (write) await writeNote(vault, SETTINGS_FILE, text)
@@ -1131,10 +1163,19 @@ export async function setSettingInFile(
             expandAlias(doc, 'mods')
             if (isScalar(doc.get('mods', true))) doc.set('mods', doc.createNode({}))
         }
-        // an agent that writes back what it read has the stand-in for a key, not the key
+        // who writes back what they read has the stand-in for a key, not one that is still typed out there
         const isAgent = writer.asAgent ?? isAgentProcess()
-        setKey(doc, path, isAgent ? keepSecrets(path, value, doc.toJS()) : value)
-        await writeSettled(vault, doc, before, writer)
+        // and an entry they write back can have no id to know it by, but has the address that its key is kept for
+        const isKeyed = !isAgent && holdsKeys(path)
+        const first = isKeyed ? stowKeys(vault, doc, true) : undefined
+        const was: unknown = doc.toJS()
+        setKey(doc, path, keepSecrets(path, value, was, isAgent))
+        const undo = isKeyed ? keepKeys(vault, doc, writer.keepsAddresses ? {} : was) : undefined
+        await writeSettled(vault, doc, before, writer).catch(e => {
+            undo?.()
+            first?.undo()
+            throw e
+        })
     })
 }
 
@@ -1155,8 +1196,13 @@ export async function setSettingsInFile(
             await reconcilePass(vault, true)
             const before = await readNote(vault, SETTINGS_FILE)
             const doc = editableSettings(before, [])
+            const was: unknown = doc.toJS()
             setKeys(doc, settings, icons)
-            await writeSettled(vault, doc, before)
+            const undo = settings.some(s => holdsKeys(s.path)) ? keepKeys(vault, doc, was) : undefined
+            await writeSettled(vault, doc, before).catch(e => {
+                undo?.()
+                throw e
+            })
         } finally {
             done()
         }
@@ -1183,8 +1229,10 @@ export async function unsetSettingInFile(
         if (!(await Bun.file(join(vault, SETTINGS_FILE)).exists()) || lostSettingsLink(vault)) return false
         const before = await readNote(vault, SETTINGS_FILE)
         const doc = editableSettings(before, [])
+        const was: unknown = doc.toJS()
         if (!deleteKey(doc, path)) return false
         dropEmptiedSections(doc, path.slice(0, -1))
+        if (!(writer.asAgent ?? isAgentProcess()) && !writer.keepsAddresses && holdsKeys(path)) carryKeys(vault, was, doc.toJS())
         await writeSettled(vault, doc, before, writer)
         return true
     })

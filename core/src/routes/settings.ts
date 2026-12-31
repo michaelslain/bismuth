@@ -23,10 +23,8 @@ import {
 import { keepLastGood } from '../settingsSerialize'
 import { withoutSecrets } from '../settingsSecrets'
 import { fullAutoOf, noteSettingSet } from '../fullAuto'
-import { noteLockSet, type Looked } from '../settingsGuard'
+import { noteLockSet } from '../settingsGuard'
 import { noteModSet } from '../mods/modConsent'
-import { hidesFromMods } from '../mods/modGate'
-import { buildDenyPaths, type VisibilityChannel } from '../visibility'
 import { ok, error, type Handler, type RouteContext } from './context'
 import { ownerOnly } from './ownerOnly'
 import { aiDenyEntries } from '../linkFix/rows'
@@ -60,11 +58,12 @@ export default function settingsRoutes(
             return ok(buildThemesFeed(themes.filter((_, i) => !hidden[i])))
         },
 
-        'GET /settings': async (req, __) => {
+        'GET /settings': async () => {
             // Parsed app settings (file merged over defaults) for frontend hydration.
             await bootReconcile
             const feed = await serializeSettingsForFrontend(cfg.vault, lastGood)
-            return ok(ctx.requestChannel(req) === 'owner' ? feed : withoutSecrets(feed))
+            // the app keeps what it is told, and has no use for a key
+            return ok(withoutSecrets(feed))
         },
 
         // Owner-only: a `run:` segment's output is arbitrary shell output and a query segment's count
@@ -165,21 +164,9 @@ const realOf = (path: string): string => {
     }
 }
 
-/** For a change of `mods`: whether the vault hides from `channel` a note that a mod could read, which is the check that
- *  `bismuth mod enable` makes. One that cannot be told counts as hidden. */
-async function lookedAtMods(vault: string, change: AgentChange, channel: VisibilityChannel): Promise<Looked> {
-    if (!('path' in change) || change.path[0] !== 'mods') return {}
-    try {
-        const hidden = hidesFromMods(await buildDenyPaths(vault, channel))
-        return { modsChecked: !hidden, modsHidden: hidden }
-    } catch {
-        return { modsHidden: true }
-    }
-}
-
 /** Writes `change` as an agent's: what it may not change, the writer refuses. */
-async function writeForAgent(vault: string, change: AgentChange, looked: Looked): Promise<void> {
-    const agent = { asAgent: true, ...looked }
+async function writeForAgent(vault: string, change: AgentChange): Promise<void> {
+    const agent = { asAgent: true }
     if ('folderVisibility' in change) await setFolderVisibility(vault, change.folderVisibility.folder, change.folderVisibility.level, agent)
     else if ('folderIcon' in change) await setFolderIcon(vault, change.folderIcon.folder, change.folderIcon.icon, agent)
     else if ('fileTheme' in change) await setFileTheme(vault, change.fileTheme.file, change.fileTheme.theme, agent)
@@ -203,9 +190,7 @@ export function settingsMutatingRoutes(
                 if (!isRecord(body) || !change) return error('bad change', 400)
                 if (body.vault !== undefined && (!isName(body.vault) || realOf(body.vault) !== realOf(cfg.vault)))
                     return error('this app serves another vault', 409)
-                // the owner is held to what an agent may, and the daemon is kept from all that a chat is
-                const channel = ctx.requestChannel(req)
-                await writeForAgent(cfg.vault, change, await lookedAtMods(cfg.vault, change, channel === 'owner' ? 'daemon' : channel))
+                await writeForAgent(cfg.vault, change)
                 return ok({ ok: true })
             },
             () => SETTINGS_FILE,

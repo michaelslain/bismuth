@@ -463,7 +463,7 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
 | `GET /config` | none | `{vault, memory}`; `memory` is `null` when unset. | open; none |
-| `GET /settings` | none | Parsed settings merged over defaults. On a lowered channel each key that is set, such as `localModel.apiKey`, reads `(set, not shown to AI sessions)`. | open; none |
+| `GET /settings` | none | Parsed settings merged over defaults. Each key that is set, such as `localModel.apiKey`, reads `(set and kept on this computer)`. | open; none |
 | `GET /themes` | none | A `ThemesFeed` of custom themes. | filtered; none |
 | `GET /schema` | none | The property registry from `.settings`. | open; none |
 | `GET /property-schemas` | none | `{properties, schemas, folderSchemas}`: the registry over the built-ins, the named schemas, and each bound folder's schema names. | filtered; none |
@@ -471,7 +471,7 @@ Card syntax and scheduling are in [flashcards](../flashcards/srs.md).
 | `POST /set-setting` | `{path: string[], value}` | `{ok: true}`. `400 bad path` unless `path` is an array of strings. A `mods.<id>` of `true` [records that mod as agreed to](../guides/mods.md#what-a-mod-reads-in-a-vault-that-hides-notes), as does a `PUT /file` of `.settings` that switches it on; any other value takes that back. | owner only; invalidates `.settings` |
 | `POST /folder-icon` | `{path, icon?}` | `ok`. An empty or null `icon` clears it. | owner only; invalidates `.settings` |
 | `POST /folder-visibility` | `{path, visibility?}` | `ok`. | owner only; invalidates `.settings` |
-| `POST /agent/settings` | `{vault?}` with one of `{path, value}`, `{path, unset: true}`, `{folderVisibility: {folder, level}}`, `{folderIcon: {folder, icon}}` or `{fileTheme: {file, theme}}` | `{ok: true}`. `400 bad change`; `409` when `vault` is not the one served; `403` with the reason for a change [an agent may not make](../vault/visibility-for-agents.md#what-may-an-agent-change-in-the-settings). A `mods.<id>` of `true` is checked as `bismuth mod enable` checks it. | open to the agent keys, checked as an agent's write; invalidates `.settings` |
+| `POST /agent/settings` | `{vault?}` with one of `{path, value}`, `{path, unset: true}`, `{folderVisibility: {folder, level}}`, `{folderIcon: {folder, icon}}` or `{fileTheme: {file, theme}}` | `{ok: true}`. `400 bad change`; `409` when `vault` is not the one served; `403` with the reason for a change [an agent may not make](../vault/visibility-for-agents.md#what-may-an-agent-change-in-the-settings). | open to the agent keys, checked as an agent's write; invalidates `.settings` |
 | `POST /file-theme` | `{path, theme}` | `ok`. A null `theme` clears it. | owner only; invalidates `.settings` |
 | `POST /status-bar/trust` | `{command}` | `{ok: true}` | owner only; none |
 
@@ -531,11 +531,11 @@ A mod is a folder `<vault>/.mods/<id>/` holding `mod.json` and one `.js` entry f
 
 | Route | Request | Response | Access and effects |
 |---|---|---|---|
-| `GET /mods` | none | A `ModListEntry[]` sorted by id: state (`on`, `off`, `crashed` or `invalid`), problems, last fault, permissions, what each mod adds and its parsed `manifest` (`null` when `mod.json` is missing or not JSON). A mod that [reads only what is not hidden](../guides/mods.md#what-a-mod-reads-in-a-vault-that-hides-notes) has `limited: true`, and a `reason` where the vault hides notes. | owner only; none |
+| `GET /mods` | none | A `ModListEntry[]` sorted by id: state (`on`, `off`, `crashed` or `invalid`), problems, last fault, permissions, what each mod adds and its parsed `manifest` (`null` when `mod.json` is missing or not JSON). A mod that [reads only what is not hidden](../guides/mods.md#what-a-mod-reads-in-a-vault-that-hides-notes) has `limited: true`, and a `reason` where the vault hides notes. One that is on and [waits for you](../guides/mods.md#what-a-mod-reads-in-a-vault-that-hides-notes) has `waits: true` and a `reason`. A valid mod has `made`, a hash of what it asks and of its files. | owner only; none |
 | `GET /mods/file` | `?id=&path=`, `reads=1` | The text of a file inside `.mods/<id>/`. `400` when `path` is empty, absolute, holds `..` or resolves outside the folder; `404` when missing, and for a link or second name of a note hidden from AI sessions; `503` when that cannot be told now. With `reads`, which the app sends for a mod that reads every note, in a vault that hides some: `403` for a file that [is not as you agreed to it](../guides/mods.md#what-a-mod-reads-in-a-vault-that-hides-notes). | owner only; none |
 | `GET /mods/notes` | none | The paths of the vault's notes, without those hidden from any AI session: what a `limited` mod lists. | owner only; none |
 | `GET /mods/note` | `?path=` required | `{hidden, text}`: whether the note is hidden from any AI session, and its text, `null` for one that is hidden or not there. What a `limited` mod reads, and what is asked before its writes and hooks. | owner only; none |
-| `POST /mods/switch` | `{id, on}` | The updated `ModListEntry`. `404` for an unknown id. `400 {error, problems}` when turning on a mod whose `mod.json` has problems. Turning one on records it as agreed to, and turning it off takes that back. | owner only; invalidates `.settings` and `.mods/.faults.json` |
+| `POST /mods/switch` | `{id, on, made?}` | The updated `ModListEntry`. `404` for an unknown id. `400 {error, problems}` when turning on a mod whose `mod.json` has problems. Turning one on records it as agreed to, and turning it off takes that back. `made` is the one that `GET /mods` gave: a mod that has another by the time it is turned on is recorded as changed since. The answer has a `made` too. | owner only; invalidates `.settings` and `.mods/.faults.json` |
 | `POST /mods/fault` | `{id, kind, message, during}` | The updated `ModListEntry`. `kind` is `threw` or `hung`. Records the fault with the time and sets `mods.<id>` to `false`. `404` for an unknown id. | owner only; invalidates `.settings` and `.mods/.faults.json` |
 | `POST /mods/fetch` | `{id, url, method?, headers?, body?}` | `{status, headers, text}` of the response. `403` unless the mod is `on` and declares `network`. `400` for a url that is not http or https, or a bad method or headers. `403` for a url whose host is, or resolves to, this machine (loopback, unspecified, link-local or one of its own addresses), on any port and any redirect hop. `502` when the request fails. `504` after ten seconds. Bodies are capped at 5 MB. | owner only; none |
 
@@ -686,7 +686,7 @@ Owner-only routes manage provider credentials and local model servers over the r
 | `POST /opencode/oauth/authorize` | `{id, method}` | `{url, method: "auto"\|"code", instructions}` |
 | `POST /opencode/oauth/callback` | `{id, method, code?}` | `{ok: true}`. Re-sends the models and auth frames. |
 | `POST /opencode/refresh` | none | `{ok: true}`. Re-sends the models and auth frames to live opencode chats. |
-| `POST /opencode/local-servers` | `{add: {url, apiKey?}}` or `{remove: id}` | `add`: `{outcome: "saved", server, list}`, `{outcome: "nothing", url}` or `{outcome: "existing", name}`; `remove`: the provider list. Both write `chat.opencodeServers` in `.settings`. |
+| `POST /opencode/local-servers` | `{add: {url, apiKey?}}` or `{remove: id}` | `add`: `{outcome: "saved", server, list}`, `{outcome: "nothing", url}` or `{outcome: "existing", name}`; `remove`: the provider list. Both write `chat.opencodeServers` in `.settings`, where the key reads as set, and the key [goes to this computer](../settings/overview.md#where-does-a-key-that-you-type-into-settings-go). |
 
 `kind` is `api`, `oauth` or `env`; `env` means one of the provider's environment variables is set.
 `available` lists every provider not connected, sorted by name, and each entry's `methods` is never empty.

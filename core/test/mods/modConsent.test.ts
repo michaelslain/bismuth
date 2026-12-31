@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { bismuthHome } from '../../src/bismuthHome'
 import { agentAskKey, AGENT_KEY_HEADER } from '../../src/ownerToken'
 import { readRunRecords } from '../../src/runRegistry'
-import { agreedMods, agreeToMod, agreeToModsSaved, modConsentDir, noteModSet, withdrawMod } from '../../src/mods/modConsent'
+import { agreedMods, agreeToMod, agreeToModsSaved, asModFiles, madeOf, modConsentDir, noteModSet, withdrawMod } from '../../src/mods/modConsent'
+import { refusesModText } from '../../src/mods/modGate'
 import { MOD_FILE_UNTOLD } from '../../src/mods/types'
 import { createServer } from '../../src/server'
 import { setSettingInFile } from '../../src/settings'
@@ -47,7 +48,7 @@ const asks = (vault: string, permissions: string[]) => {
     writeFileSync(join(vault, '.mods/tally/main.js'), 'x')
 }
 
-type Told = { id: string; state: string; enabled: boolean; limited?: true; reason?: string }
+type Told = { id: string; state: string; enabled: boolean; limited?: true; waits?: true; made?: string; reason?: string }
 
 async function served(
     vault: string,
@@ -550,11 +551,97 @@ describe('POST /agent/settings switching on a mod that reads notes', () => {
         return out
     }
 
-    test('makes the check itself', async () => {
-        expect((await post(vaultWith('editor:\n  lineHeight: 2\n', ['notes:read']))).status).toBe(200)
-        const refused = await post(vaultWith(HIDING, ['notes:read']))
-        expect(refused.status).toBe(403)
-        expect(refused.text).toContain('only the person can switch it on')
-        expect(refused.text).not.toContain('bismuth mod enable')
+    test('is done, and the mod runs without the hidden notes', async () => {
+        for (const settings of ['editor:\n  lineHeight: 2\n', HIDING]) {
+            const vault = vaultWith(settings, ['notes:read'])
+            expect((await post(vault)).status).toBe(200)
+            await served(vault, async ({ told }) => expect((await told())?.state).toBe('limited'))
+        }
+    })
+})
+
+describe('a switch in the app', () => {
+    test('says yes to the mod as the page showed it, not to a change since', async () => {
+        const vault = vaultWith(HIDING, ['notes:read'])
+        await served(vault, async ({ told, send }) => {
+            const shown = await told()
+            expect(shown?.made).toBeString()
+            writeFileSync(join(vault, '.mods/tally/main.js'), 'changed by a script')
+            const answer = (await (await send('POST', '/mods/switch', { id: 'tally', on: true, made: shown!.made })).json()) as Told
+            expect(answer).toMatchObject({ state: 'on', limited: true, reason: expect.stringContaining('it was changed') })
+            // the answer is what the page shows from then on
+            await send('POST', '/mods/switch', { id: 'tally', on: false })
+            expect(await (await send('POST', '/mods/switch', { id: 'tally', on: true, made: answer.made })).json()).not.toHaveProperty('limited')
+            asks(vault, ['notes:read', 'notes:write'])
+            await send('POST', '/mods/switch', { id: 'tally', on: false })
+            expect(await (await send('POST', '/mods/switch', { id: 'tally', on: true, made: answer.made })).json()).toHaveProperty('limited', true)
+        })
+    })
+
+    test('is as the page showed it whatever a Mac wrote in the folder', async () => {
+        const vault = vaultWith(HIDING, ['notes:read'])
+        await served(vault, async ({ told, send }) => {
+            const { made } = (await told())!
+            writeFileSync(join(vault, '.mods/tally/.DS_Store'), 'x')
+            expect(await (await send('POST', '/mods/switch', { id: 'tally', on: true, made })).json()).not.toHaveProperty('limited')
+        })
+    })
+})
+
+test('a yes to what the page showed is none to a file that the page leaves out', async () => {
+    const vault = vaultWith(HIDING, ['notes:read'])
+    const litter = join(vault, '.mods/tally/._lib.js')
+    writeFileSync(litter, 'as it was')
+    const made = madeOf(vault, 'tally')
+    writeFileSync(litter, 'put there by a script')
+    agreeToMod(vault, 'tally', made)
+    expect(await refusesModText(vault, 'tally', '._lib.js', 'put there by a script')).toBe(true)
+    expect(await refusesModText(vault, 'tally', 'main.js', readFileSync(join(vault, '.mods/tally/main.js'), 'utf8'))).toBe(false)
+})
+
+test('a change in a folder that a mod is a link to is told as one of the mod', () => {
+    const vault = vaultWith(ON)
+    mkdirSync(join(vault, 'Secret/dev/lib'), { recursive: true })
+    mkdirSync(join(vault, '.mods/plain'), { recursive: true })
+    symlinkSync('../Secret/dev', join(vault, '.mods/tally'))
+    symlinkSync('../gone', join(vault, '.mods/broken'))
+    expect(asModFiles(vault, ['Secret/dev/lib/a.js', 'Secret/devil.js', 'n.md', '.mods/plain/x.js', 'Secret/dev'])).toEqual(['.mods/tally/lib/a.js', '.mods/tally'])
+    expect(asModFiles(vault, [])).toEqual([])
+    expect(asModFiles(makeVault({}), ['n.md'])).toEqual([])
+})
+
+describe('a mod that is kept in a hidden folder', () => {
+    const kept = (permissions: string[]) => {
+        const vault = vaultWith(ON)
+        mkdirSync(join(vault, 'Secret/dev'))
+        writeFileSync(join(vault, 'Secret/dev/mod.json'), manifest(permissions))
+        writeFileSync(join(vault, 'Secret/dev/main.js'), 'x')
+        mkdirSync(join(vault, '.mods'))
+        symlinkSync('../Secret/dev', join(vault, '.mods/tally'))
+        return vault
+    }
+
+    for (const permissions of [['network'], ['notes:read']]) test(`waits once it was changed, until the person switches it off and on (${permissions[0]})`, async () => {
+        const vault = kept(permissions)
+        await served(vault, async ({ told, send }) => {
+            expect(await told()).not.toHaveProperty('waits')
+            writeFileSync(join(vault, 'Secret/dev/main.js'), 'changed')
+            const waiting = await told()
+            expect(waiting).toMatchObject({ state: 'on', enabled: true, waits: true, reason: 'waits for you to switch it off and on: it was changed' })
+            expect(waiting).not.toHaveProperty('limited')
+            await send('POST', '/mods/switch', { id: 'tally', on: false })
+            expect(await (await send('POST', '/mods/switch', { id: 'tally', on: true })).json()).not.toHaveProperty('waits')
+            expect(await told()).not.toHaveProperty('waits')
+        })
+    })
+
+    test('one linked from an open folder, or in its own place, waits for nobody', async () => {
+        const vault = kept(['network'])
+        await served(vault, async ({ told }) => {
+            await told()
+            writeFileSync(join(vault, 'Secret/dev/main.js'), 'changed')
+            writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Other: hidden\nmods:\n  tally: true\n')
+            expect(await told()).not.toHaveProperty('waits')
+        })
     })
 })

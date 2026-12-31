@@ -98,6 +98,30 @@ bismuth settings schema --vault ~/vault --pretty
 
 `settings get` with no key prints every setting, defaults included; with a dotted key path it prints that one value. `settings set` takes a dotted key path and a value parsed as JSON, falling back to a plain string. It merges that one key into the file. The [CLI reference](../cli/reference.md) lists the options.
 
+## Where does a key that you type into `.settings` go?
+
+A key goes to `~/.bismuth/keys/` on this computer, readable by you alone, and `.settings` says only that it is set. This holds for `localModel.apiKey` and for the `apiKey` of each server in `chat.opencodeServers`.
+
+```yaml
+localModel:
+  enabled: true
+  url: http://192.168.1.20:1234
+  apiKey: (set and kept on this computer)
+```
+
+Type or paste the key in place of that text, and leave the file alone for a few seconds: Bismuth then moves it and puts the text back. It moves a key a few seconds after it opens the vault too. Delete the text to stop sending a key.
+
+A key belongs to the address in the `url` beside it.
+
+- When you change the `url` in Bismuth or with `bismuth settings set` in your own terminal, the key goes along.
+- When an agent, a script or another editor changes it, nothing is sent to the changed address until you type the key again. Put the old `url` back and the key is used as before.
+
+A key is forgotten a month after `.settings` last names it, so a line that you comment out, or a server that you remove, can come back until then.
+
+The key stays on this computer. In a vault that you sync or copy, type it once on each. A key that was in the file before stays in the vault's older [snapshots](../overview/storage.md#how-do-vault-snapshots-work), so replace it at the server if others can read those.
+
+A key stays in the file, and works from there, when it cannot be written to `~/.bismuth/keys/`, or when two servers with the same `url` have different keys, or when another setting takes its value from it (a YAML alias).
+
 ## How it works
 
 The schema in `core/src/schema/settingsSchema.ts` (`SETTINGS_SCHEMA`) is the single source of truth. Every leaf has a type, a default, a description and, for numbers, bounds. These are derived from it, so none is a second copy:
@@ -118,6 +142,7 @@ The schema in `core/src/schema/settingsSchema.ts` (`SETTINGS_SCHEMA`) is the sin
   A move whose destination section holds a scalar (`appearance: 5`) replaces it with a section holding the moved key, and logs a warning naming the section and the value it dropped. A destination that holds a list leaves the whole file untouched.
   It leaves a file with YAML errors, or a top-level value that is not a map, untouched, and writes only when something changed.
 - `setSettingInFile(vault, path, value)` is the one backend write path. It reconciles, sets one path in the parsed YAML document, and writes the result, so comments, order and unknown keys survive. Each write holds the `.settings` note lock (`holdNote`), so writes from the app, the CLI and the daemon take turns. `POST /set-setting` calls it. Like the folder and chat visibility writers, it goes through `editableSettings`, which throws `SETTINGS_BROKEN` (409) and leaves the file as it is when the file cannot take a key.
+- `stowKeys` in `core/src/settingsKeys.ts` moves each key out of the parsed file: in a write to a section that holds one, and in `stowKeysInFile`, which the server runs a few seconds after it starts and after `.settings` changes, and which replaces the text of the key alone. Reading `.settings` never moves a key, since the editor reads the file before each save while you type. It stores the key first, so a stop in between leaves it in both places. `withKeys` puts the kept keys in place for a reader that sends them, `carryKeys` files one for the new address too when the person changes it, going by what the address was before a run of their saves, and `settleKeys` takes over the keys of a moved vault and forgets the old ones when the server starts. `KEYED_ENTRIES` in `core/src/settingsKeyPlaces.ts` lists where a key can stand; a test holds it to the entries marked `secret` in the schema.
 - `serializeSettingsFromText` in `core/src/settingsSerialize.ts` builds the `GET /settings` response: it clones `DEFAULTS`, then overlays each valid value from the file.
   It applies the checks in [What happens to a wrong value](#what-happens-to-a-wrong-value), drops `properties`, `schemas` and `folderSchemas` (served by `GET /schema` and `GET /property-schemas`), and folds the settings that alias tokens into `appearance.tokens`.
 - A top-level scalar key (`homePage`) is taken whole when its type matches. A top-level list such as `statusBar` is overlaid per index onto the default list; the status bar itself re-reads the raw file, so only `settings get` shows the overlaid list.
@@ -142,4 +167,4 @@ Existing files need no migration; the key reads as its default until set.
 
 In the editor, `settingsFind.tsx` hands the find bar a `FindGuide`: the bar asks it first and falls back to its text search. `settingsFindPlan.ts` works out where the matches show, `settingsNudge.ts` what an arrow or the link writes, and `settingsText.ts` turns that into one edit of the text, so comments and order stay. `textSize.ts` resolves the linked sizes for the settings feed and the export.
 
-Source: `app/src/editor/settingsFind.tsx`, `app/src/editor/settingsComplete.ts`, `core/src/schema/settingsText.ts`, `core/src/theme/textSize.ts`, `core/src/settings.ts`, `core/src/settingsSerialize.ts`, `core/src/schema/settingsSchema.ts`, `core/src/schema/types.ts`, `core/src/routes/settings.ts`, `app/src/settings.ts`, `app/src/settingsDiff.ts`, `app/src/saveSettings.ts`, `app/src/settingsCssVars.ts`, `app/src/settings.parity.test.ts`
+Source: `app/src/editor/settingsFind.tsx`, `app/src/editor/settingsComplete.ts`, `core/src/schema/settingsText.ts`, `core/src/theme/textSize.ts`, `core/src/settings.ts`, `core/src/settingsKeys.ts`, `core/src/settingsKeyPlaces.ts`, `core/src/settingsSerialize.ts`, `core/src/schema/settingsSchema.ts`, `core/src/schema/types.ts`, `core/src/routes/settings.ts`, `app/src/settings.ts`, `app/src/settingsDiff.ts`, `app/src/saveSettings.ts`, `app/src/settingsCssVars.ts`, `app/src/settings.parity.test.ts`

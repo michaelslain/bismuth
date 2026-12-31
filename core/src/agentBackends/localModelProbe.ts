@@ -2,6 +2,7 @@
 // The I/O half of the local-model setting: read it from a vault's `.settings`, ask the server which
 // models it has, and resolve one backend's spawn. The pure mapping is ./localModel.ts.
 import { readSettings } from '../settings'
+import { withKeys } from '../settingsKeys'
 import { realOr } from '../visibility'
 import { can, type BackendId } from './catalog'
 import type { LocalServerKind } from './contextWindow'
@@ -19,7 +20,9 @@ export async function readLocalModel(
 ): Promise<LocalModel | null> {
     try {
         const res = await readSettings(vault)
-        return parseLocalModel(res?.data.localModel)
+        const { data, isMissing } = withKeys(vault, res?.data)
+        const lm = parseLocalModel(data?.localModel)
+        return lm && isMissing(['localModel', 'apiKey']) ? { ...lm, needsKey: true } : lm
     } catch {
         return null
     }
@@ -67,7 +70,7 @@ export type ResolvedLocal = LocalSpawn & {
 export type LocalResolution =
     | { kind: 'off' }
     | { kind: 'ready'; local: ResolvedLocal }
-    | { kind: 'unreachable'; url: string }
+    | { kind: 'unreachable'; url: string; needsKey?: true }
 
 /**
  * Resolve one backend's local-model spawn for a vault, or for a turn's own folder ({@link setTurnVault}). `off` when the setting is disabled or the
@@ -99,7 +102,7 @@ export async function resolveLocalSpawn(
     // Every server this targets (LM Studio, Ollama, llama.cpp, vLLM) serves /v1/models, so an empty
     // list means down or nothing loaded — surface it before spawning rather than letting the CLI
     // fail mid-turn with a connection error that never names the setting.
-    if (models.length === 0) return { kind: 'unreachable', url: lm.url }
+    if (models.length === 0) return { kind: 'unreachable', url: lm.url, ...(lm.needsKey && { needsKey: true }) }
     // opencode's picker values are `local/<id>`; a header pick arrives in that form. A pick the
     // server does not list (a cloud model remembered from before the setting was on, e.g. a resumed
     // Claude chat's "opus") is ignored rather than sent to a server that has never heard of it. The
@@ -146,8 +149,14 @@ export async function resolveLocalSpawn(
     }
 }
 
-/** The error a driver shows when the setting is on but the server is down or lists no models. */
-export function localUnreachableMessage(url: string): string {
+/** The error a driver shows when the setting is on but the server is down or lists no models. `needsKey`: it may have
+ *  refused a request that came without the key. */
+export function localUnreachableMessage(url: string, needsKey = false): string {
+    if (needsKey)
+        return (
+            `No model could be listed at ${url}, and no key for that address is kept on this computer. ` +
+            'Type the key as localModel.apiKey in .settings, check that the server runs, or turn off localModel.'
+        )
     return (
         `No local model server answered at ${url} (or it lists no models). ` +
         'Start LM Studio or Ollama, or turn off localModel in .settings.'

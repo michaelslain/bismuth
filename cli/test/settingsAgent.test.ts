@@ -7,6 +7,8 @@ import { agentAskKey } from '../../core/src/ownerToken'
 import { readRunRecords } from '../../core/src/runRegistry'
 import { createServer } from '../../core/src/server'
 import { settingsLocked } from '../../core/src/settingsGuard'
+import { SECRET_SET } from '../../core/src/settingsKeyPlaces'
+import { withKeys } from '../../core/src/settingsKeys'
 import { trustCommand } from '../../core/src/statusBarTrust'
 import { makeVault, tempDir } from '../../core/test/helpers'
 import { test } from './cliHarness'
@@ -200,15 +202,14 @@ chat:
         ['settings find', 'apiKey'],
     ]
 
-    test('are shown to the person, and to an agent only as set', async () => {
+    test('are shown only as set, to the person too', async () => {
         const vault = vaultWith(KEYED)
-        for (const [name, ...args] of SHOWS) expect(await run(name, vault, ...args), args.join(' ')).toContain('sk-')
-        for (const channel of ['chat', 'daemon']) {
-            process.env.BISMUTH_AGENT_CHANNEL = channel
+        for (const channel of [undefined, 'chat', 'daemon']) {
+            if (channel) process.env.BISMUTH_AGENT_CHANNEL = channel
             for (const [name, ...args] of SHOWS) {
                 const told = await run(name, vault, ...args)
                 expect(told, args.join(' ')).not.toContain('sk-')
-                expect(told, args.join(' ')).toContain('(set, not shown to AI sessions)')
+                expect(told, args.join(' ')).toContain(SECRET_SET)
             }
         }
     })
@@ -221,8 +222,6 @@ chat:
         const servers = JSON.parse(await run('settings get', vault, 'chat.opencodeServers', '--json'))
         await run('settings set', vault, 'chat.opencodeServers', JSON.stringify([{ ...servers[0], name: 'B' }]))
         expect(read(vault)).toContain('model: m')
-        expect(read(vault)).toContain('sk-one')
-        expect(read(vault)).toContain('sk-a')
-        expect(read(vault)).not.toContain('not shown')
+        expect(withKeys(vault, Bun.YAML.parse(read(vault)) as object).data).toMatchObject({ localModel: { apiKey: 'sk-one' }, chat: { opencodeServers: [{ apiKey: 'sk-a' }] } })
     })
 })

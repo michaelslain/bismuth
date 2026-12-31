@@ -35,7 +35,9 @@ import {
     type AppConfig,
     SETTINGS_FILE,
     readSettings,
+    stowKeysInFile,
 } from './settings'
+import { settleKeys } from './settingsKeys'
 import { opensSettings } from './settingsPlace'
 import { normalizeStatusBar } from './statusBarItems'
 import { createStatusRunner } from './statusBarRun'
@@ -126,6 +128,8 @@ export interface CoreConfig {
 // stamp, so a genuine external edit inside the window changes the stamp and is reported. An echo that
 // never came is reported by the watch's sweep instead, up to two of its rests later (liveWatch.ts).
 const SELF_WRITE_GRACE_MS = 150_000
+/** How long `.settings` is left alone before a key in it is moved out: the person may still be typing it. */
+const KEY_STOW_MS = 5_000
 
 // A literal import() so a compiled core embeds the ai transcriber; the app and iPad paths never reach this file.
 registerAiTranscriber(() => import('./aiTranscribe'))
@@ -219,6 +223,12 @@ export function createServer(cfg: CoreConfig) {
             else unmarkSelfWritten([SETTINGS_FILE])
         })
         .catch(() => unmarkSelfWritten([SETTINGS_FILE]))
+        .then(async () => {
+            const res = await readSettings(cfg.vault)
+            if (res && res.parseError === undefined) settleKeys(cfg.vault, res.data)
+            stowKeysSoon()
+        })
+        .catch(() => {})
     // Vault-note embeddings (a no-op while `embeddings.enabled` is false): index once at boot, after the
     // settings reconcile so the switch is read from the settled file.
     imageDescribeDeps.marks = { mark: markSelfWritten, rearm: rearmSelfWritten, unmark: unmarkSelfWritten }
@@ -408,6 +418,15 @@ export function createServer(cfg: CoreConfig) {
     // When this server booted (epoch ms). A note born at or after it may be a create whose own
     // watcher event is still in flight, so the boot scan must not record its fingerprint.
     const bootStartedMs = Date.now()
+    // A key typed into `.settings` goes to the machine folder once the person is done with the file for a moment. The
+    // watcher tells of that write as of any other, so that an open editor gets it.
+    let keyTimer: ReturnType<typeof setTimeout> | undefined
+    const stowKeysSoon = (): void => {
+        clearTimeout(keyTimer)
+        if (stopped) return
+        keyTimer = setTimeout(() => void stowKeysInFile(cfg.vault).catch(e => console.error('[settings] a key stayed in .settings:', e instanceof Error ? e.message : e)), KEY_STOW_MS)
+        keyTimer.unref?.()
+    }
     const { invalidate, scheduleVault, scheduleMemory, tracker } = createInvalidation({
         cfg,
         sse,
@@ -423,6 +442,8 @@ export function createServer(cfg: CoreConfig) {
         effectiveMemoryDir,
         bumpVersion: () => ++version,
         forgetDenied,
+        changing: () => denyLists.changing(),
+        settingsChanged: stowKeysSoon,
         feedsFollowed: paths => denyLists.feedsFollowed(paths),
     })
 
@@ -501,13 +522,13 @@ export function createServer(cfg: CoreConfig) {
         version: () => version + hiddenAge,
         forget: forgetDenied,
     })
-    const { denyEntriesForRequest, denyEntriesAfterRead } = denyLists
-    const hiddenNow: RouteContext['hiddenNow'] = async (req, path, read) => {
+    const { denyEntriesForRequest, denyEntriesAfterRead, denyEntriesKept } = denyLists
+    const hiddenNow: RouteContext['hiddenNow'] = async (req, path, read, list = denyEntriesForRequest) => {
         const channel = requestChannel(req)
         if (channel === 'owner') return false
         const paths = new Set(typeof path === 'string' ? [path] : path)
         for (const p of paths) if (opensSettings(cfg.vault, p)) return true
-        const listed = await denyEntriesForRequest(req)
+        const listed = await list(req)
         const linked: string[] = []
         for (const p of paths) {
             if (readDeniedIn(cfg.vault, listed, p)) return true
@@ -606,6 +627,7 @@ export function createServer(cfg: CoreConfig) {
         ownerToken,
         denyEntriesForRequest,
         denyEntriesAfterRead,
+        denyEntriesKept,
         hiddenNow,
         writeRefusedFor,
         mutatingHandler,
@@ -878,6 +900,7 @@ export function createServer(cfg: CoreConfig) {
         graphCache.invalidate()
         clearInterval(gcalTicker)
         clearTimeout(moveRetry)
+        clearTimeout(keyTimer)
         for (const w of watchers.splice(0)) w.close()
         if (typeof server.port === 'number') unregisterAgentAppAccess(cfg.vault, server.port)
         return stopHttp(closeActiveConnections)

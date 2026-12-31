@@ -1,7 +1,8 @@
 // core/src/settingsGuard.ts
-// What an agent may change of a vault's settings: everything that keeps hidden what is hidden. Four changes are the person's
+// What an agent may change of a vault's settings: everything that keeps hidden what is hidden. Five changes are the person's
 // alone: one that loosens `folderVisibility` or `chatVisibility`, turning `agents.fullAuto` on, turning
-// `daemon.inheritUserMcp` on in a vault that hides something, and any change at all while they have `agents.lockSettings`
+// `daemon.inheritUserMcp` on in a vault that hides something, giving another address to an entry that has its key written
+// out, and any change at all while they have `agents.lockSettings`
 // on. Every agent write of the settings is asked here: the writers in settings.ts, and a
 // file tool's write through settingsToolVerdict.
 //
@@ -23,18 +24,14 @@ import { parse } from 'yaml'
 import { nameFoldFor } from './diskNames'
 import { readFolderVisibilityFrom } from './folderVisibility'
 import { FULL_AUTO_KEY, isFullAutoIn } from './fullAuto'
-import { agreedMods, modsOn, readingModRefusal } from './mods/modConsent'
-import { MANIFEST_FILE, MOD_DIR } from './mods/types'
+import { agreedMods } from './mods/modConsent'
 import { vaultPlace } from './outsideWrite'
 import { hasSettingsLock, setSettingsLock } from './outsideWriteStore'
+import { leadsKeyElsewhere } from './settingsKeyPlaces'
 import { textAfter } from './toolEdit'
 import { frontmatterVisibility, MAX_WALK_ENTRIES, resolveFolderVisibility } from './visibility'
 
 export const LOCK_KEY = 'agents.lockSettings'
-
-/** What an agent's writer has looked at already: whether the vault hides from the agent a note a mod could read.
- *  `modsChecked` says it does not, `modsHidden` that it does. */
-export type Looked = { modsChecked?: boolean; modsHidden?: boolean }
 
 /** Stands for settings that are there and cannot be read: it is no YAML, and it names both rules, so that nothing of what
  *  they may hold counts as unset. */
@@ -122,23 +119,6 @@ function loosened(vault: string, before: string, after: string): string[] | null
     return RULE_KEYS.filter(k => shown[k])
 }
 
-/** The mod that `after` turns on, `before` does not, and that asks to read notes, or does not say what it asks. A mod that
- *  is on reads every note with no further question. */
-function readingModTurnedOn(vault: string, before: string, after: string): string | undefined {
-    const was = new Set(modsOn(before))
-    return modsOn(after).find(id => {
-        if (was.has(id)) return false
-        const text = textOf(vault, `${MOD_DIR}/${id}/${MANIFEST_FILE}`)
-        if (text === null) return false
-        try {
-            const asked: unknown = JSON.parse(text).permissions
-            return asked !== undefined && !(Array.isArray(asked) && !asked.includes('notes:read'))
-        } catch {
-            return true
-        }
-    })
-}
-
 const inheritsUserMcp = (text: string): boolean => (docOf(text)?.daemon as { inheritUserMcp?: unknown } | null | undefined)?.inheritUserMcp === true
 
 /** Whether the file at `path` hides itself: the `visibility` of its frontmatter, or of the first line of a base. */
@@ -183,7 +163,7 @@ function hidesSomething(vault: string, text: string): boolean {
 }
 
 /** Never names a folder or a chat: the reason reaches the agent the rule keeps it from. */
-function refusal(vault: string, before: string, after: string, { modsChecked = false, modsHidden = false }: Looked = {}): string | undefined {
+function refusal(vault: string, before: string, after: string): string | undefined {
     // the record of the mods that run is made before the change, so that what it turns on is not in it
     agreedMods(vault)
     const saysLocked = lockIn(before) === true
@@ -202,17 +182,16 @@ function refusal(vault: string, before: string, after: string, { modsChecked = f
         return `Refused: only the person can turn ${FULL_AUTO_KEY} on: they do it in Bismuth, in their settings, or run the command themselves.`
     if (inheritsUserMcp(after) && !inheritsUserMcp(before) && hidesSomething(vault, before))
         return 'Refused: only the person can turn daemon.inheritUserMcp on while this vault hides notes: they do it in Bismuth, in their settings, or run the command themselves.'
-    const mod = modsChecked ? undefined : readingModTurnedOn(vault, before, after)
-    if (mod !== undefined && modsHidden) return readingModRefusal(mod)
-    if (mod !== undefined) return `Refused: ${mod} is a mod that asks to read notes. Switch it on with \`bismuth mod enable ${mod}\`, which checks that it reads nothing hidden from you.`
+    if (leadsKeyElsewhere(docOf(before), docOf(after)))
+        return 'Refused: a key that the person saved is still written out in the settings, and this change would have it sent to another address or put it in another setting. Only the person can do that.'
     return undefined
 }
 
 /** Why an agent may not write `after` over `before` as the `.settings` of `vault`, or undefined when it may. Null is for no
  *  such file. */
-export function settingsChangeRefusal(vault: string, before: string | null, after: string, looked: Looked = {}): string | undefined {
+export function settingsChangeRefusal(vault: string, before: string | null, after: string): string | undefined {
     const [file] = SETTINGS_SHAPES as [string]
-    return refusal(vault, currentText(vault, { [file]: before }), readText(vault, { [file]: after }), looked)
+    return refusal(vault, currentText(vault, { [file]: before }), readText(vault, { [file]: after }))
 }
 
 /** Whether no agent may change a setting of `vault`: the person turned the lock on, or the file says it is on. */

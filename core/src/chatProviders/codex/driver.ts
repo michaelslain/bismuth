@@ -523,7 +523,7 @@ async function runTurn(
             type: 'error',
             code: 'local-model-unreachable',
             binary: 'codex',
-            message: localUnreachableMessage(resolved.url),
+            message: localUnreachableMessage(resolved.url, resolved.needsKey),
         })
         return endTurnEarly(s, true)
     }

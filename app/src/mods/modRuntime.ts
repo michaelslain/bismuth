@@ -1,4 +1,4 @@
-// app/src/mods/modRuntime.ts: runs every `on` mod, each in its own dedicated worker, and watches
+// app/src/mods/modRuntime.ts: runs every `on` mod that does not wait for the person, each in its own dedicated worker, and watches
 // them. A worker that throws or stops answering is terminated, its contributions are dropped, and
 // the fault is reported to core, which switches the mod off. No JSX, no component.
 import type { api } from '../api'
@@ -100,6 +100,9 @@ type Running = {
 
 /** How long until a mod is started again whose files could not be judged. */
 const RETRY_MS = 15_000
+
+/** One that waits for the person is on, and does not run. */
+const runs = (e: ModListEntry): boolean => e.state === 'on' && !e.waits
 
 /** Whether the mod is given every note, hidden ones too, and so only the files that the person agreed to. */
 const readsAll = (manifest: ModManifest, limited: boolean): boolean => manifest.permissions.includes('notes:read') && !limited
@@ -362,9 +365,9 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
             // switched off, or changed, since the list was made: no fault of the mod
             const now = (await deps.api.listMods().catch(() => [])).find(x => x.id === entry.id)
             if (disposed) return
-            if (now && (now.state !== 'on' || !isSecond)) {
+            if (now && (!runs(now) || !isSecond)) {
                 current = current.map(x => (x.id === now.id ? now : x))
-                if (now.state === 'on' && now.manifest) await start(now, now.manifest, true)
+                if (runs(now) && now.manifest) await start(now, now.manifest, true)
                 return
             }
             // no fault of the mod either: it is started once that can be told
@@ -425,7 +428,7 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
             reporting.has(e.id) && e.state === 'on' ? { ...e, state: 'crashed' as const } : e,
         )
         const want = new Map<string, ModListEntry>()
-        for (const e of current) if (e.state === 'on' && e.valid && e.manifest) want.set(e.id, e)
+        for (const e of current) if (runs(e) && e.valid && e.manifest) want.set(e.id, e)
         for (const [id, m] of [...running]) {
             const e = want.get(id)
             const touched = !!e && !!changed?.some(p => p.startsWith(`${e.dir}/`))
@@ -436,7 +439,7 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
             if (disposed) return
             if (!running.has(e.id) && e.manifest) await start(e, e.manifest)
         }
-        const on = new Set(current.filter(e => e.state === 'on').map(e => e.id))
+        const on = new Set(current.filter(runs).map(e => e.id))
         const fresh = previouslyOn === null ? [] : current.filter(e => on.has(e.id) && !previouslyOn!.has(e.id))
         previouslyOn = on
         if (disposed) return

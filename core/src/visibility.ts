@@ -46,6 +46,7 @@ import { runRecordPath, shellRecordPath, shellRegistryDir } from './runRegistry'
 import { OTHERS_SHUT } from './shellKey'
 import { trashLedgerDir, trashLedgerFile, trashOrigins, type TrashOrigin } from './trashOrigins'
 import { modConsentDir } from './mods/modConsent'
+import { keysDir } from './keysDir'
 import { hasAgentSettings, readyAgentSettingsDir } from './claudeArgs'
 import { asideFolder, copiesFolder, copiesOf, copyRecordsDir, readyAsideFolder, strayCheck, strayCopies } from './hiddenFreeCopy'
 import { mapWithConcurrency } from './concurrency'
@@ -3854,7 +3855,7 @@ export function claudeSandboxDenyRead(
  * name tags), the calendar sync state (event titles and descriptions), the cron and process
  * definitions that a running cron found and those the person saved, the doctor's backups of the
  * files it rewrites, the error log (an error can quote the line it failed on), where each entry of a trash came
- * from (folders the person hid), which mods the person agreed to run, what the last moves changed in the
+ * from (folders the person hid), which mods the person agreed to run, the keys that the settings name as set (settingsKeys.ts), what the last moves changed in the
  * notes that link to them (names out of hidden notes), the names of what the person saved during a run, which vault each
  * copy of one is of (hiddenFreeCopy.ts), the rules of sessions, which name hidden notes (claudeArgs.ts), and the places outside a vault the person let agents write to. The app reads them; no
  * command in the sandboxed shell needs one.
@@ -3877,6 +3878,7 @@ export function machineDenyPaths(): string[] {
             bismuthHome('user-writes'),
             trashLedgerDir(),
             modConsentDir(),
+            keysDir(),
             copyRecordsDir(),
             asideFolder(),
             readyAgentSettingsDir(),

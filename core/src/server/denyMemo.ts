@@ -77,6 +77,12 @@ export type DenyLists = {
     denyEntriesForRequest(req: Request): Promise<DenyEntry[]>
     /** The same, worked out anew: for an answer read from the disk just now, not from a feed. */
     denyEntriesAfterRead(req: Request): Promise<DenyEntry[]>
+    /** The list from before the saves that only changed the text of notes, for a caller that looks at the note it asks about
+     *  itself: none of them can have hidden another. */
+    denyEntriesKept(req: Request): Promise<DenyEntry[]>
+    /** A change of the vault is being taken in. Call what it returns once it is, with whether it only changed the text of
+     *  notes. */
+    changing(): (isQuiet: boolean) => void
     /** The feeds hold the changes to `paths` now; null when they were dropped as a whole. */
     feedsFollowed(paths: string[] | null): void
 }
@@ -154,8 +160,34 @@ export function createDenyEntries(deps: {
         return walk
     }
 
+    // `loud`: the changes that may have hidden or shown a note. `open`: those being taken in, of which that is not told yet.
+    let loud = 0
+    let open = 0
+    const keptLists = new Map<VisibilityChannel, { list: DenyEntry[]; loud: number }>()
+
+    async function denyEntriesKept(req: Request): Promise<DenyEntry[]> {
+        const channel = requestChannel(req)
+        if (channel === 'owner') return NOTHING_DENIED
+        const at = loud
+        const isSettled = () => open === 0 && loud === at
+        const was = keptLists.get(channel)
+        if (was?.loud === at && isSettled() && !(await changedElsewhere(was.list)) && isSettled()) return was.list
+        const isWhole = isSettled()
+        const list = await denyEntriesForRequest(req)
+        if (isWhole && isSettled()) keptLists.set(channel, { list, loud: at })
+        return list
+    }
+
     return {
         denyEntriesForRequest,
+        denyEntriesKept,
+        changing() {
+            open++
+            return isQuiet => {
+                open--
+                if (!isQuiet) loud++
+            }
+        },
         denyEntriesAfterRead(req) {
             if (requestChannel(req) !== 'owner') deps.forget()
             return denyEntriesForRequest(req)

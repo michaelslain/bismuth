@@ -13,7 +13,7 @@
 import type { BackendId } from './catalog'
 
 /** A resolved, enabled local-model setting. `url` carries no trailing `/` and no trailing `/v1`. */
-export type LocalModel = { url: string; model: string; apiKey: string }
+export type LocalModel = { url: string; model: string; apiKey: string; /** The settings say a key is set, and none is kept here for this address. */ needsKey?: true }
 
 /** What a driver merges into its spawn: extra env, extra argv, and the model id it resolved to. */
 export type LocalSpawn = {

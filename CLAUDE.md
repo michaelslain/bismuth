@@ -179,6 +179,8 @@ They override framework habits, and most violations compile, render and pass tes
 - **Settings are schema-first and sparse.** `core/src/schema/settingsSchema.ts` is the source of
   truth; `app/src/settings.ts` mirrors it (`settings.parity.test.ts`); an absent key is its default.
   There is no settings GUI: `.settings` opens in the editor like a note.
+- **A key in `.settings` only reads as set**: the key is in `~/.bismuth/keys/`, for its `url` alone. A reader that sends one
+  goes through `withKeys` (`core/src/settingsKeys.ts`), and a new `secret` setting joins `KEYED_ENTRIES`.
 - **Commands and keybindings are pure data in `core/` plus a binding in `app/`**:
   `COMMAND_CATALOG` + `bindCommands`; `KEYBINDING_CATALOG` + `matchesKeybinding`. No key literal in
   an app command path (`keybindingCoverage.test.ts`).

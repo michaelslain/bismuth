@@ -630,8 +630,8 @@ export const api = {
     /** Whether a note is hidden from ai, and its text: null for a hidden one and one that is not there (GET /mods/note). */
     openNote: (path: string) =>
         onceMoved(path, () => getJson<{ hidden: boolean; text: string | null }>(`/mods/note?path=${encodeURIComponent(path)}`)),
-    /** Switch a mod on or off in `.settings` (POST /mods/switch). */
-    switchMod: (id: string, on: boolean) => postJson<ModListEntry>('/mods/switch', { id, on }),
+    /** Switch a mod on or off in `.settings` (POST /mods/switch). `made` is the mod's own, as it was shown. */
+    switchMod: (id: string, on: boolean, made?: string) => postJson<ModListEntry>('/mods/switch', { id, on, made }),
     /** Record a mod's fault; core switches it off (POST /mods/fault). */
     reportModFault: (id: string, fault: Omit<ModFault, 'at'>) =>
         postJson<ModListEntry>('/mods/fault', { id, ...fault }),

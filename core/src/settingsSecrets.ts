@@ -1,12 +1,13 @@
 // core/src/settingsSecrets.ts
-// The settings that hold a key (`secret` in the schema) as an AI session is told of them: that one is set, never what it
-// is. A session that writes back what it was told leaves the key as it was. Pure.
+// The settings that hold a key (`secret` in the schema). `.settings` says only that one is set, in the words of SECRET_SET;
+// the key itself is in the machine folder (settingsKeys.ts). An AI session is told no more of one that was just typed into
+// the file, and leaves it as it was when it writes back what it was told. Pure.
 import { AppError } from './error'
 import { SETTINGS_SCHEMA } from './schema/settingsSchema'
 import type { PropertyType, SchemaEntry } from './schema/types'
+import { SECRET_SET } from './settingsKeyPlaces'
 
-/** Stands for a key that is set. */
-export const SECRET_SET = '(set, not shown to AI sessions)'
+export { SECRET_SET }
 
 const ROOT: PropertyType = { kind: 'object', fields: SETTINGS_SCHEMA }
 
@@ -42,9 +43,9 @@ function mapSecrets(type: PropertyType | undefined, value: unknown, was: unknown
 export const withoutSecrets = (feed: Record<string, unknown>): Record<string, unknown> =>
     mapSecrets(ROOT, feed, undefined, v => (v === '' || v === undefined || v === null ? v : SECRET_SET)) as Record<string, unknown>
 
-/** `value`, which an AI session sets at `path` of the settings `current`, with the key that is there in place of each
- *  {@link SECRET_SET}. Throws where there is none. */
-export function keepSecrets(path: readonly string[], value: unknown, current: unknown): unknown {
+/** `value`, which is set at `path` of the settings `current`, with the key that is there in place of each
+ *  {@link SECRET_SET}. Where there is none it throws for an AI session; the person's stands for one that is kept (settingsKeys.ts). */
+export function keepSecrets(path: readonly string[], value: unknown, current: unknown, isAgent = true): unknown {
     let type: PropertyType | undefined = ROOT
     let was = current
     let isSecret = false
@@ -56,7 +57,8 @@ export function keepSecrets(path: readonly string[], value: unknown, current: un
     }
     const swap = (v: unknown, had: unknown): unknown => {
         if (v !== SECRET_SET) return v
-        if (typeof had === 'string' && had !== '') return had
+        if ((typeof had === 'string' && had !== '') || (!isAgent && typeof had === 'number')) return had
+        if (!isAgent) return v
         throw new AppError('EINVAL', `nothing was saved: "${SECRET_SET}" stands for a key that is set, and none is set here`, 400)
     }
     return isSecret ? swap(value, was) : mapSecrets(type, value, was, swap)

@@ -46,11 +46,8 @@ import { agentChannel, agentDenyEntries, filterTree, folderRestricted, hiddenBy 
 import { createStatusRunner } from '../../../core/src/statusBarRun'
 import { isCommandTrusted } from '../../../core/src/statusBarTrust'
 
-/** The settings feed as the caller may see it: an AI session is told of a key only that it is set. */
-async function feedOf(vault: string): Promise<Record<string, unknown>> {
-    const feed = await serializeSettingsForFrontend(vault)
-    return cliIsAgentHand() ? withoutSecrets(feed) : feed
-}
+/** The settings feed, which tells of a key only that it is set. */
+const feedOf = async (vault: string): Promise<Record<string, unknown>> => withoutSecrets(await serializeSettingsForFrontend(vault))
 
 /** Walk a dotted path (or its segments) into a value; returns undefined if any segment is missing. */
 function walkPath(obj: unknown, path: string | readonly string[]): unknown {

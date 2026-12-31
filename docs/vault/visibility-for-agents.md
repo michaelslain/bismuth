@@ -40,7 +40,7 @@ Each of these commands runs for an agent in a vault that hides notes, and leaves
 | `export` | An embed or base of a hidden note comes out as a missing one, and the output never lands on a hidden file. |
 | `summary build` | Summarises only what it may read, and keeps the stored summaries of the rest as they are. |
 | `theme`, `image describe` | A file that is hidden, or a link to a hidden note, reads as a missing one. |
-| `mod` | A mod whose files are hidden reads as not there. `mod enable` refuses a mod that asks to read notes. |
+| `mod` | A mod whose files are hidden reads as not there. One that asks to read notes, switched on by an agent, runs [without the hidden ones](../guides/mods.md#what-a-mod-reads-in-a-vault-that-hides-notes). |
 | `import obsidian` | Copies [only what the agent may read](#an-agents-obsidian-import), and never over or into a hidden file or folder. |
 | `errors` | Every entry, without the free text of one that [names or quotes a hidden note](#what-does-an-agent-read-of-the-error-log). |
 | `settings status-bar` | Every segment, with the output of a shell command withheld. |
@@ -201,7 +201,7 @@ Every `settings` subcommand is in the [CLI reference](../cli/reference.md).
 
 ## What may an agent read of the settings?
 
-An AI session reads the settings with `bismuth settings get` or `GET /settings`, hidden notes or not. A key that is set, `localModel.apiKey` or the `apiKey` of a server in `chat.opencodeServers`, reads `(set, not shown to AI sessions)`. A session that writes that text back with `bismuth settings set` leaves the key as it was, and one that writes it where no key is set is refused.
+An AI session reads the settings with `bismuth settings get` or `GET /settings`, hidden notes or not. A key that is set, `localModel.apiKey` or the `apiKey` of a server in `chat.opencodeServers`, reads `(set and kept on this computer)`, which is also all that the file holds: the key is [kept outside the vault](../settings/overview.md#where-does-a-key-that-you-type-into-settings-go). A session that writes that text back with `bismuth settings set` leaves the key as it was, and one that writes it where no key is set is refused.
 
 `GET /file`, a search and [`bismuth daemon changes`](../daemon/run-changes.md) give a session no text of the settings file, also where `.settings` is a link to a note of the vault.
 
@@ -216,9 +216,11 @@ Only these changes are refused, in the settings of any vault:
 | Turning [`agents.fullAuto`](../settings/reference.md#agents) on | Only you turn the questions off. |
 | Turning [`daemon.inheritUserMcp`](../settings/reference.md#daemon) on, in a vault that hides something | Those MCP servers run outside the sandbox, so they can open a hidden note. |
 | Any change while `agents.lockSettings` is on | You locked the settings. |
-| Turning on a mod that asks to read notes, by writing `mods.<id>` with a file tool or `bismuth settings set` | Use `bismuth mod enable`, which refuses such a mod only in a vault that hides a note. |
+| Another `url` for a server whose `apiKey` is still written out in the file | The key would be sent to that address. |
 | A file-tool edit whose result cannot be worked out, such as one whose old text is not in the file as written | Nothing could tell what it would leave. Read the file and give the exact text, or use `bismuth settings set`. |
 | One that would leave the settings unreadable, or one made while they do not read | Nothing could tell what the vault hides. |
+
+An agent may change the `url` of a server whose key is kept outside the file. The key stays with [the address you gave it for](../settings/overview.md#where-does-a-key-that-you-type-into-settings-go), so nothing is sent to the changed one.
 
 `agents.lockSettings` is off by default. Turn it on to stop agents changing your settings:
 

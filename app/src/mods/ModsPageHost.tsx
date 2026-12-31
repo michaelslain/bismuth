@@ -33,7 +33,7 @@ const ModsPageHost: Component<ModsPageHostProps> = props => {
     })
     const onSwitch = async (id: string, on: boolean) => {
         try {
-            const updated = await api.switchMod(id, on)
+            const updated = await api.switchMod(id, on, mods().find(m => m.id === id)?.made)
             setMods(list => list.map(m => (m.id === id ? updated : m)))
         } catch (e) {
             const name = mods().find(m => m.id === id)?.name ?? id

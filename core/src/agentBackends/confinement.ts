@@ -43,6 +43,7 @@ import { profileForOthers, shutMarker } from '../closedShell'
 import { OTHERS_SHUT } from '../shellKey'
 import { agentSettingsDir } from '../claudeArgs'
 import { copiesOf, copiesShutTo, copyRecordsDir, readyAsideFolder, strayCheck, strayCopies } from '../hiddenFreeCopy'
+import { keysDir } from '../keysDir'
 import { BACKENDS, type BackendId } from './catalog'
 import { codexWorkspace, type CodexWorkspace } from './codexWorkspace'
 import {
@@ -470,7 +471,7 @@ export async function resolveConfinement(
         // The rule files under `.daemon` are held by name, which needs the folder to exist.
         await mkdir(join(cwd, '.daemon'), { recursive: true })
         // Bubblewrap puts a file where a folder it has to close is missing, and nothing could be made in it afterwards.
-        for (const dir of [agentSettingsDir(), copyRecordsDir()]) await mkdir(dir, { recursive: true, mode: 0o700 })
+        for (const dir of [agentSettingsDir(), copyRecordsDir(), keysDir()]) await mkdir(dir, { recursive: true, mode: 0o700 })
         readyAsideFolder()
         // One list, made from every hidden file. The rules are that list folded, and the check tries all of it.
         // The copies made for agents are closed too, but for those the run may work in (hiddenFreeCopy.ts).

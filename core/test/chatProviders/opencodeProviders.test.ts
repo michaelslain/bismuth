@@ -12,6 +12,8 @@ import {
 } from '../../src/chatProviders/opencode/opencodeProviders'
 import { createServer } from '../../src/server'
 import { readSettings } from '../../src/settings'
+import { SECRET_SET } from '../../src/settingsKeyPlaces'
+import { readOpencodeServers } from '../../src/chatProviders/opencode/opencodeLocalServers'
 import { makeSampleVault } from '../helpers'
 import { useSpawnBudget } from '../spawnBudget'
 import { agentFetch, ownerFetch } from '../support/ownerFetch'
@@ -684,9 +686,10 @@ describe('local servers', () => {
                         id: 'local-lm-studio',
                         name: 'LM Studio',
                         url: `http://127.0.0.1:${lm.port}`,
-                        apiKey: 'sk-secret',
+                        apiKey: SECRET_SET,
                     },
                 ])
+                expect((await readOpencodeServers(vault)).map(s => s.apiKey)).toEqual(['sk-secret'])
                 // the same address again: already saved
                 const again = await call('/opencode/local-servers', {
                     add: { url: `http://localhost:${lm.port}` },

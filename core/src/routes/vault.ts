@@ -81,6 +81,7 @@ import { beginLongUserWrite } from '../daemonRuns/userWrites'
 import { noteDefinition } from '../definitionNotes'
 import { noteSettingsSaved } from '../fullAuto'
 import { noteLockSaved } from '../settingsGuard'
+import { carryKeysSaved } from '../settingsKeys'
 import { opensSettings, withoutSettings } from '../settingsPlace'
 import { agreeToModFileSaved, agreeToModsSaved } from '../mods/modConsent'
 import { spawnVaultBackend } from '../openFolder'
@@ -386,6 +387,8 @@ export default function vaultRoutes(
                 markSelfWritten([path])
                 const isOwner = requestChannel(req) === 'owner'
                 try {
+                    // before the write: the changed address is on the disk with its key kept for it
+                    if (isOwner && path === SETTINGS_FILE && baseText !== undefined) carryKeysSaved(cfg.vault, baseText, contents)
                     await writeNote(cfg.vault, path, contents, { mustExist: !!baseText })
                     // what the editor had shown them before is what they changed
                     if (isOwner && path === SETTINGS_FILE) {

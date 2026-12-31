@@ -10,7 +10,7 @@
 // file is rewritten without changing its connections — e.g. a bot status file
 // that gets stamped with a fresh timestamp every couple of seconds.
 import { baseFormatOf, readBaseConfigRaw } from './bases/baseFile'
-import { parseFrontmatter } from './frontmatter'
+import { FRONTMATTER_REGEX, parseFrontmatter } from './frontmatter'
 import { themeProperty } from './fileThemes'
 import { extractTags } from './tags'
 import { extractWikilinks } from './wikilinks'
@@ -37,6 +37,9 @@ export interface Dirty {
 const norm = (xs: readonly string[]): string =>
     [...new Set(xs)].sort().join('\n')
 
+/** A `visibility` that is no text hides the note (visibility.ts). */
+const levelOf = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null ? '' : 'hidden')
+
 /**
  * The fingerprint of a note whose fields are already parsed (see parsedNotes.ts), so the
  * tracker never re-parses a note the rest of core has parsed. `raw` is still needed to tell a
@@ -57,7 +60,7 @@ export function fingerprintOfParsed(
             links: '',
             tags: '',
             icon: typeof cfg.icon === 'string' ? cfg.icon : '',
-            visibility: typeof cfg.visibility === 'string' ? cfg.visibility : '',
+            visibility: levelOf(cfg.visibility),
             theme: themeProperty(cfg) ?? '',
         }
     }
@@ -65,7 +68,8 @@ export function fingerprintOfParsed(
         links: norm(links),
         tags: norm(tags),
         icon: typeof data.icon === 'string' ? data.icon : '',
-        visibility: typeof data.visibility === 'string' ? data.visibility : '',
+        // frontmatter that does not read hides the note where it names the key (visibility.ts)
+        visibility: levelOf(data.visibility) || (Object.keys(data).length === 0 && /visibility/i.test(raw.match(FRONTMATTER_REGEX)?.[1] ?? '') ? 'not read' : ''),
         theme: themeProperty(data) ?? '',
     }
 }

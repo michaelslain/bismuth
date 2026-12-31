@@ -1,4 +1,4 @@
-// app/src/mods/contributions.ts: what the `on` mods add to the app, built from their manifests.
+// app/src/mods/contributions.ts: what the mods that run add to the app, built from their manifests.
 // Pure: no framework imports.
 import {
     modCommandId,
@@ -37,7 +37,7 @@ export function contributionsFor(entries: readonly ModListEntry[]): ModContribut
     const widgets: ModWidgetContribution[] = []
     for (const entry of entries) {
         const manifest = entry.manifest
-        if (entry.state !== 'on' || !manifest) continue
+        if (entry.state !== 'on' || entry.waits || !manifest) continue
         const modId = entry.id
         const modName = entry.name
         const own = new Map<string, ModCommandContribution>()

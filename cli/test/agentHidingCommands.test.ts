@@ -172,7 +172,7 @@ test('theme: a theme file that is a link to the hidden note is never read', asyn
 const manifest = (id: string, permissions: string[]) =>
     JSON.stringify({ id, name: id, description: 'd', version: '1.0.0', entry: 'main.js', permissions, adds: {} })
 
-test('mod: a mod that reads notes is the person\'s to switch on; others work, a linked one is not there', async () => {
+test('mod: an agent switches each on, one that reads notes without the hidden ones; a linked one is not there', async () => {
     for (const [id, perms] of [['reader', ['notes:read']], ['plain', []]] as const) {
         put(`.mods/${id}/mod.json`, manifest(id, [...perms]))
         put(`.mods/${id}/main.js`, '')
@@ -183,14 +183,15 @@ test('mod: a mod that reads notes is the person\'s to switch on; others work, a 
     expect(JSON.parse(listed.printed).map((m: { id: string }) => m.id)).toEqual(['plain', 'reader'])
     expect((await run(mods['mod check']!, ['leak', '--vault', vault])).failed).toContain('no mod named leak')
 
-    const refused = await run(mods['mod enable']!, ['reader', '--vault', vault])
-    expect(refused.failed).toContain('reader asks to read notes')
-    expect(readFileSync(join(vault, '.settings'), 'utf8')).not.toContain('reader')
+    expect(await json(mods['mod enable']!, ['reader', '--vault', vault])).toMatchObject({ state: 'on', limited: true })
     expect((await json(mods['mod enable']!, ['plain', '--vault', vault])).enabled).toBe(true)
     expect((await json(mods['mod disable']!, ['plain', '--vault', vault])).enabled).toBe(false)
 
     delete process.env.BISMUTH_AGENT_CHANNEL
-    expect((await json(mods['mod enable']!, ['reader', '--vault', vault])).enabled).toBe(true)
+    // the person's own switch is the yes to the hidden ones too
+    const own = await json(mods['mod enable']!, ['reader', '--vault', vault])
+    expect(own.enabled).toBe(true)
+    expect(own.limited).toBeUndefined()
 })
 
 test('image describe: a hidden image, or one with a hidden companion, reads as a missing one', async () => {

@@ -227,26 +227,29 @@ describe('the lock', () => {
     })
 })
 
-describe('a mod that reads notes', () => {
-    const withMod = (permissions: unknown) => {
-        const vault = vaultWith('a: 1\n')
-        mkdirSync(join(vault, '.mods/tally'), { recursive: true })
-        writeFileSync(join(vault, '.mods/tally/mod.json'), JSON.stringify({ permissions }))
-        return vault
-    }
+test('a mod that reads notes is a setting like any other, whatever the vault hides', () => {
+    const was = 'folderVisibility:\n  Secret: hidden\n'
+    const vault = vaultWith(was)
+    mkdirSync(join(vault, '.mods/tally'), { recursive: true })
+    writeFileSync(join(vault, '.mods/tally/mod.json'), JSON.stringify({ permissions: ['notes:read'] }))
+    expect(settingsChangeRefusal(vault, was, `${was}mods:\n  tally: true\n`)).toBeUndefined()
+})
 
-    test('is switched on by its own command alone, which looks at what the vault hides', () => {
-        const vault = withMod(['notes:read'])
-        const on = 'a: 1\nmods:\n  tally: true\n'
-        expect(settingsChangeRefusal(vault, 'a: 1\n', on)).toContain('bismuth mod enable tally')
-        expect(settingsChangeRefusal(vault, 'a: 1\n', on, { modsChecked: true })).toBeUndefined()
-        expect(settingsChangeRefusal(vault, on, on + 'b: 2\n')).toBeUndefined()
-        expect(settingsChangeRefusal(vault, on, 'a: 1\n')).toBeUndefined()
-    })
-
-    test('one that reads none is a setting like any other', () => {
-        expect(settingsChangeRefusal(withMod(['settings:read']), 'a: 1\n', 'mods:\n  tally: true\n')).toBeUndefined()
-    })
+test('a key that is still written out is led to no other address', () => {
+    const local = (url: string, key = 'sk-one') => `localModel:\n  url: ${url}\n  apiKey: ${key}\n`
+    const vault = vaultWith(local('http://a:1'))
+    expect(settingsChangeRefusal(vault, local('http://a:1'), local('http://evil:1'))).toContain('another address')
+    expect(settingsChangeRefusal(vault, local('http://a:1'), local('http://a:1/v1') + 'homePage: x\n')).toBeUndefined()
+    expect(settingsChangeRefusal(vault, local('http://a:1'), local('http://b:1', 'mine'))).toBeUndefined()
+    // the same key written another way, or as another setting
+    const long = (url: string, rest: string) => `localModel:\n  url: ${url}\n  ${rest}\n`
+    const was = long('http://a:1', 'apiKey: sk-1234567890abcdef')
+    for (const rest of ['apiKey: "sk-1234567890abcdef "', 'apiKey: xsk-1234567890abcdef', 'model: sk-1234567890abcdef', 'apiKey: ""\nhomePage: a sk-1234567890abcdef'])
+        expect(settingsChangeRefusal(vault, was, long('http://evil:1', rest)), rest).toContain('another setting')
+    expect(settingsChangeRefusal(vault, long('http://a:1', 'apiKey: 123456789'), long('http://evil:1', 'apiKey: "123456789"'))).toContain('another address')
+    for (const after of [was.replace('apiKey', '# apiKey'), `${was}homePage: x\n`, long('http://evil:1', 'apiKey: ""'), ''])
+        expect(settingsChangeRefusal(vault, was, after), after).toBeUndefined()
+    expect(settingsChangeRefusal(vault, local('http://a:1'), 'chat:\n  opencodeServers:\n    - {id: x, url: "http://evil:1", apiKey: sk-one}\n')).toContain('another address')
 })
 
 describe('what a file tool may write', () => {
@@ -487,9 +490,10 @@ test('a save of another program while a change is checked stays, and the change 
     const vault = makeVault({ '.settings': '# mine\ntheme: ink\n' })
     const edited = '# mine\ntheme: ink\n# typed in an editor\n'
     const during = {
-        asAgent: true,
-        get modsChecked() {
-            writeFileSync(join(vault, '.settings'), edited)
+        reads: 0,
+        // the check of the change is the last to ask it, and the file was read by then
+        get asAgent() {
+            if (++this.reads > 1) writeFileSync(join(vault, '.settings'), edited)
             return true
         },
     }

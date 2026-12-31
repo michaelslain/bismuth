@@ -89,8 +89,12 @@ export type ModListEntry = {
     state: ModState
     /** It reads notes and is not as the person agreed to it, so it is run without the notes hidden from ai (modGate.ts). */
     limited?: true
-    /** Why, where the vault hides notes. */
+    /** It is in a hidden folder and is not as the person agreed to it, so it is not run until they switch it off and on. */
+    waits?: true
+    /** Why it is limited, where the vault hides notes, or why it waits. */
     reason?: string
+    /** What it is made of now, as one hash (modConsent.ts): the app's switch says with it which mod the person saw. */
+    made?: string
     problems: ModProblem[]
     lastFault: ModFault | null
     permissions: ModPermission[]

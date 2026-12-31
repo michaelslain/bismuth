@@ -1045,7 +1045,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             failOpening(chatId, o, {
                 type: 'error',
                 code: 'local-model-unreachable',
-                message: localUnreachableMessage(resolution.url),
+                message: localUnreachableMessage(resolution.url, resolution.needsKey),
             })
             return null
         }
