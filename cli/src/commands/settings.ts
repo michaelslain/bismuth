@@ -34,6 +34,8 @@ import {
 } from '../../../core/src/visibility'
 import { FULL_AUTO_KEY, fullAutoOf, noteSettingSet, turnsOnFullAuto } from '../../../core/src/fullAuto'
 import { noteLockSet } from '../../../core/src/settingsGuard'
+import { withoutSecrets } from '../../../core/src/settingsSecrets'
+import { noteModSet } from '../../../core/src/mods/modConsent'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
 import { writtenByApp } from '../settingsByApp'
 import { listTree } from '../../../core/src/files'
@@ -43,6 +45,12 @@ import { aiDenyEntries } from '../../../core/src/linkFix/rows'
 import { agentChannel, agentDenyEntries, filterTree, folderRestricted, hiddenBy } from '../../../core/src/visibilityFilter'
 import { createStatusRunner } from '../../../core/src/statusBarRun'
 import { isCommandTrusted } from '../../../core/src/statusBarTrust'
+
+/** The settings feed as the caller may see it: an AI session is told of a key only that it is set. */
+async function feedOf(vault: string): Promise<Record<string, unknown>> {
+    const feed = await serializeSettingsForFrontend(vault)
+    return cliIsAgentHand() ? withoutSecrets(feed) : feed
+}
 
 /** Walk a dotted path (or its segments) into a value; returns undefined if any segment is missing. */
 function walkPath(obj: unknown, path: string | readonly string[]): unknown {
@@ -61,7 +69,7 @@ export const commands: CommandMap = {
         usage: '[<key.path> | --key <key.path>]',
         run: async args => {
             const vault = requireVault(args)
-            const all = await serializeSettingsForFrontend(vault)
+            const all = await feedOf(vault)
             const [positional, extra] = positionals(args)
             const keyFlag = flag(args, 'key')
             if (extra !== undefined || (positional && keyFlag))
@@ -92,7 +100,7 @@ export const commands: CommandMap = {
                 query,
             )
             if (!hits.length) fail(`no setting matches "${query}"`)
-            const all = await serializeSettingsForFrontend(vault)
+            const all = await feedOf(vault)
             out(
                 hits.map(s => ({
                     key: s.id,
@@ -128,6 +136,7 @@ export const commands: CommandMap = {
                 else {
                     noteSettingSet(vault, path, parsed)
                     noteLockSet(vault, path, parsed)
+                    noteModSet(vault, path, parsed)
                 }
             }
             out({ ok: true }, args)
@@ -147,6 +156,7 @@ export const commands: CommandMap = {
                 else {
                     noteSettingSet(vault, path, undefined)
                     if (removed) noteLockSet(vault, path, undefined)
+                    noteModSet(vault, path, undefined)
                 }
             }
             out({ ok: true }, args)

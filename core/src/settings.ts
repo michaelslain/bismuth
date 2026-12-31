@@ -49,6 +49,7 @@ import {
     readFileThemesFrom,
     serializeSettingsFromText,
 } from './settingsSerialize'
+import { keepSecrets } from './settingsSecrets'
 import type { Schema, SchemaEntry } from './schema/types'
 import type { DailyNoteConfig } from './dailyNote'
 import type { SrsConfig } from './srs/scheduler'
@@ -1130,7 +1131,9 @@ export async function setSettingInFile(
             expandAlias(doc, 'mods')
             if (isScalar(doc.get('mods', true))) doc.set('mods', doc.createNode({}))
         }
-        setKey(doc, path, value)
+        // an agent that writes back what it read has the stand-in for a key, not the key
+        const isAgent = writer.asAgent ?? isAgentProcess()
+        setKey(doc, path, isAgent ? keepSecrets(path, value, doc.toJS()) : value)
         await writeSettled(vault, doc, before, writer)
     })
 }

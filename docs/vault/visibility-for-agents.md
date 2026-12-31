@@ -182,7 +182,7 @@ The gate answers `Refused` for a hidden path and `ENOENT` for a missing one, bec
 `memory remember` and `memory forget` answer `refused` for a hidden memory note and `{ok:false}` for a missing one.
 Both reveal only a name the agent supplied itself.
 
-Known gap: `settings get` and `GET /settings` print the whole merged settings, including the `folderVisibility` map that names hidden folders.
+Known gap: `settings get` and `GET /settings` print the merged settings with the `folderVisibility` map, which names hidden folders.
 
 ## The deny-list preflight (`settings deny-list`)
 
@@ -198,6 +198,12 @@ The count and the list leave out the folder of run records, which is denied besi
 
 `settings` always runs, so the gate lets this command through even in a heavily restricted vault; the count-only branch is what protects an agent caller.
 Every `settings` subcommand is in the [CLI reference](../cli/reference.md).
+
+## What may an agent read of the settings?
+
+An AI session reads the settings with `bismuth settings get` or `GET /settings`, hidden notes or not. A key that is set, `localModel.apiKey` or the `apiKey` of a server in `chat.opencodeServers`, reads `(set, not shown to AI sessions)`. A session that writes that text back with `bismuth settings set` leaves the key as it was, and one that writes it where no key is set is refused.
+
+`GET /file`, a search and [`bismuth daemon changes`](../daemon/run-changes.md) give a session no text of the settings file, also where `.settings` is a link to a note of the vault.
 
 ## What may an agent change in the settings?
 

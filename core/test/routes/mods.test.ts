@@ -66,6 +66,8 @@ describe('owner-only', () => {
             for (const [m, p, b] of [
                 ['GET', '/mods', undefined],
                 ['GET', '/mods/file?id=alpha&path=main.js', undefined],
+                ['GET', '/mods/note?path=note.md', undefined],
+                ['GET', '/mods/notes', undefined],
                 ['POST', '/mods/switch', { id: 'beta', on: true }],
                 ['POST', '/mods/fault', { id: 'alpha', kind: 'threw', message: 'x', during: 'load' }],
                 ['POST', '/mods/fetch', { id: 'alpha', url: 'http://localhost:1/' }],

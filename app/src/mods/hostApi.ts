@@ -8,12 +8,45 @@ import {
 } from '../../../core/src/mods/types'
 import { isModOpenPath, isPlainPath } from './modOpenPath'
 import type { ModHostDeps } from './modRuntime'
+import { keepCommand } from '../outsideCommand'
 
 export type HostApiContext = {
     manifest: ModManifest
+    /** It reads and changes only the notes that are not hidden from ai. */
+    limited: boolean
+    /** The notes whose text a limited mod asked for and did not get: it writes over none of them until it has read it. */
+    blank: Set<string>
     deps: Pick<ModHostDeps, 'api' | 'runAppCommand' | 'openPath' | 'toast'>
     /** `views.refresh`: draw this mod's view again (every view when no id). */
     refresh(viewId?: string): void
+}
+
+/** What a limited mod asked for and is not given. Its text goes on to the mod, and back as what a handler threw. */
+export class LeftOutError extends Error {
+    /** `unsaved`: something the mod would have written is not saved. */
+    constructor(text: string, readonly unsaved: boolean) {
+        super(text)
+    }
+}
+
+const untold = 'it cannot be told now which notes are hidden from ai'
+
+async function limitedRead({ deps, blank }: HostApiContext, path: string): Promise<string> {
+    // core's own words can name a hidden folder
+    const note = await deps.api.openNote(path).catch(() => {
+        blank.add(path)
+        throw new LeftOutError(`${path} was not read: ${untold}`, false)
+    })
+    if (note.hidden) blank.add(path)
+    else blank.delete(path)
+    return note.text ?? ''
+}
+
+async function checkLimitedWrite({ deps, blank }: HostApiContext, path: string): Promise<void> {
+    const no = (why: string) => new LeftOutError(`${path} was not changed: ${why}`, true)
+    const note = await deps.api.openNote(path).catch(() => { throw no(untold) })
+    if (note.hidden) throw no('it is hidden from ai, and so from this mod')
+    if (blank.has(path)) throw no('this mod asked for its text while it was hidden from ai, and has not read it since')
 }
 
 function str(method: string, what: string, v: unknown): string {
@@ -46,10 +79,14 @@ export async function callHost(
     const { api } = ctx.deps
     switch (method) {
         case 'notes.read':
-            return api.read(checkNotePath(method, args[0]))
+            return ctx.limited ? limitedRead(ctx, checkNotePath(method, args[0])) : api.read(checkNotePath(method, args[0]))
         case 'notes.write': {
             const path = checkNotePath(method, args[0])
-            await api.write(path, str(method, 'text', args[1]))
+            const text = str(method, 'text', args[1])
+            // the check is an await, and the save is still of the command that this began for
+            const forIt = keepCommand()
+            if (ctx.limited) await checkLimitedWrite(ctx, path)
+            await forIt(() => api.write(path, text))
             return undefined
         }
         case 'notes.list': {
@@ -58,16 +95,10 @@ export async function callHost(
             if (prefix !== '' && (prefix.startsWith('/') || !isPlainPath(prefix))) {
                 throw new Error(`${method} needs a plain folder inside the vault`)
             }
-            const tree = await api.tree()
-            return tree
-                .filter(
-                    e =>
-                        e.kind === 'file' &&
-                        e.path.endsWith('.md') &&
-                        isPlainPath(e.path) &&
-                        (prefix === '' || e.path.startsWith(`${prefix}/`)),
-                )
-                .map(e => e.path)
+            const notes = ctx.limited
+                ? await api.openNotes().catch(() => { throw new LeftOutError(`the notes were not listed: ${untold}`, false) })
+                : (await api.tree()).filter(e => e.kind === 'file' && e.path.endsWith('.md')).map(e => e.path)
+            return notes.filter(p => isPlainPath(p) && (prefix === '' || p.startsWith(`${prefix}/`)))
         }
         case 'net.fetch': {
             const url = str(method, 'a url', args[0])
@@ -91,7 +122,11 @@ export async function callHost(
             ctx.deps.toast(`${ctx.manifest.name} // ${str(method, 'a message', args[0])}`)
             return undefined
         case 'mod.readFile':
-            return api.readModFile(ctx.manifest.id, str(method, 'a path', args[0]))
+            return api.readModFile(
+                ctx.manifest.id,
+                str(method, 'a path', args[0]),
+                ctx.manifest.permissions.includes('notes:read') && !ctx.limited,
+            )
         case 'views.refresh':
             ctx.refresh(args[0] === undefined ? undefined : str(method, 'a view id', args[0]))
             return undefined

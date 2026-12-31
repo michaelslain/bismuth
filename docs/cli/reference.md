@@ -374,7 +374,7 @@ Setup is in [daemon setup](../daemon/setup.md) and the file formats in [crons an
 | `daemon logs` | `--vault <dir> [--limit n] [--kind cron\|process\|daemon\|session\|doctor\|page\|button] [--name <name>] [--since <iso>]` | Prints the activity log, newest first. | no |
 | `daemon errored` | `--reason "<what went wrong>" [--session <id>] [--vault <dir>]` | Marks an agent session as errored for a later debugging review. The session id defaults to `CLAUDE_CODE_SESSION_ID`. | no |
 | `daemon errored list` | `[--since <iso>] [--vault <dir>]` | Prints the vault's errored-session marks, oldest first. | no |
-| `daemon changes` | `<run> --vault <dir>` | Prints the run's `RunView` as JSON: files with diffs, and `others`. For an agent, a hidden file is counted in `leftOut`, and one whose text holds something hidden has `withheld: true` and no diff ([rules](../vault/visibility-for-agents.md#agents-and-what-a-daemon-run-changed)). | no |
+| `daemon changes` | `<run> --vault <dir>` | Prints the run's `RunView` as JSON: files with diffs, and `others`. For an agent, a hidden file is counted in `leftOut`, and one whose text holds something hidden, or the settings file, has `withheld: true` and no diff ([rules](../vault/visibility-for-agents.md#agents-and-what-a-daemon-run-changed)). | no |
 | `daemon undo` | `<run> --vault <dir> [--redo]` | Puts back the run's files, or with `--redo` brings its changes back. Prints `{changed, already, left}`; exits `1` when a file was left. For an agent, files the vault hides stay as they are, are counted in `withheld` with a `note`, and exit `1`; a run that changed a protected file is refused ([rules](../vault/visibility-for-agents.md#agents-and-what-a-daemon-run-changed)). | no |
 | `daemon cron templates` | none | Lists the ready-made crons: `id`, `name`, `when`, `does`, `uses`. | no |
 | `daemon cron create` | `<name...> --vault <dir>` or `--template <id> --vault <dir>` | Creates a cron from a template, disabled; with `--template` adds a ready-made cron, switched on. A name with `--template`, or an unknown id, fails listing the ids. | no |
@@ -931,7 +931,7 @@ Manages the personal mods in `<vault>/.mods/<id>/`. Writing one is covered in [w
 
 | Command | Arguments and flags | What it does | Server |
 |---|---|---|---|
-| `mod list` | `[--vault <dir>]` | Lists every mod sorted by id as JSON: `id`, `dir`, `name`, `description`, `version`, `enabled`, `valid`, `state` (`on`, `off`, `crashed` or `invalid`), `problems`, `lastFault`, `permissions` and `adds`. A mod that [may not run](../guides/mods.md#what-mods-run-in-a-vault-that-hides-notes) is `off` and has a `reason`. | no |
+| `mod list` | `[--vault <dir>]` | Lists every mod sorted by id as JSON: `id`, `dir`, `name`, `description`, `version`, `enabled`, `valid`, `state` (`on`, `off`, `crashed` or `invalid`), `problems`, `lastFault`, `permissions` and `adds`. A mod that [reads only what is not hidden](../guides/mods.md#what-a-mod-reads-in-a-vault-that-hides-notes) has `limited: true`, and a `reason` where the vault hides notes. | no |
 | `mod check` | `<id> [--vault <dir>]` | Validates `mod.json` and the entry file and prints `{ id, valid, problems }`. Exits `1` when there are problems. | no |
 | `mod enable` | `<id> [--vault <dir>]` | Sets `mods.<id>: true` in `.settings`, clears the mod's recorded fault and prints its entry. An invalid mod prints its problems and exits `1`; so does a `.settings` that cannot be edited. | no |
 | `mod disable` | `<id> [--vault <dir>]` | Sets `mods.<id>: false` and prints the entry. | no |

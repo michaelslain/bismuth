@@ -37,7 +37,7 @@ Write a mod in this order. Run the commands from the shell inside the vault, or 
 1. Ask the person what to call the mod, then create `.mods/<id>/mod.json` and the entry file. The folder name is the mod id. The mods page shows each mod on one line, its name beside its description, so keep both short: a `name` of one to three words (`Word count`, `Capture`) and a `description` of a few lowercase words with no full stop (`words written today`).
 2. Check it: `bismuth mod check <id>`. Exit `0` prints `{"id":…,"valid":true,"problems":[]}`. Exit `1` prints every problem as `{ path, message }`, where `path` is a dotted path into `mod.json` such as `adds.commands[0].id`. Fix them all and check again. The check does not parse the JavaScript: a syntax error or a top-level `await` in the entry file passes it and switches the mod off when it loads.
 3. Switch it on: `bismuth mod enable <id>`. A mod with problems is refused with exit `1`. The command writes `mods.<id>: true` in `.settings`, and exits non-zero when it cannot edit that file.
-   An agent is refused a mod that asks for `notes:read` in a vault that [hides a note from it](../vault/visibility.md#what-a-hidden-note-still-switches-off); switch that one on yourself. Which of these mods [run](#what-mods-run-in-a-vault-that-hides-notes) goes by what you switched on.
+   An agent is refused a mod that asks for `notes:read` in a vault that [hides a note from it](../vault/visibility.md#what-a-hidden-note-still-switches-off); switch that one on yourself. What a mod [reads there](#what-a-mod-reads-in-a-vault-that-hides-notes) goes by what you switched on.
 4. Watch the running app. It raises the toast `<name> is on // may read notes, write notes` listing the permissions, or `<name> is on // touches nothing outside itself`. No toast means the app is not running or the mod did not switch on: run `bismuth mod list` and read its `state`.
 5. Edit the entry file or `mod.json` and save. The app reloads a running mod when a file in its folder changes, with no toast and no restart.
 6. Turn it off with `bismuth mod disable <id>`.
@@ -152,7 +152,7 @@ bismuth.widget('inbox', async () => {
 
 ## Hooks
 
-A mod that lists `note-open` or `note-save` in `adds.hooks` and registers `bismuth.hook` handlers is called when a note is opened or saved in the app's note editor. `text` is the note's text, and is present only when the mod declares `notes:read`.
+A mod that lists `note-open` or `note-save` in `adds.hooks` and registers `bismuth.hook` handlers is called when a note is opened or saved in the app's note editor. `text` is the note's text, and is present only when the mod declares `notes:read`. A mod without `notes:read` is not called for a note [hidden from AI sessions](../vault/visibility.md).
 
 ```js
 bismuth.hook('note-save', async e => {
@@ -175,13 +175,27 @@ A mod is switched off, with its commands, controls, pages and widgets removed, w
 
 An open page of a switched-off mod shows `<mod name> is off // switch it on in the mods page`.
 
-## What mods run in a vault that hides notes
+## What a mod reads in a vault that hides notes
 
-A mod that asks for `notes:read` reads every note, hidden ones too. In a vault that [hides anything from AI sessions](../vault/visibility.md), it runs only when you have agreed to every permission it asks for, by switching it on yourself: on the mods page, by saving `.settings` in the app with `mods.<id>: true` added, or with `bismuth mod enable <id>` in your own terminal.
+A mod that is on always runs, and Bismuth asks you nothing when it changes. A mod with `notes:read` reads every note, the ones [hidden from AI sessions](../vault/visibility.md) too, once you have agreed to it by switching it on yourself: on the mods page, by saving `.settings` in the app with `mods.<id>: true` added, or with `bismuth mod enable <id>` in your own terminal. You agree to the permissions it asks for and to the files it is made of.
 
-Otherwise the app holds it off, whatever `.settings` says, and so does `bismuth mod list`: `state: "off"`, `enabled: false` and a `reason`, which the mods page shows on the mod's row: `asks to read notes, which this vault hides some of: switch it on yourself`. Switch it on there to run it. This covers a mod switched on before its `mod.json` asked for `notes:read`, such as one an agent added the permission to.
+When that is not so, the mod runs without the hidden notes, and everything else works:
 
-The mods that are on the first time Bismuth looks at a vault count as agreed to. Mods that do not read notes, and every mod in a vault that hides nothing, run as `.settings` says. What you agreed to is kept in [`~/.bismuth/mods-agreed/`](../overview/storage.md), which agents can neither read nor write.
+- `bismuth.notes.list` leaves a hidden note out, and `bismuth.notes.read` gives an empty text for it, as for a note that is not there.
+- Its hooks are not called for a hidden note.
+- `bismuth.notes.write` to a hidden note is refused, and one message in the app names the note that was not changed. So is a write to a note whose text the mod asked for while it was hidden, until the mod has read it.
+- While Bismuth cannot tell what is hidden (a `.settings` that does not parse, a folder it cannot open), reading, listing and writing notes are refused.
+
+A mod keeps running after such a refusal, also when it does not catch the error.
+
+The mods page says so when you hover its row, and `bismuth mod list` in a `reason`:
+
+- `skips hidden notes until you switch it off and on: it was changed`: a file in its folder was changed, added or taken away outside the app, by an agent or by you in another editor. A file you save in the app stays agreed to, and so does the mod when macOS adds a `.DS_Store`.
+- `skips hidden notes until you switch it off and on: you did not agree to all it asks`: an agent switched it on, or its `mod.json` asks for more than when you switched it on.
+
+Switch the mod off and on to let it read the hidden notes as it is now. Switching it off takes your agreement back, so a mod that an agent switches on again runs without them. A line that you cut from `.settings` and put back brings back what you agreed to before.
+
+The mods that are on the first time Bismuth looks at a vault count as agreed to. What you agreed to is kept in [`~/.bismuth/mods-agreed/`](../overview/storage.md), which agents can neither read nor write.
 
 ## Copy a mod to another vault
 
@@ -197,7 +211,7 @@ Copy the folder `.mods/<id>/` into the other vault's `.mods/`, then run `bismuth
 - React to edits made outside the app's note editor.
 - Be installed from a store or a URL: copying the folder is the install.
 - Defend against a hostile author: the sandbox contains crashes and hangs and enforces the declared permissions for a mod written in good faith, and is not a security boundary.
-- Read only what an agent may read: a mod with `notes:read` reads every note, like the person running the app.
+- Read only what an agent may read: a mod with `notes:read` that you agreed to reads every note, like you ([hidden notes](#what-a-mod-reads-in-a-vault-that-hides-notes)).
 
 ## Reference
 
@@ -282,7 +296,7 @@ A declared permission still has limits, and the app enforces a time limit on eve
 
 ## How it works
 
-`core/src/mods/modStore.ts` reads `.mods/<id>/`, validates `mod.json` with `core/src/mods/manifest.ts`, keeps the switch in `.settings` under `mods:` and the last fault in `.mods/.faults.json`, and serves both on the owner-only `/mods` routes. `core/src/mods/modConsent.ts` records what you agreed to, and `core/src/mods/modGate.ts` tells a mod that asks for more as off. The `mod` commands of the CLI call the store directly, so they run with no app.
+`core/src/mods/modStore.ts` reads `.mods/<id>/`, validates `mod.json` with `core/src/mods/manifest.ts`, keeps the switch in `.settings` under `mods:` and the last fault in `.mods/.faults.json`, and serves both on the owner-only `/mods` routes. `core/src/mods/modConsent.ts` records what you agreed to, the permissions and a hash of each file, one process at a time (`core/src/fileLock.ts`). `core/src/mods/modGate.ts` tells a mod that asks for more, or whose files differ, as `limited`, also where nothing is hidden, so that a note you hide while it runs is kept from it. The app gives such a mod its notes from `GET /mods/notes` and `GET /mods/note`, asks `GET /mods/note` before a write or a hook, as it does for the hooks of a mod without `notes:read`, and starts it anew when it becomes limited, so that changed code never meets what the old code read. `GET /mods/file` refuses a changed file to a mod that reads every note. The `mod` commands of the CLI call the store directly, so they run with no app.
 
 The app runs each `on` mod's entry file in its own Web Worker (`app/src/mods/modRuntime.ts`, `workerBootstrap.ts`). The worker has no DOM and no network; `bismuth` is its only way out, and `app/src/mods/hostApi.ts` checks every call against the manifest's permissions. A watchdog in the runtime terminates a worker that throws or stops answering and reports the fault to core, which switches the mod off. A page or widget renders in a `sandbox="allow-scripts"` frame with no `allow-same-origin`, whose only script is the app's own `frameBoot.ts`. That script stamps every message with a key unique to the frame (`frameDoc.ts`); `ModFrame.tsx` drops a message without it and reloads the frame if it ever leaves its own document. `core/src/mods/modFetch.ts` makes a mod's requests: it resolves each host and refuses this machine's addresses, and sets `x-bismuth-mod-fetch` on every request, which `core/src/server.ts` answers with 403.
 

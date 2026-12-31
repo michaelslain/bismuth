@@ -13,6 +13,8 @@ import { replaceInVault } from '../../../core/src/replace'
 import { readNote } from '../../../core/src/files'
 import { chatProviderOf } from '../../../core/src/chatProviderSetting'
 import { buildDenyPaths } from '../../../core/src/visibility'
+import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
+import { withoutSettings } from '../../../core/src/settingsPlace'
 import { readDeniedIn } from '../../../core/src/readDenied'
 import { checkOutsideWrite } from '../../../core/src/outsideWrite'
 import { commitVault, snapshotMessage } from '../../../core/src/backup'
@@ -140,10 +142,8 @@ export const commands: CommandMap = {
             // searchVault returns every match (no cap) and the index is shared with the server
             // across channels, so the filter belongs on its result, before anything else
             // (sorting, limiting) a caller might add.
-            out(
-                filterDocuments(results, entries, h => h.path),
-                args,
-            )
+            const shown = filterDocuments(results, entries, h => h.path)
+            out(cliIsAgentHand() ? withoutSettings(vault, shown, h => h.path) : shown, args)
         },
     },
     replace: {

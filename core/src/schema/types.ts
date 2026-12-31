@@ -41,6 +41,8 @@ export interface SchemaEntry {
     doc?: string
     min?: number
     max?: number
+    /** A key or password: an AI session is told that it is set, never what it is (settingsSecrets.ts). */
+    secret?: boolean
 }
 
 export type Schema = Record<string, SchemaEntry>

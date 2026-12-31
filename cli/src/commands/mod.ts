@@ -16,7 +16,7 @@ import { MOD_DIR } from '../../../core/src/mods/types'
 import { readDeniedIn } from '../../../core/src/readDenied'
 import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
 import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
-import { agreeToMod, readingModRefusal } from '../../../core/src/mods/modConsent'
+import { noteModSet, readingModRefusal } from '../../../core/src/mods/modConsent'
 import { gateMods, hidesFromMods } from '../../../core/src/mods/modGate'
 
 /** The mod id the command names, or a usage failure. */
@@ -55,8 +55,8 @@ async function visibleMods(vault: string): Promise<ModListEntry[]> {
     return found
 }
 
-/** A mod that is on reads every note through the app, hidden ones too, and the app asks the person nothing
- *  more once it is on: in a vault that hides a note from the agent, switching such a mod on is the person's. */
+/** Switching a mod on is the person's yes to what it reads: in a vault that hides a note from the agent, an agent does
+ *  not do it for a mod that reads notes. */
 async function refuseReadingMod(vault: string, mod: ModListEntry): Promise<void> {
     if (!agentChannel() || !mod.permissions.includes('notes:read')) return
     if (hidesFromMods(await agentDenyEntries(vault))) fail(readingModRefusal(mod.id))
@@ -77,8 +77,8 @@ async function switchMod(args: string[], on: boolean) {
     const { setSettingInFile } = await import('../../../core/src/settings')
     const write: WriteSetting = async (path, value) => {
         if (!(await writtenByApp(vault, { path, value }))) await setSettingInFile(vault, path, value, { modsChecked: true })
-        // the person's own hand: what the mod asks now is agreed to
-        if (value === true && !cliIsAgentHand()) agreeToMod(vault, id)
+        // the person's own hand: the mod as it is now is agreed to, or no more
+        if (!cliIsAgentHand()) noteModSet(vault, path, value)
     }
     try {
         const [told] = await gateMods(vault, [await setModEnabled(vault, id, on, write)])

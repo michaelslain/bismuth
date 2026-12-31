@@ -9,10 +9,10 @@ describe('troubleShort', () => {
         expect(troubleShort({ state: 'on', problems: [], lastFault: null })).toBeNull()
         expect(troubleShort({ state: 'off', problems: [], lastFault: null })).toBeNull()
     })
-    test('gives the reason core has for a mod it tells as off', () => {
-        const m = { state: 'off', problems: [], lastFault: null, reason: 'asks to read notes' } as const
-        expect(troubleShort({ ...m, problems: [] })).toBe('asks to read notes')
-        expect(troubleDetail({ ...m, problems: [] }, now)).toBe('asks to read notes')
+    test('gives the reason core has for a mod that runs without the hidden notes', () => {
+        const m = { state: 'on', problems: [], lastFault: null, reason: 'leaves out' } as const
+        expect(troubleShort({ ...m, problems: [] })).toBe('leaves out')
+        expect(troubleDetail({ ...m, problems: [] }, now)).toBe('leaves out')
     })
     test('counts the manifest problems of an invalid mod', () => {
         const p = { path: 'entry', message: 'missing' }

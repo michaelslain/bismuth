@@ -3,11 +3,12 @@
 // and never in the vault, where an agent could write itself an answer: `~/.bismuth/outside-writes.json`, by the
 // vault's real path. A file that is missing or cannot be read allows nothing.
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, renameSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { writeFileAtomicSync } from './atomicWrite'
 import { bismuthHome } from './bismuthHome'
+import { withFileLock } from './fileLock'
 
 /** A yes to one command given in a chat is for its next run, which comes soon. */
 const SOON_MS = 60 * 60 * 1000
@@ -130,33 +131,8 @@ function entryOf(table: Record<string, unknown>, key: string, now: number): Entr
     }
 }
 
-const LOCK_WAIT_MS = 5_000
-/** A lock older than this was left by a process that is gone: a change takes milliseconds. */
-const LOCK_STALE_MS = 10_000
-
 /** Runs `work` as the only one that changes the file, in any process. Throws when the lock cannot be had. */
-function locked<T>(work: () => T): T {
-    const lock = `${outsideWritesFile()}.lock`
-    mkdirSync(dirname(lock), { recursive: true, mode: 0o700 })
-    const until = Date.now() + LOCK_WAIT_MS
-    for (;;) {
-        try {
-            closeSync(openSync(lock, 'wx', 0o600))
-            break
-        } catch (e) {
-            if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
-        }
-        const made = statSync(lock, { throwIfNoEntry: false })?.mtimeMs
-        if (made !== undefined && Date.now() - made > LOCK_STALE_MS) rmSync(lock, { force: true })
-        else if (Date.now() > until) throw new Error('another process holds the list of writes the person allowed')
-        else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
-    }
-    try {
-        return work()
-    } finally {
-        rmSync(lock, { force: true })
-    }
-}
+const locked = <T>(work: () => T): T => withFileLock(outsideWritesFile(), 'another process holds the list of writes the person allowed', work)
 
 /** Puts a file nobody can read out of the way, for the person to look at, before a new one takes its place. */
 function setBrokenAside(): void {

@@ -17,6 +17,7 @@ import {
     type ModRuntime,
     type WorkerLike,
 } from './modRuntime'
+import { MOD_FILE_CHANGED, MOD_FILE_UNTOLD } from '../../../core/src/mods/types'
 
 // ---- fakes ----
 
@@ -119,11 +120,27 @@ function setup(initial: ModListEntry[]) {
     const faults: { id: string; fault: unknown }[] = []
     const published: { list: ModListEntry[]; c: ModContributions }[] = []
     let list = initial
+    const fileReads: { id: string; path: string; reads: boolean }[] = []
+    const refuse: { file: string; list?: boolean; times?: number; then?: ModListEntry[] } = { file: '' }
     const hold: { fetch: ((v: unknown) => void) | null } = { fetch: null }
     const deps: ModHostDeps = {
         api: {
-            listMods: async () => list,
-            readModFile: async (id: string, p: string) => `// ${id} ${p}`,
+            listMods: async () => {
+                if (refuse.list) throw new Error('no answer')
+                const now = list
+                if (refuse.then) list = refuse.then
+                return now
+            },
+            readModFile: async (id: string, p: string, reads: boolean) => {
+                fileReads.push({ id, path: p, reads })
+                if (refuse.file && reads && (refuse.times === undefined || refuse.times-- > 0)) throw new Error(refuse.file)
+                return `// ${id} ${p}`
+            },
+            openNote: async (p: string) => {
+                if (p === 'unanswered.md') throw new Error('no answer')
+                if (p === 'secret.md') return { hidden: true, text: null }
+                return { hidden: false, text: p.startsWith('gone') ? null : 'judged' }
+            },
             reportModFault: async (id: string, fault: unknown) => {
                 faults.push({ id, fault })
                 return { ...entry(id, {}, 'crashed') }
@@ -160,6 +177,8 @@ function setup(initial: ModListEntry[]) {
         published,
         setList: (l: ModListEntry[]) => (list = l),
         hold,
+        fileReads,
+        refuse,
     }
 }
 async function boot(ids: string[] = ['tidy'], over: Partial<ModManifest> = {}) {
@@ -172,6 +191,112 @@ async function boot(ids: string[] = ['tidy'], over: Partial<ModManifest> = {}) {
 // ---- sync ----
 
 describe('sync', () => {
+    test('asks for the files of a mod that reads notes as such', async () => {
+        const s = setup([entry('plain'), entry('reader', { permissions: ['notes:read'] })])
+        await s.rt.sync()
+        expect(s.fileReads.map(r => [r.id, r.reads])).toEqual([['plain', false], ['reader', true]])
+    })
+
+    const limited = (over: Partial<ModManifest> = {}) => ({ ...entry('reader', { permissions: ['notes:read'], ...over }), limited: true as const })
+
+    test('a mod whose file was changed since the list was made starts without the hidden notes, with no fault', async () => {
+        const s = setup([entry('reader', { permissions: ['notes:read'] })])
+        s.refuse.file = `main.js of reader ${MOD_FILE_CHANGED}`
+        s.refuse.then = [limited()]
+        await s.rt.sync()
+        expect(s.fileReads.map(r => r.reads)).toEqual([true, true, false])
+        expect(s.workers).toHaveLength(1)
+        expect(s.faults).toEqual([])
+        expect(s.published.at(-1)!.list[0]).toMatchObject({ state: 'on', limited: true })
+    })
+
+    test('a mod whose file was changed and put back while it started is no fault', async () => {
+        const s = setup([entry('reader', { permissions: ['notes:read'] })])
+        s.refuse.times = 2
+        s.refuse.file = `main.js of reader ${MOD_FILE_CHANGED}`
+        await s.rt.sync()
+        expect(s.workers).toHaveLength(1)
+        expect(s.faults).toEqual([])
+    })
+
+    test('a mod whose file cannot be judged now is started again by itself, with no fault', async () => {
+        const s = setup([entry('reader', { permissions: ['notes:read'] })])
+        s.refuse.file = `main.js of reader ${MOD_FILE_UNTOLD}`
+        await s.rt.sync()
+        expect(s.workers).toHaveLength(0)
+        // a list that fails is no end of it
+        s.refuse.list = true
+        s.clock.jump(15_000)
+        await flush()
+        s.refuse.list = false
+        s.refuse.file = ''
+        s.clock.jump(15_000)
+        await flush()
+        expect(s.workers).toHaveLength(1)
+        s.refuse.file = `data.json of reader ${MOD_FILE_UNTOLD}`
+        s.workers[0].say({ t: 'ready' })
+        s.workers[0].say({ t: 'request', req: 1, method: 'mod.readFile', args: ['data.json'] })
+        await flush()
+        s.workers[0].say({ t: 'fault', message: s.refuse.file })
+        expect(s.faults).toEqual([])
+        expect(s.failures).toEqual([])
+    })
+
+    test('a file that is not there is an answer to the mod, and nothing more', async () => {
+        const s = await boot(['reader'], { permissions: ['notes:read'] })
+        const told = s.published.length
+        s.refuse.file = 'data.json is not in reader'
+        s.workers[0].say({ t: 'request', req: 1, method: 'mod.readFile', args: ['data.json'] })
+        await flush()
+        expect(s.workers[0].last('reply')).toMatchObject({ ok: false, error: 'data.json is not in reader' })
+        expect(s.published).toHaveLength(told)
+    })
+
+    test('a running mod starts anew when it is limited, and when it is no more', async () => {
+        const s = await boot(['reader'], { permissions: ['notes:read'] })
+        await s.rt.sync()
+        expect(s.workers).toHaveLength(1)
+        s.setList([limited()])
+        await s.rt.sync()
+        await s.rt.sync()
+        expect(s.workers).toHaveLength(2)
+        s.setList([entry('reader', { permissions: ['notes:read'] })])
+        await s.rt.sync()
+        expect(s.workers).toHaveLength(3)
+        expect(s.toasts).toEqual([])
+    })
+
+    test('a mod that asks for a file of its own that was changed starts anew without the hidden notes', async () => {
+        const s = await boot(['reader'], { permissions: ['notes:read'] })
+        s.refuse.file = `main.js of reader ${MOD_FILE_CHANGED}`
+        s.setList([limited()])
+        s.workers[0].say({ t: 'request', req: 1, method: 'mod.readFile', args: ['data.json'] })
+        await flush()
+        expect(s.workers).toHaveLength(2)
+        expect(s.workers[0].last('reply')).toBeUndefined()
+        expect(s.faults).toEqual([])
+    })
+
+    test('a limited mod is told of a note with its text, unless the note is hidden, and a refused write does not stop it', async () => {
+        const s = setup([limited({ permissions: ['notes:read', 'notes:write'] })])
+        await s.rt.sync()
+        s.workers[0].say({ t: 'ready' })
+        for (const path of ['secret.md', 'unanswered.md', 'gone.md', 'a.md']) s.rt.noteEvent({ kind: 'note-save', path, text: 'body' })
+        s.rt.noteEvent({ kind: 'note-save', path: 'gone-empty.md', text: '' })
+        await flush()
+        expect(s.workers[0].sent.flatMap(m => (m.t === 'hook' ? [[m.path, m.text]] : []))).toEqual([['a.md', 'judged'], ['gone-empty.md', '']])
+        for (const req of [1, 2]) s.workers[0].say({ t: 'request', req, method: 'notes.write', args: ['secret.md', 'x'] })
+        await flush()
+        const { error } = s.workers[0].last('reply') as { error: string }
+        const hook = s.workers[0].last('hook') as { call: number }
+        s.workers[0].say({ t: 'done', call: hook.call, ok: false, error })
+        s.workers[0].say({ t: 'fault', message: `could not save: ${error}` })
+        expect(s.faults).toEqual([])
+        expect(s.failures).toEqual([`READER // ${error}`])
+        s.workers[0].say({ t: 'fault', message: 'boom' })
+        expect(s.faults).toHaveLength(1)
+    })
+
     test('an icon the library lacks falls back once the library lands', async () => {
         const s = setup([entry('a', { adds: { commands: [{ id: 'add', label: 'add', icon: 'Wrenchy' }] } })])
         await s.rt.sync()
@@ -395,8 +520,27 @@ describe('requests and hooks', () => {
         expect(saved).toEqual([undefined, 'c1'])
     })
 
-    test('a note that a mod saves for a command from outside is marked, while all it does is for that one', async () => {
-        const s = await boot(['tidy'], { permissions: ['notes:write'] })
+    for (const limited of [undefined, true] as const) test(`a note that a hook of a ${limited ? 'limited ' : ''}mod saves is marked with the command that had the hook called`, async () => {
+        const s = setup([{ ...entry('tidy', { permissions: ['notes:read', 'notes:write'] }), limited }])
+        await s.rt.sync()
+        const w = s.workers[0]!
+        w.say({ t: 'ready' })
+        forCommand('c1', () => s.rt.noteEvent({ kind: 'note-save', path: 'a.md', text: 'x' }))
+        await flush()
+        w.say({ t: 'request', req: 1, method: 'notes.write', args: ['its.md', 'x'] })
+        await flush()
+        w.say({ t: 'done', call: w.last('hook').call, ok: true, value: undefined })
+        s.rt.noteEvent({ kind: 'note-save', path: 'a.md', text: 'x' })
+        await flush()
+        w.say({ t: 'request', req: 2, method: 'notes.write', args: ['mine.md', 'x'] })
+        await flush()
+        expect(s.written).toEqual([['its.md', 'c1'], ['mine.md', undefined]])
+    })
+
+    for (const limited of [undefined, true] as const) test(`a note that a ${limited ? 'limited ' : ''}mod saves for a command from outside is marked, while all it does is for that one`, async () => {
+        const s = setup([{ ...entry('tidy', { permissions: ['notes:read', 'notes:write'] }), limited }])
+        await s.rt.sync()
+        s.workers[0]!.say({ t: 'ready' })
         const [w] = s.workers
         const save = async (path: string) => {
             w.say({ t: 'request', req: 1, method: 'notes.write', args: [path, 'x'] })
@@ -480,6 +624,7 @@ describe('requests and hooks', () => {
         await s.rt.sync()
         s.workers.forEach(w => w.say({ t: 'ready' }))
         s.rt.noteEvent({ kind: 'note-save', path: 'a.md', text: 'body' })
+        await flush()
         expect(s.workers[0].last('hook')).toMatchObject({ hook: 'note-save', path: 'a.md' })
         expect('text' in s.workers[0].last('hook')).toBe(false)
         expect(s.workers[1].last('hook')).toMatchObject({ text: 'body' })
@@ -489,14 +634,28 @@ describe('requests and hooks', () => {
     test('noteEvent tells no mod of a note in a dot folder', async () => {
         const s = await boot()
         for (const path of ['.daemon/memory/m.md', 'a/.b/c.md']) s.rt.noteEvent({ kind: 'note-save', path, text: 'body' })
+        await flush()
         expect(s.workers[0].last('hook')).toBeUndefined()
         s.rt.noteEvent({ kind: 'note-save', path: 'a.md', text: 'body' })
+        await flush()
         expect(s.workers[0].last('hook')).toMatchObject({ path: 'a.md' })
+    })
+
+    test('noteEvent tells a mod without notes:read of no hidden note, nor of one it cannot ask about, and keeps the order', async () => {
+        const s = setup([entry('plain'), entry('reader', { permissions: ['notes:read'] })])
+        await s.rt.sync()
+        s.workers.forEach(w => w.say({ t: 'ready' }))
+        for (const path of ['a.md', 'secret.md', 'unanswered.md', 'b.md']) s.rt.noteEvent({ kind: 'note-save', path, text: 'body' })
+        await flush()
+        const told = (i: number) => s.workers[i].sent.flatMap(m => (m.t === 'hook' ? [m.path] : []))
+        expect(told(0)).toEqual(['a.md', 'b.md'])
+        expect(told(1)).toEqual(['a.md', 'secret.md', 'unanswered.md', 'b.md'])
     })
 
     test('a hook that never finishes is watched like any call', async () => {
         const s = await boot()
         s.rt.noteEvent({ kind: 'note-save', path: 'a.md', text: '' })
+        await flush()
         const w = s.workers[0]
         for (let i = 0; i < 3; i++) {
             w.say({ t: 'pong', n: w.last('ping')?.n ?? 0 })

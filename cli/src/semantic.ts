@@ -13,7 +13,8 @@ import {
     type SemanticHit,
     type SemanticUnavailable,
 } from '../../core/src/vaultEmbed'
-import { cliGateChannel } from '../../core/src/visibilityCliGate'
+import { withoutSettings } from '../../core/src/settingsPlace'
+import { cliGateChannel, cliIsAgentHand } from '../../core/src/visibilityCliGate'
 import { filterDocuments } from '../../core/src/visibilityFilter'
 import { hybridSearch, type HybridResult } from '../../core/src/hybridSearch'
 import type { DenyEntry } from '../../core/src/visibility'
@@ -96,7 +97,7 @@ export async function semanticNeighbours(
         // A live core that answered with a failure is not an absent one: never load a model here.
         if ('error' in r) return fail(`POST /search/semantic → ${r.error}: ${r.message || 'the running server failed the request'}`)
         if ('value' in r) {
-            if (isHits(r.value)) return filterDocuments(r.value.hits, deny, h => h.path).slice(0, k)
+            if (isHits(r.value)) return shownTo(vault, filterDocuments(r.value.hits, deny, h => h.path)).slice(0, k)
             if (isUnavailable(r.value)) return r.value
         }
     }
@@ -120,7 +121,7 @@ export async function semanticNeighbours(
           ])
         : await run
     clearTimeout(timer)
-    return !Array.isArray(r) ? r : filterDocuments(r, deny, h => h.path)
+    return !Array.isArray(r) ? r : shownTo(vault, filterDocuments(r, deny, h => h.path))
 }
 
 /** The stderr line `bismuth search` prints when the meaning side did not answer. A sandboxed chat
@@ -139,6 +140,9 @@ const SANDBOX_NOT_ANSWERED: ReadonlySet<number> = new Set([401, 403, 409, 502, 5
 const isHybrid = (v: unknown): v is HybridResult =>
     !!v && Array.isArray((v as { hits?: unknown }).hits) && typeof (v as { mode?: unknown }).mode === 'string'
 
+/** The hits an AI session may see: without the settings file, whatever its name. */
+const shownTo = <T extends { path: string }>(vault: string, hits: T[]): T[] => (cliIsAgentHand() ? withoutSettings(vault, hits, h => h.path) : hits)
+
 /** What `bismuth search <query>` runs: keyword and meaning blended (core's `hybridSearch`). A reachable
  *  running core answers over POST /search/hybrid; otherwise the query runs in-process, which builds
  *  the index itself when the build can host the model. Every way the meaning side can be missing (off,
@@ -155,7 +159,7 @@ export async function hybridQuery(
     deps: SemanticDeps = {},
 ): Promise<HybridResult> {
     const channel = agentChannel() === 'daemon' ? 'daemon' : 'chat'
-    const keywordOnly = (reason: string) => hybridSearch(vault, query, { limit, deny, channel, keywordOnly: reason })
+    const keywordOnly = (reason: string) => hybridSearch(vault, query, { limit, deny, channel, agent: cliIsAgentHand(), keywordOnly: reason })
     const base = coreFor(args, vault)
     // A chat's sandboxed shell holds only the agent app key, which opens this route as the chat
     // channel: the app applies the chat's deny list itself, so the shell names no channel.
@@ -181,7 +185,7 @@ export async function hybridQuery(
         if ('error' in r && !(sandboxed && SANDBOX_NOT_ANSWERED.has(r.error)))
             return fail(`POST /search/hybrid → ${r.error}: ${r.message || 'the running server failed the request'}`)
         if ('value' in r && isHybrid(r.value)) {
-            return { ...r.value, hits: filterDocuments(r.value.hits, deny, h => h.path) }
+            return { ...r.value, hits: shownTo(vault, filterDocuments(r.value.hits, deny, h => h.path)) }
         }
     }
     // The app did not answer a sandboxed shell, and the compiled CLI cannot run the model: say why

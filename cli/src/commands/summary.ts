@@ -12,6 +12,8 @@ import { buildDenyPaths, closedToThisShell, isDeniedPath } from '../../../core/s
 import { agentChannel, agentDenyEntries } from '../../../core/src/visibilityFilter'
 import { buildSummaries, hasSummaries, loadSummaries, summariesFile, summaryPaths } from '../../../core/src/noteSummaries'
 import { askVault, gatherAskDocs, type AskResult } from '../../../core/src/askVault'
+import { cliIsAgentHand } from '../../../core/src/visibilityCliGate'
+import { opensSettings } from '../../../core/src/settingsPlace'
 import { readDeniedIn } from '../../../core/src/readDenied'
 import { memoryDirFor } from '../../../mcp/src/memory'
 import { resolveTier } from '../../../daemon/src/daemon/tier'
@@ -129,7 +131,7 @@ export const commands: CommandMap = {
                 const deny = await agentDenyEntries(vault)
                 // the same gate as find --ask: a note hidden from ai never reaches a backend
                 const aiDeny = await buildDenyPaths(vault, 'chat')
-                const allowed = (p: string) => !readDeniedIn(vault, deny, p) && !readDeniedIn(vault, aiDeny, p)
+                const allowed = (p: string) => !(cliIsAgentHand() && opensSettings(vault, p)) && !readDeniedIn(vault, deny, p) && !readDeniedIn(vault, aiDeny, p)
                 const hits = await hybridQuery(args, vault, question, deny, limit)
                 const docs = await gatherAskDocs({
                     vault,

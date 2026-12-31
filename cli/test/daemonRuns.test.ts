@@ -664,3 +664,26 @@ test('what a put back left is listed for an agent without the hidden files', asy
     expect(await left('chat')).toEqual(['plan.md'])
     expect(await left('daemon')).toEqual(['plan.md'])
 }, 60_000)
+
+test('a change of the settings is named to an agent without the lines around it', async () => {
+    const vault = temp('bismuth-cli-runs-')
+    known(vault)
+    const settings = (model: string) => `localModel:\n  model: ${model}\n  apiKey: sk-one\n`
+    writeFileSync(join(vault, '.settings'), settings('a'))
+    writeFileSync(join(vault, 'open.md'), 'words\n')
+    await commitVault(vault, 'init')
+    const run = await startRunRecorder(vault, { kind: 'cron', name: 't' })
+    await run.toolStarted('t', {})
+    writeFileSync(join(vault, '.settings'), settings('b'))
+    writeFileSync(join(vault, 'open.md'), 'other words\n')
+    await run.toolFinished('t')
+    await run.finish()
+    const changes = async (channel?: 'chat' | 'daemon') => (await cli(['daemon', 'changes', run.id, '--vault', vault], channel)).stdout
+    expect(await changes()).toContain('sk-one')
+    for (const channel of ['chat', 'daemon'] as const) {
+        const told = await changes(channel)
+        expect(told).not.toContain('sk-one')
+        expect(told).toContain('other words')
+        expect(JSON.parse(told).files).toContainEqual(expect.objectContaining({ path: '.settings', hunks: [], withheld: true }))
+    }
+}, 60_000)

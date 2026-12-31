@@ -34,7 +34,9 @@ import {
 } from './pdfHighlightStore'
 import { companionPathFor, inkSidecarFor, isEpubPath } from './fileKinds'
 import {
+    FRONTMATTER_REGEX,
     parseFrontmatter,
+    parseFrontmatterData,
 } from './frontmatter'
 import { resolveSource } from './bases/source'
 import { parseBaseFile } from './bases/parse'
@@ -76,7 +78,8 @@ import { LINK_FIXES_FILE, setIgnored } from './linkFix/store'
 import { normalizeStatusBar } from './statusBarItems'
 import { evaluateStatusBar, countTree } from './statusBarEval'
 import { DEFAULTS as SETTINGS_DEFAULTS } from './schema/settingsSchema'
-import { keepLastGood, serializeSettingsFromText } from './settingsSerialize'
+import { keepLastGood, parseSettingsText, serializeSettingsFromText } from './settingsSerialize'
+import { folderRulesOf } from './folderVisibility'
 import { loadSchemaSet } from './schema/namedSchemas'
 import { THEMES_DIR } from './theme/customTheme'
 import { themesFeedFromFiles } from './theme/themeFeed'
@@ -492,6 +495,22 @@ export function createLocalBackend(cfg: LocalBackendConfig) {
                 return listMods(vault)
             case 'GET /mods/file':
                 return readModFile(vault, q('id'), q('path'))
+            case 'GET /mods/note': {
+                const text = await readOrNull(q('path'))
+                const judged = (hidden: boolean) => ({ hidden, text: hidden ? null : text })
+                const block = (text ?? '').match(FRONTMATTER_REGEX)?.[1]
+                const note = parseFrontmatterData(block ?? '')
+                const settings = parseSettingsText((await readOrNull('.settings')) ?? '')
+                const rules = folderRulesOf(settings.data)
+                // what cannot be told counts as hidden
+                if (!note || settings.parseError || !rules.ok) return judged(true)
+                const own = note.visibility
+                if (own !== undefined && own !== null && own !== '') return judged(own !== 'all')
+                // a phone's disk takes both cases for one name
+                const fold = (folder: string) => folder.normalize('NFC').toLowerCase()
+                const at = `${fold(q('path'))}/`
+                return judged(Object.keys(rules.map).some(folder => at.startsWith(`${fold(folder)}/`)))
+            }
             case 'POST /mods/fault': {
                 if (
                     typeof b.id !== 'string' ||

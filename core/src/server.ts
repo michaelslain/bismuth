@@ -36,6 +36,7 @@ import {
     SETTINGS_FILE,
     readSettings,
 } from './settings'
+import { opensSettings } from './settingsPlace'
 import { normalizeStatusBar } from './statusBarItems'
 import { createStatusRunner } from './statusBarRun'
 import { DEFAULTS as SETTINGS_DEFAULTS } from './schema/settingsSchema'
@@ -505,6 +506,7 @@ export function createServer(cfg: CoreConfig) {
         const channel = requestChannel(req)
         if (channel === 'owner') return false
         const paths = new Set(typeof path === 'string' ? [path] : path)
+        for (const p of paths) if (opensSettings(cfg.vault, p)) return true
         const listed = await denyEntriesForRequest(req)
         const linked: string[] = []
         for (const p of paths) {

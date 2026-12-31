@@ -21,9 +21,10 @@ import {
     trustCommand,
 } from '../statusBarTrust'
 import { keepLastGood } from '../settingsSerialize'
+import { withoutSecrets } from '../settingsSecrets'
 import { fullAutoOf, noteSettingSet } from '../fullAuto'
 import { noteLockSet, type Looked } from '../settingsGuard'
-import { agreeToMod } from '../mods/modConsent'
+import { noteModSet } from '../mods/modConsent'
 import { hidesFromMods } from '../mods/modGate'
 import { buildDenyPaths, type VisibilityChannel } from '../visibility'
 import { ok, error, type Handler, type RouteContext } from './context'
@@ -59,10 +60,11 @@ export default function settingsRoutes(
             return ok(buildThemesFeed(themes.filter((_, i) => !hidden[i])))
         },
 
-        'GET /settings': async (_, __) => {
+        'GET /settings': async (req, __) => {
             // Parsed app settings (file merged over defaults) for frontend hydration.
             await bootReconcile
-            return ok(await serializeSettingsForFrontend(cfg.vault, lastGood))
+            const feed = await serializeSettingsForFrontend(cfg.vault, lastGood)
+            return ok(ctx.requestChannel(req) === 'owner' ? feed : withoutSecrets(feed))
         },
 
         // Owner-only: a `run:` segment's output is arbitrary shell output and a query segment's count
@@ -239,8 +241,7 @@ export function settingsMutatingRoutes(
                     )
                     noteSettingSet(cfg.vault, body.path as string[], body.value)
                     noteLockSet(cfg.vault, body.path as string[], body.value)
-                    const [section, mod, ...deeper] = body.path as string[]
-                    if (section === 'mods' && mod !== undefined && deeper.length === 0 && body.value === true) agreeToMod(cfg.vault, mod)
+                    noteModSet(cfg.vault, body.path as string[], body.value)
                     return ok({ ok: true })
                 },
                 () => SETTINGS_FILE, // invalidate settings.yaml so subscribers re-hydrate

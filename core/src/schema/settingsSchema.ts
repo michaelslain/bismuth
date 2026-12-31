@@ -898,6 +898,7 @@ export const SETTINGS_SCHEMA: Schema = {
                         },
                         apiKey: {
                             type: 'string',
+                            secret: true,
                             doc: 'Bearer token for the server. Empty for the many local servers that ignore one.',
                         },
                     },
@@ -929,6 +930,7 @@ export const SETTINGS_SCHEMA: Schema = {
         },
         apiKey: {
             type: 'string',
+            secret: true,
             default: '',
             doc: 'Sent as a bearer token when set. Most local servers ignore it; LM Studio needs it only when its server authentication is on.',
         },

@@ -27,7 +27,7 @@ localModel:
 | `enabled` | `false` | The master switch. |
 | `url` | `http://localhost:1234` | The server's base URL, without a trailing `/` or `/v1`. |
 | `model` | `""` | A model id exactly as the server lists it at `/v1/models`. Empty means the first listed model. LM Studio can load an id it does not list on demand, so the value is trusted as written. |
-| `apiKey` | `""` | Sent as a bearer token when set. Most local servers ignore it; the CLIs insist on some value, so a placeholder is used when this is empty. |
+| `apiKey` | `""` | Sent as a bearer token when set. Most local servers ignore it; the CLIs insist on some value, so a placeholder is used when this is empty. Bismuth shows an AI session only that [it is set](../vault/visibility-for-agents.md#what-may-an-agent-read-of-the-settings). |
 
 ## Which backends use it?
 

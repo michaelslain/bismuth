@@ -495,7 +495,7 @@ Each `presets` item has four string fields:
 
 The dialog's `+ save` appends a preset and `x` removes one. Applying a preset on another backend starts a new conversation, as any backend switch does.
 
-Each `opencodeServers` entry has `id` (the provider id, `local-<name>`), `name` (LM Studio, Ollama…), `url` (for example `http://192.168.1.20:1234`) and `apiKey` (empty when the server ignores one). The manager's `connect` adds an entry and the row's `x` removes it; see [opencode providers](../chat/opencode-providers.md).
+Each `opencodeServers` entry has `id` (the provider id, `local-<name>`), `name` (LM Studio, Ollama…), `url` (for example `http://192.168.1.20:1234`) and `apiKey` (empty when the server ignores one; Bismuth shows an AI session only that [it is set](../vault/visibility-for-agents.md#what-may-an-agent-read-of-the-settings)). The manager's `connect` adds an entry and the row's `x` removes it; see [opencode providers](../chat/opencode-providers.md).
 
 The MCP warning's `never show again` adds every server that is down at that moment to `mutedMcpServers`. A muted server never raises the warning; any server not in the list still does when it goes down. Remove a name to be warned about it again.
 
@@ -522,7 +522,7 @@ Bismuth applies it when it starts a chat, through environment and arguments only
 | `enabled` | boolean | `false` | Run chats on the local server instead of each CLI's own account, from the next chat or turn. |
 | `url` | string | `http://localhost:1234` | Server base URL without `/v1`. |
 | `model` | string | `""` | Model id as the server lists it at `/v1/models`. Empty uses the first listed model. |
-| `apiKey` | string | `""` | Sent as a bearer token when set. Most local servers ignore it. |
+| `apiKey` | string | `""` | Sent as a bearer token when set. Most local servers ignore it. Bismuth shows an AI session only that [it is set](../vault/visibility-for-agents.md#what-may-an-agent-read-of-the-settings). |
 
 LM Studio listens on `http://localhost:1234` and Ollama on `http://localhost:11434`. When `enabled` is on and the server lists no models, the chat shows an error instead of falling back to your cloud account.
 A model picked in the chat header wins when the server lists it. Pick a model with tool calling and a context window of 25k or more.

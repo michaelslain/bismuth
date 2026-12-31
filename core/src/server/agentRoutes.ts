@@ -54,6 +54,8 @@ export const AGENT_GET_ROUTES: Readonly<Record<string, AgentRouteClass>> = {
     '/meta': 'filtered',
     '/mods': 'owner',
     '/mods/file': 'owner',
+    '/mods/note': 'owner',
+    '/mods/notes': 'owner',
     '/opencode/providers': 'owner',
     '/pdf/highlights': 'filtered',
     '/pdf/pages': 'filtered',
@@ -61,7 +63,8 @@ export const AGENT_GET_ROUTES: Readonly<Record<string, AgentRouteClass>> = {
     '/relay/snapshot': 'filtered',
     // the `properties` registry of `.settings`
     '/schema': 'open',
-    // the feed `bismuth settings get` prints: folder rules and the other paths `.settings` holds are in it
+    // the feed `bismuth settings get` prints: folder rules and the other paths `.settings` holds are in it,
+    // and of a key only that it is set
     '/settings': 'open',
     '/status-bar': 'owner',
     '/tasks': 'filtered',

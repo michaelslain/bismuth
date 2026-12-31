@@ -208,8 +208,9 @@ A hidden note costs more than the note itself only where nothing can tell the no
 | A skill added after a Claude chat started, on Linux | Claude Code runs a skill's hooks outside the sandbox. |
 | The file tools writing `.claude` code files and `.mcp.json` (a chat in the mode that asks, asks) | They start programs outside the sandbox. |
 | Worktree copies and workflows, while you have a `WorktreeCreate` hook of your own | Your hook would copy the vault, hidden notes included. |
-| An agent switching on a [mod](../guides/mods.md) that reads notes | A mod that is on reads every note. |
-| A mod that asks to read notes and that you have not switched on with all it asks ([mods](../guides/mods.md#what-mods-run-in-a-vault-that-hides-notes)) | A mod that is on reads every note. |
+| An agent switching on a [mod](../guides/mods.md) that reads notes | Switching it on is your yes to what it reads. |
+| The hidden notes, for a mod that reads notes and was changed since you switched it on, or that you did not switch on ([mods](../guides/mods.md#what-a-mod-reads-in-a-vault-that-hides-notes)) | An agent can write a mod. The mod runs, without those notes. |
+| The hooks of a mod that may not read notes, for a hidden note | The call holds the note's path. |
 | An agent turning [`daemon.inheritUserMcp`](../settings/reference.md#daemon) on | The MCP servers of your own `claude` CLI run outside the sandbox. |
 
 ### What does an agent read of the trash?

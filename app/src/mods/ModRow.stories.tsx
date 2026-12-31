@@ -1,4 +1,4 @@
-// Visual spec for <ModRow>: one mod on the mods page, one story per state (on, off, held off, crashed, invalid).
+// Visual spec for <ModRow>: one mod on the mods page, one story per state (on, off, limited, crashed, invalid).
 // A row subgrids its list, so each story draws it inside the page's columns; the switch is live.
 import type { Meta, StoryObj } from 'storybook-solidjs-vite'
 import { createSignal } from 'solid-js'
@@ -43,9 +43,10 @@ const state = (id: string, extra: Partial<ModListEntry> = {}): Story => ({
 export const On: Story = state('daily-word-count')
 /** Switched off: `[ ]`, the name muted. A click turns it on. */
 export const Off: Story = state('quick-capture')
-/** Held off by core: `[ ]`; hover says why. A click switches it on. */
-export const HeldOff: Story = state('quick-capture', {
-    reason: 'asks to read notes, which this vault hides some of: switch it on yourself',
+/** On, and changed since: `[x]`; hover says that it leaves out the hidden notes, and how to give it them. */
+export const Limited: Story = state('daily-word-count', {
+    limited: true,
+    reason: 'skips hidden notes until you switch it off and on: it was changed',
 })
 /** Switched off by a fault: `[!]` in danger; hover says why, the tooltip says when and how. */
 export const Crashed: Story = state('weather')

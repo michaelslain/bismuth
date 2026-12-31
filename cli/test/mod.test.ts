@@ -155,14 +155,30 @@ const HIDING = 'folderVisibility:\n  Secret: hidden\n'
 const goodOf = async () => (await runCli(vault, 'mod', 'list')).json.find((m: { id: string }) => m.id === 'good')
 const setSettings = (text: string) => writeFileSync(join(vault, '.settings'), text)
 
-test('list shows a mod that reads notes as off where notes are hidden and the person has not switched it on', async () => {
+test('list shows a mod that reads notes as limited where notes are hidden and the person has not switched it on', async () => {
     setSettings(HIDING)
     expect((await goodOf()).state).toBe('off')
     setSettings(`${HIDING}mods:\n  good: true\n`)
     const told = await goodOf()
-    expect(told).toMatchObject({ state: 'off', enabled: false })
-    expect(told.reason).toContain('switch it on yourself')
+    expect(told).toMatchObject({ state: 'on', enabled: true, limited: true })
+    expect(told.reason).toContain('did not agree to all it asks')
 
     expect((await runCli(vault, 'mod', 'enable', 'good')).json.state).toBe('on')
     expect((await goodOf()).state).toBe('on')
+})
+
+test('a mod that reads notes is on but limited once it was changed, until the person enables it, and after settings unset', async () => {
+    mkdirSync(join(vault, 'Secret'))
+    writeFileSync(join(vault, 'Secret/s.md'), 's')
+    writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Secret: hidden\n')
+    const state = async () => (await runCli(vault, 'mod', 'list')).json.find((m: { id: string }) => m.id === 'good')
+    await runCli(vault, 'mod', 'enable', 'good')
+    expect((await state()).state).toBe('on')
+    writeFileSync(join(vault, '.mods/good/index.js'), 'changed')
+    expect(await state()).toMatchObject({ state: 'on', limited: true, reason: expect.stringContaining('was changed') })
+    await runCli(vault, 'mod', 'enable', 'good')
+    expect((await state()).state).toBe('on')
+    await runCli(vault, 'settings', 'unset', 'mods.good')
+    writeFileSync(join(vault, '.settings'), 'folderVisibility:\n  Secret: hidden\nmods:\n  good: true\n')
+    expect(await state()).toMatchObject({ state: 'on', limited: true, reason: expect.stringContaining('did not agree to all it asks') })
 })

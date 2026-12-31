@@ -87,7 +87,9 @@ export type ModListEntry = {
     enabled: boolean
     valid: boolean
     state: ModState
-    /** Why core tells a mod that is switched on in `.settings` as off (modGate.ts). */
+    /** It reads notes and is not as the person agreed to it, so it is run without the notes hidden from ai (modGate.ts). */
+    limited?: true
+    /** Why, where the vault hides notes. */
     reason?: string
     problems: ModProblem[]
     lastFault: ModFault | null
@@ -288,3 +290,8 @@ export function parseModPageContentId(content: string): { modId: string; pageId:
     if (rest.length || !modId || !pageId) return null
     return MOD_ID_RE.test(modId) && MOD_ID_RE.test(pageId) ? { modId, pageId } : null
 }
+
+/** In what core says when it cannot tell whether a file of a mod is a hidden note by another name. */
+export const MOD_FILE_UNTOLD = 'was not read: it cannot be told now which notes are hidden from ai'
+/** In what core says when it refuses a changed file to a mod that reads every note. */
+export const MOD_FILE_CHANGED = 'was changed since you switched the mod on: switch it on again in the mods page'

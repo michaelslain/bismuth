@@ -17,13 +17,15 @@ import {
     type ModViewSource,
     type ModViewTarget,
     type WorkerToHost,
+    MOD_FILE_CHANGED,
+    MOD_FILE_UNTOLD,
 } from '../../../core/src/mods/types'
 import { contributionsFor } from './contributions'
 import { iconLibraryState, loadIconLibrary } from '../icons/iconLibrary'
 import { isIconName } from '../icons/registry'
 import { isPlainPath } from './modOpenPath'
-import { callHost } from './hostApi'
-import { commandNow, forCommand, forModCommand } from '../outsideCommand'
+import { callHost, LeftOutError } from './hostApi'
+import { commandNow, forCommand, forModCommand, keepCommand } from '../outsideCommand'
 import type { NoteEvent } from './noteEvents'
 import { workerSource } from './workerBootstrap'
 
@@ -41,7 +43,15 @@ export type ModClock = {
 export type ModHostDeps = {
     api: Pick<
         typeof api,
-        'listMods' | 'readModFile' | 'reportModFault' | 'modFetch' | 'read' | 'write' | 'tree'
+        | 'listMods'
+        | 'readModFile'
+        | 'openNotes'
+        | 'openNote'
+        | 'reportModFault'
+        | 'modFetch'
+        | 'read'
+        | 'write'
+        | 'tree'
     >
     runAppCommand(id: string): void
     openPath(path: string): void
@@ -68,6 +78,12 @@ type Running = {
     id: string
     entry: ModListEntry
     manifest: ModManifest
+    /** Started without the notes hidden from ai, and so until it starts anew. */
+    limited: boolean
+    /** What it was told when it asked for a hidden note. A handler that throws one of these is no fault. */
+    refused: Set<string>
+    /** The notes whose text it asked for and did not get (hostApi.ts). */
+    blank: Set<string>
     worker: WorkerLike
     gone: boolean
     ready: boolean
@@ -81,6 +97,12 @@ type Running = {
     pauseStart: number
     pausedTotal: number
 }
+
+/** How long until a mod is started again whose files could not be judged. */
+const RETRY_MS = 15_000
+
+/** Whether the mod is given every note, hidden ones too, and so only the files that the person agreed to. */
+const readsAll = (manifest: ModManifest, limited: boolean): boolean => manifest.permissions.includes('notes:read') && !limited
 
 const message = (e: unknown): string =>
     e instanceof Error ? e.message : typeof e === 'string' ? e : String(e)
@@ -174,7 +196,7 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
 
     /** The worker threw or hung. Only the first fault of a worker counts. */
     function fail(m: Running, kind: ModFault['kind'], text: string, during: string): void {
-        if (m.gone) return
+        if (m.gone || (kind === 'threw' && m.ready && [...m.refused].some(r => text.includes(r)))) return
         stop(m, kind === 'hung' ? `${m.entry.name} stopped answering` : text)
         report(m.entry, kind, text, during)
     }
@@ -246,6 +268,13 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
         }
     }
 
+    /** Says once for each note when what the mod would have written is not saved. */
+    function noteRefused(m: Running, e: LeftOutError): void {
+        if (m.gone || m.refused.has(e.message)) return
+        m.refused.add(e.message)
+        if (e.unsaved) deps.failureToast(`${m.entry.name} // ${e.message}`)
+    }
+
     /** The command from outside that the mod works for: a request does not say which call it is for, so that is told only while
      *  all that go on are of one command. */
     function commandOf(m: Running): string | undefined {
@@ -256,13 +285,25 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
     function serve(m: Running, msg: Extract<WorkerToHost, { t: 'request' }>): void {
         const now = clock.now()
         if (m.serving++ === 0) m.pauseStart = now
-        const ctx = { manifest: m.manifest, deps, refresh: (viewId?: string) => fireRefresh(m.id, viewId) }
+        const ctx = {
+            manifest: m.manifest,
+            limited: m.limited,
+            blank: m.blank,
+            deps,
+            refresh: (viewId?: string) => fireRefresh(m.id, viewId),
+        }
         // anything but a note that the mod writes may have the app save what the person typed
         const forIt = msg.method === 'notes.write' ? forModCommand : forCommand
         forIt(commandOf(m), () => callHost(ctx, msg.method, msg.args))
             .then(
                 value => ({ t: 'reply', req: msg.req, ok: true, value }) as const,
-                e => ({ t: 'reply', req: msg.req, ok: false, error: message(e) }) as const,
+                async e => {
+                    if (e instanceof LeftOutError) noteRefused(m, e)
+                    else if (message(e).includes(MOD_FILE_UNTOLD)) m.refused.add(message(e))
+                    // one of its files was changed since it started: it starts anew, without the hidden notes
+                    else if (msg.method === 'mod.readFile' && message(e).includes(MOD_FILE_CHANGED)) await runtime.sync().catch(() => {})
+                    return { t: 'reply', req: msg.req, ok: false, error: message(e) } as const
+                },
             )
             .then(reply => {
                 if (--m.serving === 0) m.pausedTotal += clock.now() - m.pauseStart
@@ -305,11 +346,32 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
 
     // ---- starting and stopping ----
 
-    async function start(entry: ModListEntry, manifest: ModManifest): Promise<void> {
+    let stopRetry: (() => void) | undefined
+    function retryLater(): void {
+        stopRetry?.()
+        if (!disposed) stopRetry = clock.after(RETRY_MS, () => void runtime.sync().catch(retryLater))
+    }
+
+    async function start(entry: ModListEntry, manifest: ModManifest, isSecond = false): Promise<void> {
+        const read = () => deps.api.readModFile(entry.id, manifest.entry, readsAll(manifest, !!entry.limited))
         let source: string
         try {
-            source = await deps.api.readModFile(entry.id, manifest.entry)
+            // a save of the file can be halfway: read once more
+            source = await read().catch(read)
         } catch (e) {
+            // switched off, or changed, since the list was made: no fault of the mod
+            const now = (await deps.api.listMods().catch(() => [])).find(x => x.id === entry.id)
+            if (disposed) return
+            if (now && (now.state !== 'on' || !isSecond)) {
+                current = current.map(x => (x.id === now.id ? now : x))
+                if (now.state === 'on' && now.manifest) await start(now, now.manifest, true)
+                return
+            }
+            // no fault of the mod either: it is started once that can be told
+            if (message(e).includes(MOD_FILE_UNTOLD)) {
+                retryLater()
+                return
+            }
             report(entry, 'threw', `could not read ${manifest.entry}: ${message(e)}`, 'load')
             return
         }
@@ -325,6 +387,9 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
             id: entry.id,
             entry,
             manifest,
+            limited: !!entry.limited,
+            refused: new Set(),
+            blank: new Set(),
             worker,
             gone: false,
             ready: false,
@@ -364,7 +429,7 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
         for (const [id, m] of [...running]) {
             const e = want.get(id)
             const touched = !!e && !!changed?.some(p => p.startsWith(`${e.dir}/`))
-            if (!e || touched) stop(m, 'stopped')
+            if (!e || touched || m.limited !== !!e.limited) stop(m, 'stopped')
             else m.entry = e
         }
         for (const e of want.values()) {
@@ -382,6 +447,18 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
 
     // ---- what the surfaces and the editor call ----
 
+    /** The events told so far to the mods that are kept from hidden notes: each waits for an answer from core, and they keep their order. */
+    let told: Promise<void> = Promise.resolve()
+
+    function tellNote(m: Running, e: NoteEvent, withText: boolean): void {
+        if (m.gone) return
+        call(
+            m,
+            id => ({ t: 'hook', call: id, hook: e.kind, path: e.path, ...(withText ? { text: e.text } : {}) }),
+            e.kind,
+        ).catch(() => {})
+    }
+
     const runtime: ModRuntime = {
         sync(changed) {
             const next = queue.then(() => doSync(changed))
@@ -391,23 +468,24 @@ export function createModRuntime(deps: ModHostDeps): ModRuntime {
         noteEvent(e) {
             // a mod reaches no dot folder by `notes.read` either
             if (!isPlainPath(e.path)) return
-            for (const m of [...running.values()]) {
-                if (!m.manifest.adds.hooks?.includes(e.kind)) continue
-                const withText = m.manifest.permissions.includes('notes:read')
-                call(
-                    m,
-                    id => ({
-                        t: 'hook',
-                        call: id,
-                        hook: e.kind,
-                        path: e.path,
-                        ...(withText ? { text: e.text } : {}),
-                    }),
-                    e.kind,
-                ).catch(() => {})
-            }
+            const hooked = [...running.values()].filter(m => m.manifest.adds.hooks?.includes(e.kind))
+            const [all, others] = [true, false].map(is => hooked.filter(m => readsAll(m.manifest, m.limited) === is))
+            for (const m of all) tellNote(m, e, true)
+            if (others.length === 0) return
+            // told only what core judged: a note hidden from ai not even by name, and what cannot be told counts as hidden
+            const forIt = keepCommand()
+            const judged = deps.api.openNote(e.path).catch(() => null)
+            told = told.then(async () => {
+                const note = await judged
+                // gone since: its own text could have hidden it
+                if (!note || note.hidden || (note.text === null && e.text !== '')) return
+                forIt(() => {
+                    for (const m of others) tellNote(m, { ...e, text: note.text ?? '' }, m.manifest.permissions.includes('notes:read'))
+                })
+            })
         },
         dispose() {
+            stopRetry?.()
             if (disposed) return
             disposed = true
             stopTicking()

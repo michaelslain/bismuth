@@ -81,7 +81,8 @@ import { beginLongUserWrite } from '../daemonRuns/userWrites'
 import { noteDefinition } from '../definitionNotes'
 import { noteSettingsSaved } from '../fullAuto'
 import { noteLockSaved } from '../settingsGuard'
-import { agreeToModsSaved } from '../mods/modConsent'
+import { opensSettings, withoutSettings } from '../settingsPlace'
+import { agreeToModFileSaved, agreeToModsSaved } from '../mods/modConsent'
 import { spawnVaultBackend } from '../openFolder'
 import {
     ok,
@@ -231,6 +232,8 @@ export default function vaultRoutes(
 
         'GET /file': async (req, url) => {
             const path = requireQueryParam(url, 'path')
+            if (requestChannel(req) !== 'owner' && opensSettings(cfg.vault, path))
+                return error('forbidden: an AI session reads the settings with `bismuth settings get`', 403)
             // settings.yaml is opened as a normal file, but a vault that never had one
             // must not surface a blank editor — reconcile the schema defaults on open
             // (writes a full file if absent; fills any missing keys otherwise). Idempotent
@@ -390,6 +393,7 @@ export default function vaultRoutes(
                         noteLockSaved(cfg.vault, baseText, contents)
                         agreeToModsSaved(cfg.vault, baseText, contents)
                     }
+                    if (isOwner) agreeToModFileSaved(cfg.vault, path, baseText, contents)
                     written = fileKey(resolveInVault(cfg.vault, path))
                     if (isOwner) noteDefinition(cfg.vault, path, contents)
                 } catch (e) {
@@ -740,9 +744,8 @@ export default function vaultRoutes(
                     path,
                 })
                 const denyEntries = await denyEntriesAfterRead(req)
-                return Response.json(
-                    filterDocuments(results, denyEntries, r => r.path),
-                )
+                const shown = filterDocuments(results, denyEntries, r => r.path)
+                return Response.json(requestChannel(req) === 'owner' ? shown : withoutSettings(cfg.vault, shown, r => r.path))
             } catch (e) {
                 // Invalid regex etc. — surface as a 400 so the UI shows it inline.
                 return new Response((e as Error).message, { status: 400 })
@@ -783,18 +786,20 @@ export default function vaultRoutes(
             const opts = { k: kk, deny }
             if (typeof around === 'string') {
                 const r = await vaultSemanticNeighbours(cfg.vault, around, opts)
-                return Response.json(Array.isArray(r) ? { hits: r } : r)
+                if (!Array.isArray(r)) return Response.json(r)
+                return Response.json({ hits: requestChannel(req) === 'owner' ? r : withoutSettings(cfg.vault, r, h => h.path) })
             }
             const files = await vaultSemanticSearch(cfg.vault, query!, opts)
             if (!Array.isArray(files)) return Response.json(files)
             const asked = requestChannel(req)
+            const shown = asked === 'owner' ? files : withoutSettings(cfg.vault, files, h => h.path)
             const chatChannel = asked === 'owner' ? (channel === 'daemon' ? 'daemon' : 'chat') : asked
             const chats =
                 withChats === false
                     ? []
                     : await chatSemanticSearch(cfg.vault, query!, { k: kk, channel: chatChannel, deny })
             const merged = [
-                ...files.map(h => ({ ...h, kind: h.kind ?? 'note' })),
+                ...shown.map(h => ({ ...h, kind: h.kind ?? 'note' })),
                 ...(Array.isArray(chats)
                     ? chats.map(c => ({
                           path: `chat ${c.id}`,
@@ -818,9 +823,8 @@ export default function vaultRoutes(
             try {
                 const results = await promptSearch(cfg.vault, query)
                 const denyEntries = await denyEntriesAfterRead(req)
-                return Response.json(
-                    filterDocuments(results, denyEntries, r => r.path),
-                )
+                const shown = filterDocuments(results, denyEntries, r => r.path)
+                return Response.json(requestChannel(req) === 'owner' ? shown : withoutSettings(cfg.vault, shown, r => r.path))
             } catch (e) {
                 const status = e instanceof AppError ? e.statusCode : 500
                 return new Response((e as Error).message, { status })

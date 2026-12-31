@@ -28,6 +28,7 @@ import { viewRecord } from '../../../core/src/daemonRuns/view'
 import { undoRun, redoRun, type Skip } from '../../../core/src/daemonRuns/undo'
 import { readRun } from '../../../core/src/daemonRuns/store'
 import { gitNotItsOwn, hidesNotes, judgeRun, ownerOnlyRunPath } from '../../../core/src/daemonRuns/hiddenFiles'
+import { opensSettings } from '../../../core/src/settingsPlace'
 import type { RunFileView, RunRecord } from '../../../core/src/daemonRuns/types'
 import {
     agentChannel,
@@ -242,7 +243,8 @@ export const commands: CommandMap = {
             const named = <T extends { path: string }>(l: T[]) => l.filter(f => !judged.hidden.has(f.path))
             const shown = (l: RunFileView[]) =>
                 named(l).map(f => {
-                    if (judged.withheld.has(f.path)) return { ...f, hunks: [], withheld: true }
+                    // a change of the settings can hold a key beside it
+                    if (judged.withheld.has(f.path) || opensSettings(vault, f.path)) return { ...f, hunks: [], withheld: true }
                     return foreign ? { ...f, hunks: [] } : f
                 })
             const leftOut = new Set([...view.files, ...view.others].map(f => f.path).filter(p => judged.hidden.has(p))).size

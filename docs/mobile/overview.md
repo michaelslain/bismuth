@@ -99,6 +99,7 @@ interface FileAccess {
 | `GET /tasks`, `/cards/{decks,all,note,due}` | The task and flashcard collectors |
 | `GET /pdf/highlights`, `/pdf/pages`, `/transcript`, `/epub/{info,bytes,resource}` | The PDF, transcript and epub modules |
 | `GET /mods`, `/mods/file` | The mod store |
+| `GET /mods/note` | The note's text, unless its own `visibility`, else the `folderVisibility` rules of its folders, hide it |
 | `POST /rows`, `/search` | Source resolution and vault search |
 
 | Content writes | Handled by |

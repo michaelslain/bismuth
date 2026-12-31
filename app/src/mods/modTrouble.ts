@@ -1,4 +1,4 @@
-// app/src/mods/modTrouble.ts: why a mod is not running, for the mods page. `short` is the few words
+// app/src/mods/modTrouble.ts: why a mod is not running, or runs without the hidden notes, for the mods page. `short` is the few words
 // a row shows on hover; `detail` is the full account its tooltip carries. A `reason` from core is both.
 import type { ModListEntry } from '../../../core/src/mods/types'
 import { faultTime } from './modTime'

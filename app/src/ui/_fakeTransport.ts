@@ -829,6 +829,8 @@ export function fakeTransport(seed: FakeTransportSeed = {}): Transport {
             }
             if (pathname === '/mods')
                 return modRows.map(m => ({ ...m })).sort((a, b) => a.id.localeCompare(b.id)) as unknown as T
+            if (pathname === '/mods/notes') return [] as unknown as T
+            if (pathname === '/mods/note') return { hidden: false, text: '' } as unknown as T
             if (failReads && ['/daemon/pages', '/daemon/snapshot', '/daemon/logs'].includes(pathname))
                 throw new Error('the daemon cannot be read')
             if (pathname === '/daemon/pages')

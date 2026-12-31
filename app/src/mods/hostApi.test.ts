@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { HostMethod, ModManifest, ModPermission } from '../../../core/src/mods/types'
-import { callHost, type HostApiContext } from './hostApi'
+import { LeftOutError, callHost, type HostApiContext } from './hostApi'
 
 function setup(permissions: ModPermission[]) {
     const log: string[] = []
@@ -13,8 +13,11 @@ function setup(permissions: ModPermission[]) {
         permissions,
         adds: {},
     }
+    const hidden = { paths: new Set<string>(), untold: false }
     const ctx: HostApiContext = {
         manifest,
+        limited: false,
+        blank: new Set<string>(),
         refresh: id => log.push(`refresh ${id}`),
         deps: {
             api: {
@@ -27,7 +30,15 @@ function setup(permissions: ModPermission[]) {
                     { path: 'notes/pic.png', kind: 'file' },
                     { path: 'notesy/c.md', kind: 'file' },
                 ],
-                readModFile: async (id: string, p: string) => `file ${id} ${p}`,
+                openNote: async (p: string) => {
+                    if (hidden.untold) throw new Error('500 cannot list Bad')
+                    return hidden.paths.has(p) ? { hidden: true, text: null } : { hidden: false, text: p === 'none.md' ? null : 'open text' }
+                },
+                openNotes: async () => {
+                    if (hidden.untold) throw new Error('500 cannot list Bad')
+                    return ['a.md', 'notes/b.md', '.dot/x.md']
+                },
+                readModFile: async (id: string, p: string, reads: boolean) => (log.push(`file ${id} ${p} ${reads}`), `file ${id} ${p}`),
                 modFetch: async (r: unknown) => (log.push(`fetch ${JSON.stringify(r)}`), { status: 200, headers: {}, text: 'ok' }),
             } as never,
             runAppCommand: id => log.push(`run ${id}`),
@@ -35,9 +46,60 @@ function setup(permissions: ModPermission[]) {
             toast: m => log.push(`toast ${m}`),
         },
     }
-    return { ctx, log }
+    return { ctx, log, hidden }
 }
 const refused = (p: Promise<unknown>) => p.then(() => 'resolved', e => (e as Error).message)
+
+test('mod.readFile says whether the mod reads notes', async () => {
+    for (const permissions of [[], ['notes:read']] as ModPermission[][]) {
+        const { ctx, log } = setup(permissions)
+        await callHost(ctx, 'mod.readFile', ['lib/a.js'])
+        expect(log).toEqual([`file ${ctx.manifest.id} lib/a.js ${permissions.length > 0}`])
+    }
+})
+
+test('a limited mod reads, lists and changes all but the hidden notes', async () => {
+    const { ctx, log, hidden } = setup(['notes:read', 'notes:write'])
+    ctx.limited = true
+    hidden.paths.add('secret.md')
+    expect(await callHost(ctx, 'notes.read', ['a.md'])).toBe('open text')
+    expect(await callHost(ctx, 'notes.read', ['secret.md'])).toBe('')
+    expect(await callHost(ctx, 'notes.read', ['none.md'])).toBe('')
+    expect(await callHost(ctx, 'notes.list', [])).toEqual(['a.md', 'notes/b.md'])
+    expect(await callHost(ctx, 'notes.list', ['notes'])).toEqual(['notes/b.md'])
+    await callHost(ctx, 'notes.write', ['a.md', 'x'])
+    expect(await refused(callHost(ctx, 'notes.write', ['secret.md', 'x']))).toContain('secret.md was not changed')
+    await callHost(ctx, 'mod.readFile', ['main.js'])
+    expect(log).toEqual(['write a.md x', 'file tidy main.js false'])
+})
+
+test('a note that a limited mod read as empty is not written over until it has read the text', async () => {
+    const { ctx, log, hidden } = setup(['notes:read', 'notes:write'])
+    ctx.limited = true
+    hidden.paths.add('log.md')
+    await callHost(ctx, 'notes.read', ['log.md'])
+    hidden.paths.clear()
+    expect(await refused(callHost(ctx, 'notes.write', ['log.md', '- new']))).toContain('has not read it since')
+    await callHost(ctx, 'notes.read', ['log.md'])
+    await callHost(ctx, 'notes.write', ['log.md', 'open text - new'])
+    expect(log).toEqual(['write log.md open text - new'])
+})
+
+test('what cannot be judged is left out, in words that name no other note or folder', async () => {
+    const { ctx, log, hidden } = setup(['notes:read', 'notes:write'])
+    ctx.limited = true
+    hidden.untold = true
+    for (const [method, args] of [['notes.read', ['a.md']], ['notes.list', []], ['notes.write', ['a.md', 'x']]] as const) {
+        const e = (await callHost(ctx, method, [...args]).catch(x => x)) as LeftOutError
+        expect(e).toBeInstanceOf(LeftOutError)
+        expect(e.message).not.toContain('Bad')
+        expect(e.unsaved).toBe(method === 'notes.write')
+    }
+    // a mod that takes a refused read for an empty note does not write over it
+    hidden.untold = false
+    expect(await refused(callHost(ctx, 'notes.write', ['a.md', '- new']))).toContain('a.md was not changed')
+    expect(log).toEqual([])
+})
 
 describe('permissions', () => {
     const needs: [HostMethod, unknown[], ModPermission][] = [
@@ -66,7 +128,7 @@ describe('permissions', () => {
         await callHost(ctx, 'ui.toast', ['hi'])
         await callHost(ctx, 'views.refresh', ['today'])
         expect(await callHost(ctx, 'mod.readFile', ['main.js'])).toBe('file tidy main.js')
-        expect(log).toEqual(['open a.md', 'toast Tidy // hi', 'refresh today'])
+        expect(log).toEqual(['open a.md', 'toast Tidy // hi', 'refresh today', 'file tidy main.js false'])
     })
 })
 

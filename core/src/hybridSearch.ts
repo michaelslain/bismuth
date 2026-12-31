@@ -12,6 +12,7 @@ import { filterDocuments } from './visibilityFilter'
 import { isDrawPath, isInkedByPage } from './drawing/inkPages'
 import { rankCandidates } from './search'
 import { readEmbeddingsEnabledSync } from './embeddingsSetting'
+import { withoutSettings } from './settingsPlace'
 import { loadFusionModel, type FusionModel } from './sourceGate'
 
 export type HybridHit = {
@@ -30,6 +31,8 @@ export type HybridOpts = {
     limit: number
     deny: DenyEntry[]
     channel: 'chat' | 'daemon'
+    /** An AI session asks: the settings file is no hit, by any name. */
+    agent?: boolean
     rerank?: boolean
     /** This process is the only one that will embed (a one-shot CLI with no core): build the index now. */
     build?: boolean
@@ -98,10 +101,11 @@ function keywordExcerpt(body: string, query: string): { excerpt: string; line: n
 
 const keyOf = (h: HybridHit) => `${h.kind}:${h.path}`
 
-async function keywordHits(vault: string, query: string, deny: DenyEntry[]): Promise<HybridHit[]> {
+async function keywordHits(vault: string, query: string, { deny, agent }: HybridOpts): Promise<HybridHit[]> {
     const ranked = await rankCandidates(vault, query, POOL + deny.length)
     const seen = new Set<string>()
-    return filterDocuments(ranked, deny, r => r.path)
+    const allowed = filterDocuments(ranked, deny, r => r.path)
+    return (agent ? withoutSettings(vault, allowed, r => r.path) : allowed)
         .flatMap((r): HybridHit[] => {
             // a file's ink and its companion note rank apart, and the better one speaks for the file
             const path = documentOf(vault, r.path)
@@ -133,7 +137,8 @@ async function meaningHits(vault: string, query: string, opts: HybridOpts): Prom
         import('./chatEmbed').then(m => m.chatSemanticSearch(vault, query, { ...base, channel: opts.channel })),
     ])
     if (isSemanticUnavailable(files)) return { unavailable: files.unavailable }
-    const fileHits: HybridHit[] = filterDocuments(files, opts.deny, h => h.path).map(h => {
+    const allowed = filterDocuments(files, opts.deny, h => h.path)
+    const fileHits: HybridHit[] = (opts.agent ? withoutSettings(vault, allowed, h => h.path) : allowed).map(h => {
         const hit: HybridHit = { path: h.path, kind: h.kind ?? 'note', score: h.score, excerpt: h.excerpt }
         if (h.page !== undefined) hit.page = h.page
         return hit
@@ -178,13 +183,13 @@ export async function searchPools(
     query: string,
     opts: HybridOpts,
 ): Promise<{ keyword: HybridHit[]; meaning: HybridHit[] } | { unavailable: string }> {
-    const [keyword, meaning] = await Promise.all([keywordHits(vault, query, opts.deny), meaningHits(vault, query, opts)])
+    const [keyword, meaning] = await Promise.all([keywordHits(vault, query, opts), meaningHits(vault, query, opts)])
     if ('unavailable' in meaning) return meaning
     return { keyword, meaning: meaning.hits }
 }
 
 export async function hybridSearch(vault: string, query: string, opts: HybridOpts): Promise<HybridResult> {
-    const keyword = () => keywordHits(vault, query, opts.deny)
+    const keyword = () => keywordHits(vault, query, opts)
     const keywordOnly = async (reason: string): Promise<HybridResult> => {
         const fused = fuseRanks([{ key: keyOf, items: await keyword() }])
         return { hits: normalise(fused).slice(0, opts.limit), mode: 'keyword', reason }
@@ -234,14 +239,13 @@ export async function hybridSearchRoute(
     const channel = ctx.channel === 'owner' ? (body.channel === 'daemon' ? 'daemon' : 'chat') : ctx.channel
     // The owner token is what the CLI authenticates with, so an agent's CLI names its channel and the
     // deny list is built here, before fusion. A non-owner caller cannot pick its own list.
-    const deny =
-        ctx.channel === 'owner' && (body.agent === 'chat' || body.agent === 'daemon')
-            ? await buildDenyPaths(ctx.vault, body.agent)
-            : ctx.deny
+    const named = ctx.channel === 'owner' && (body.agent === 'chat' || body.agent === 'daemon') ? body.agent : undefined
+    const deny = named ? await buildDenyPaths(ctx.vault, named) : ctx.deny
     const r = await hybridSearch(ctx.vault, body.query, {
         limit,
         deny,
         channel,
+        agent: ctx.channel !== 'owner' || named !== undefined,
         rerank: body.rerank === false ? false : undefined,
     })
     return Response.json(r)

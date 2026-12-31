@@ -629,6 +629,31 @@ describe('personal mods', () => {
         )
     })
 
+    test('GET /mods/note goes by the level of the note, else by the rules of its folders', async () => {
+        setFileAccess(
+            memVault({
+                '.settings': 'folderVisibility:\n  Secret: hidden\n',
+                'a.md': 'a',
+                'own.md': '---\nvisibility: chat-only\n---\n',
+                'Secret/s.md': 's',
+                'Secret/in/t.md': 't',
+                'Secret/shown.md': '---\nvisibility: all\n---\n',
+                'Secrets/u.md': 'u',
+            }).fa,
+        )
+        const be = createLocalBackend({ vault: '/v' })
+        const hidden: string[] = []
+        for (const p of ['a.md', 'own.md', 'Secret/s.md', 'Secret/in/t.md', 'Secret/shown.md', 'Secrets/u.md'])
+            if (((await be.dispatch('GET', `/mods/note?path=${p}`)) as any).hidden) hidden.push(p)
+        expect(hidden).toEqual(['own.md', 'Secret/s.md', 'Secret/in/t.md'])
+        expect(await be.dispatch('GET', '/mods/note?path=a.md')).toEqual({ hidden: false, text: 'a' })
+        expect(await be.dispatch('GET', '/mods/note?path=none.md')).toEqual({ hidden: false, text: null })
+        for (const [settings, note] of [['folderVisibility:\n  Secret: hiden\n', 'a'], ['a: [', 'a'], ['', '---\nvisibility: [\n---\n']]) {
+            setFileAccess(memVault({ '.settings': settings!, 'a.md': note! }).fa)
+            expect(await be.dispatch('GET', '/mods/note?path=a.md')).toEqual({ hidden: true, text: null })
+        }
+    })
+
     test('POST /mods/fault records the fault and latches the mod off', async () => {
         const { fa, files: f } = memVault(files)
         setFileAccess(fa)

@@ -184,3 +184,45 @@ describe('a sandboxed shell', () => {
         expect(read(vault)).toBe('editor:\n  lineHeight: 2\n')
     })
 })
+
+describe('the keys in the settings', () => {
+    const KEYED = `localModel:
+  apiKey: sk-one
+chat:
+  opencodeServers:
+    - {id: local-a, name: A, url: "http://a:1", apiKey: sk-a}
+`
+    const SHOWS: [string, ...string[]][] = [
+        ['settings get'],
+        ['settings get', 'localModel'],
+        ['settings get', 'localModel.apiKey'],
+        ['settings get', 'chat.opencodeServers.0.apiKey'],
+        ['settings find', 'apiKey'],
+    ]
+
+    test('are shown to the person, and to an agent only as set', async () => {
+        const vault = vaultWith(KEYED)
+        for (const [name, ...args] of SHOWS) expect(await run(name, vault, ...args), args.join(' ')).toContain('sk-')
+        for (const channel of ['chat', 'daemon']) {
+            process.env.BISMUTH_AGENT_CHANNEL = channel
+            for (const [name, ...args] of SHOWS) {
+                const told = await run(name, vault, ...args)
+                expect(told, args.join(' ')).not.toContain('sk-')
+                expect(told, args.join(' ')).toContain('(set, not shown to AI sessions)')
+            }
+        }
+    })
+
+    test('stay when an agent sets a section to what it read, with one thing changed', async () => {
+        process.env.BISMUTH_AGENT_CHANNEL = 'chat'
+        const vault = vaultWith(KEYED)
+        const local = JSON.parse(await run('settings get', vault, 'localModel', '--json'))
+        await run('settings set', vault, 'localModel', JSON.stringify({ ...local, model: 'm' }))
+        const servers = JSON.parse(await run('settings get', vault, 'chat.opencodeServers', '--json'))
+        await run('settings set', vault, 'chat.opencodeServers', JSON.stringify([{ ...servers[0], name: 'B' }]))
+        expect(read(vault)).toContain('model: m')
+        expect(read(vault)).toContain('sk-one')
+        expect(read(vault)).toContain('sk-a')
+        expect(read(vault)).not.toContain('not shown')
+    })
+})

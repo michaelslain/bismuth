@@ -621,9 +621,15 @@ export const api = {
         postJson<AnkiImportResult>('/import/anki', req),
     /** Every mod in `.mods/` with its switch, validity and last fault (GET /mods). */
     listMods: () => getJson<ModListEntry[]>('/mods'),
-    /** One file of a mod's folder, for the loader (GET /mods/file). */
-    readModFile: (id: string, path: string) =>
-        getText(`/mods/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`),
+    /** One file of a mod's folder, for the loader (GET /mods/file). `reads` for a mod that runs with `notes:read`: in a
+     *  vault that hides notes it is given only the files the person agreed to. */
+    readModFile: (id: string, path: string, reads: boolean) =>
+        getText(`/mods/file?id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}${reads ? '&reads=1' : ''}`),
+    /** The vault's notes without those hidden from ai (GET /mods/notes). */
+    openNotes: () => getJson<string[]>('/mods/notes'),
+    /** Whether a note is hidden from ai, and its text: null for a hidden one and one that is not there (GET /mods/note). */
+    openNote: (path: string) =>
+        onceMoved(path, () => getJson<{ hidden: boolean; text: string | null }>(`/mods/note?path=${encodeURIComponent(path)}`)),
     /** Switch a mod on or off in `.settings` (POST /mods/switch). */
     switchMod: (id: string, on: boolean) => postJson<ModListEntry>('/mods/switch', { id, on }),
     /** Record a mod's fault; core switches it off (POST /mods/fault). */

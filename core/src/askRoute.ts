@@ -13,6 +13,7 @@ import type { RequestChannel } from './ownerToken'
 import { readDeniedIn } from './readDenied'
 import { error } from './routes/context'
 import { readDaemonEnabledSync } from './settings'
+import { opensSettings } from './settingsPlace'
 import { buildDenyPaths, type DenyEntry } from './visibility'
 
 /** Most search hits one question reads. */
@@ -37,7 +38,7 @@ export async function askRoute(
         const hold = holdFor(vault, ctx.channel)
         // a note hidden from ai never reaches a backend, whoever asks
         const aiDeny = await buildDenyPaths(vault, 'chat')
-        const found = await hybridSearch(vault, question, { limit, deny, channel: ctx.channel === 'daemon' ? 'daemon' : 'chat' })
+        const found = await hybridSearch(vault, question, { limit, deny, channel: ctx.channel === 'daemon' ? 'daemon' : 'chat', agent: ctx.channel !== 'owner' })
         const docs = await gatherAskDocs({
             vault,
             question,
@@ -45,7 +46,7 @@ export async function askRoute(
             memoryDir: readDaemonEnabledSync(vault) ? join(vault, '.daemon', 'memory') : null,
             channel: ctx.channel === 'daemon' ? 'daemon' : 'chat',
             hits: found.hits.filter(h => h.kind !== 'chat').map(h => h.path),
-            allowed: p => !readDeniedIn(vault, deny, p) && !readDeniedIn(vault, aiDeny, p),
+            allowed: p => !(ctx.channel !== 'owner' && opensSettings(vault, p)) && !readDeniedIn(vault, deny, p) && !readDeniedIn(vault, aiDeny, p),
             currentSummariesOnly: hold !== undefined,
         })
         const r = await (deps.ask ?? askVault)({
