@@ -13,7 +13,7 @@
 // A token or channel already present in `init.headers` is left alone, so a test of a wrong token
 // still sends it.
 import { createHmac } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { runRegistryDir } from '../../src/runRegistry'
 
@@ -23,7 +23,9 @@ type Rec = {
     others?: { port?: number; token?: string }[]
 }
 
-/** The owner token of the core listening on `port`, from the run registry this run uses. */
+/** The owner token of the core listening on `port`, from the run registry this run uses. A stopped
+ *  core leaves its record behind while the test process lives, and a later one can get its port, so
+ *  of the records naming the port the one written last wins. */
 export function ownerTokenForPort(port: number): string {
     const dir = runRegistryDir()
     let names: string[] = []
@@ -32,17 +34,20 @@ export function ownerTokenForPort(port: number): string {
     } catch {
         /* no registry yet: reported below */
     }
+    let newest: { token: string; at: bigint } | undefined
     for (const n of names) {
         let rec: Rec
+        let at: bigint
         try {
             rec = JSON.parse(readFileSync(join(dir, n), 'utf8')) as Rec
+            at = statSync(join(dir, n), { bigint: true }).mtimeNs
         } catch {
             continue
         }
-        if (rec.port === port && rec.token) return rec.token
-        for (const o of rec.others ?? [])
-            if (o.port === port && o.token) return o.token
+        const token = [rec, ...(rec.others ?? [])].find(r => r.port === port && r.token)?.token
+        if (token && (!newest || at > newest.at)) newest = { token, at }
     }
+    if (newest) return newest.token
     throw new Error(`no core on port ${port} has a token in ${dir}`)
 }
 

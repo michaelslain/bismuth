@@ -4,14 +4,33 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { todayISO } from '../../src/dates'
 import { getFileAccess, setFileAccess } from '../../src/fileAccess'
-import { holdNote, lockFileName, NOTE_LOCK_DIR, noteLockName } from '../../src/noteWriteLock'
+import { holdNote, lastHold, lockFileName, NOTE_LOCK_DIR, noteLockName } from '../../src/noteWriteLock'
 import { createLocalBackend } from '../../src/localBackend'
 import { createServer } from '../../src/server'
 import { makeVault, tempDir } from '../helpers'
-import { ownerFetch } from '../support/ownerFetch'
+import { agentFetch, ownerFetch } from '../support/ownerFetch'
 
 process.env.BISMUTH_RUN_DIR = tempDir('bismuth-quick-edits-run-')
 afterEach(() => setFileAccess(undefined as unknown as Parameters<typeof setFileAccess>[0]))
+
+/** Calls `send` and returns once its request waits behind the hold of `rel` that the caller has
+ *  (`waited`), or is answered without asking for the note. A fixed sleep is too short on a busy machine, and the request
+ *  then meets the change made next before it ever waits. */
+async function untilWaiting(vault: string, rel: string, send: () => Promise<Response>): Promise<{ answer: Promise<Response>; waited: boolean }> {
+    const mine = lastHold(vault, rel)
+    const answer = send()
+    let answered = false
+    void answer.finally(() => (answered = true))
+    while (!answered && lastHold(vault, rel) === mine) await Bun.sleep(5)
+    return { answer, waited: !answered }
+}
+
+/** Waits until the server lets an agent read `rels` again: for a moment after they are reset it still
+ *  holds them hidden, and would refuse a request before it ever waits. */
+async function untilSeen(port: number | undefined, ...rels: string[]) {
+    for (const rel of rels)
+        while ((await agentFetch(`http://localhost:${port}/file?path=${rel}`, undefined, 'chat')).status !== 200) await Bun.sleep(20)
+}
 
 const HEAD = '{"type":"base","view":"table"}\n'
 const lines = (...titles: string[]) => titles.map(t => `{"title":"${t}"}\n`).join('')
@@ -122,14 +141,18 @@ test('an agent whose note is hidden while its write waits learns nothing of the 
         for (const [path, body] of WRITES)
             for (const raw of ['- [ ] SECRET', '- [ ] guess']) {
                 writeFileSync(join(vault, 'n.md'), NOTE)
+                await untilSeen(server.port, 'n.md')
                 let waiting!: Promise<Response>
                 await holdNote(vault, 'n.md', async () => {
-                    waiting = ownerFetch(`http://localhost:${server.port}${path}`, {
-                        method: 'POST',
-                        headers: { 'content-type': 'application/json', 'X-Bismuth-Channel': 'chat' },
-                        body: JSON.stringify({ path: 'n.md', line: 3, raw, ...body }),
-                    })
-                    await Bun.sleep(100)
+                    const sent = await untilWaiting(vault, 'n.md', () =>
+                        ownerFetch(`http://localhost:${server.port}${path}`, {
+                            method: 'POST',
+                            headers: { 'content-type': 'application/json', 'X-Bismuth-Channel': 'chat' },
+                            body: JSON.stringify({ path: 'n.md', line: 3, raw, ...body }),
+                        }),
+                    )
+                    expect([path, sent.waited]).toEqual([path, true])
+                    waiting = sent.answer
                     writeFileSync(join(vault, 'n.md'), hidden)
                 })
                 statuses.push((await waiting).status)
@@ -173,12 +196,13 @@ test('an agent changes no row, card or property of a file that was hidden from i
     try {
         for (const [path, body, target] of writes) {
             for (const [rel, text] of Object.entries(files)) writeFileSync(join(vault, rel), text)
-            await Bun.sleep(target.startsWith('in/') ? 300 : 0) // the server reads the settings as they were again
+            await untilSeen(server.port, target)
             const [by, text] = target === 'in/r.base.jsonl' ? ['.settings', FOLDER] : [target, HIDDEN[target as keyof typeof HIDDEN]]
             let waiting!: Promise<Response>
             await holdNote(vault, target, async () => {
-                waiting = send(path, body, target, 'chat')
-                await Bun.sleep(100)
+                const sent = await untilWaiting(vault, target, () => send(path, body, target, 'chat'))
+                expect([path, sent.waited]).toEqual([path, true])
+                waiting = sent.answer
                 writeFileSync(join(vault, by!), text!)
             })
             const res = await waiting
@@ -209,10 +233,12 @@ test('an agent neither saves nor archives tasks of a note that was hidden from i
             ['POST', '/tasks/archive', {}, [200, '"removed":0']],
         ] as const) {
             writeFileSync(join(vault, 'n.md'), TASKS)
+            await untilSeen(server.port, 'n.md')
             let waiting!: Promise<Response>
             await holdNote(vault, 'n.md', async () => {
-                waiting = send(method, path, body)
-                await Bun.sleep(700)
+                const sent = await untilWaiting(vault, 'n.md', () => send(method, path, body))
+                expect([path, sent.waited]).toEqual([path, true])
+                waiting = sent.answer
                 writeFileSync(join(vault, 'n.md'), HIDDEN)
             })
             const res = await waiting
@@ -236,7 +262,7 @@ test('a task never lands in a note that was hidden from the agent while it waite
         for (const [to, by, text] of [['to.md', 'to.md', HIDDEN], ['in/seen.md', '.settings', FOLDER], ['in/new.md', '.settings', FOLDER]])
             for (const [path, body] of [['/tasks/move', { path: 'n.md', line: 1, raw: '- [ ] a', to }], ['/tasks/create', { file: to, body: 'mine' }]] as const) {
                 for (const [rel, was] of Object.entries(files)) writeFileSync(join(vault, rel), was)
-                await Bun.sleep(300) // the server reads the settings as they were again
+                await untilSeen(server.port, 'to.md', 'in/seen.md')
                 const send = () =>
                     ownerFetch(`http://localhost:${server.port}${path}`, {
                         method: 'POST',
@@ -245,8 +271,9 @@ test('a task never lands in a note that was hidden from the agent while it waite
                     })
                 let waiting!: Promise<Response>
                 await holdNote(vault, to, async () => {
-                    waiting = send()
-                    await Bun.sleep(150)
+                    const sent = await untilWaiting(vault, to, send)
+                    expect([path, to, sent.waited]).toEqual([path, to, true])
+                    waiting = sent.answer
                     writeFileSync(join(vault, by), text)
                 })
                 const before = to === by ? text : read(to)

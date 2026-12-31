@@ -39,6 +39,10 @@ export function checkHoldKept(root: string, rel: string): void {
     throw new AppError(HOLD_LOST, `${rel} may have been changed by another writer while this one was stopped, so nothing was saved; try again`, 503)
 }
 
+/** The newest hold of the note asked for in this process, settled once it is over; undefined with none
+ *  left. It changes when another asks, so a test can tell that a request has got as far as waiting. */
+export const lastHold = (root: string, rel: string): Promise<unknown> | undefined => held.get(holdKey(root, rel))
+
 /** `rel` as one spelling per note: forward slashes, no `.` or empty segments, `..` resolved, Unicode
  *  composed and lower-cased. A disk that tells case apart then has two notes share one hold, which
  *  only orders their writes; never one note under two holds. */
@@ -169,7 +173,7 @@ export function holdNote<T>(
     { ordersOnly = false }: { ordersOnly?: boolean } = {},
 ): Promise<T> {
     const name = noteLockName(vaultRelative(root, rel))
-    const key = `${root.replace(/[\\/]+$/, '')}\0${name}`
+    const key = holdKey(root, rel)
     const check = ordersOnly ? undefined : checkHold
     const lock = () =>
         underFileLock(root, name, async stillHeld => {
