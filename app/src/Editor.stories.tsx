@@ -234,6 +234,51 @@ export const TitleMatchesFirstHeading: Story = {
     },
 }
 
+const USE_CASES_TEXT = '---\ntags: [bismuth]\ncreated: 2026-12-26\n---\n\n# Use cases\n\nYours to write, for the readme and the website.\n\nwho:\n'
+/** The same in a note with properties: the title stands above them, as in every other note, and the
+ *  heading that repeats it is left out of the view. The arrow keys go into it, and it shows while they do. */
+export const TitleAboveProperties: Story = {
+    render: () => {
+        setTransport(fakeTransport({ files: { 'Use Cases.md': USE_CASES_TEXT } }))
+        return (
+            <div style={{ height: STORY_H, width: '100%' }}>
+                <Editor
+                    path="Use Cases.md"
+                    initialText={USE_CASES_TEXT}
+                    onSaved={noop}
+                    noteNames={() => NOTE_NAMES}
+                    memoryNames={() => MEMORY_NAMES}
+                    tagNames={() => TAG_NAMES}
+                />
+            </div>
+        )
+    },
+    play: async ({ canvasElement }) => {
+        const lines = () => [...canvasElement.querySelectorAll('.cm-line')].map(l => l.textContent)
+        await waitFor(() => expect(lines().some(l => l?.startsWith('Yours to write'))).toBe(true))
+        const title = canvasElement.querySelector<HTMLTextAreaElement>('.bismuth-note-title textarea')!
+        expect(title.value).toBe('Use Cases')
+        const top = (el: Element) => el.getBoundingClientRect().top
+        expect(top(title)).toBeLessThan(top(canvasElement.querySelector('.cm-line')!))
+        expect(lines().some(l => l?.includes('Use cases'))).toBe(false)
+
+        const view = EditorView.findFromDOM(canvasElement.querySelector<HTMLElement>('.cm-editor')!)!
+        const heading = USE_CASES_TEXT.indexOf('# Use cases')
+        const press = async (key: string, from: number) => {
+            view.focus()
+            view.dispatch({ selection: { anchor: from } })
+            view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+            expect(view.state.doc.lineAt(view.state.selection.main.head).from).toBe(heading)
+            await waitFor(() => expect(lines().some(l => l?.includes('Use cases'))).toBe(true))
+        }
+        await press('ArrowUp', heading + '# Use cases\n'.length)
+        await press('ArrowDown', heading - 2)
+        view.dispatch({ selection: { anchor: 0 } })
+        await waitFor(() => expect(lines().some(l => l?.includes('Use cases'))).toBe(false))
+        expect(view.state.doc.toString()).toBe(USE_CASES_TEXT)
+    },
+}
+
 const MEMORY_REF_TEXT =
     'Standup notes follow ~daily-standup, filed under #demo. Takes ~5 min, ~~not hourly~~.\n\nAs decided in '
 

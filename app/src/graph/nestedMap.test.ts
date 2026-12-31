@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { sampleVaultGraph } from '../ui/_graphVault'
-import { buildMap, clip, insideOf, nameNotes, nodeAt, nodeLike, nodeOfNote, placeBoxes, type MapNode, type Rect } from './nestedMap'
-import { buildNest } from './groupNest'
-import { between, boxInView, cameraOn, carry, clampCamera, closest, onPane, deepest, REST, towards, zoomAt, zoomFigure, cameraIn, ledInto } from './mapCamera'
+import { buildMap, clip, insideOf, nameNotes, nodeAt, nodeLike, nodeOfNote, placeBoxes, placeOf, type MapNode, type Rect } from './nestedMap'
+import { buildNest, groupsAt } from './groupNest'
+import { between, boxInView, cameraOn, carry, clampCamera, closest, onPane, deepest, REST, towards, zoomAt, zoomFigure, cameraIn, cameraOver, ledInto } from './mapCamera'
 
 const graph = sampleVaultGraph()
 const nest = buildNest(graph)
@@ -177,4 +177,62 @@ test('names go where there is room: right, else left, else nowhere', () => {
 test('clip counts wide characters', () => {
     expect(clip('Bread', 5)).toBe('Bread')
     expect(clip('漢字漢字', 5)).toBe('漢字…')
+})
+
+describe('a group found by name', () => {
+    for (const [name, size, most] of [['wide', pane, 14], ['narrow', { w: 420, h: 640 }, 4]] as const)
+        for (const top of [0, 1, 2, 3, 4])
+            test(`${name}, level ${top}: the camera ends on its notes, from wherever it is listed`, () => {
+                const map = mapOf(top, size, most)
+                const listed = [...groupsAt(nest.nodes, top)]
+                walk(map, n => listed.push(...(n.view.groups ?? [])))
+                for (const group of listed) {
+                    const ids = new Set(group.nodes.map(n => n.id))
+                    const place = placeOf(map, group)
+                    const { node, rect } = place
+                    if (!rect) expect(node.group!.nodes.map(n => n.id).sort()).toEqual([...ids].sort())
+                    const to = place.rect ? cameraOver(place.rect, node, size, cell, place.at) : cameraIn(node, size, cell)
+                    const on = onPane(rect ?? node.rect, to)
+                    expect(on.x + on.w / 2).toBeGreaterThan(0)
+                    expect(on.x + on.w / 2).toBeLessThan(size.w)
+                }
+                // Two notes far apart in a box, which no list has but a pane can be too small for.
+                walk(map, box => {
+                    if (box.children.length || box.notes.length < 3) return
+                    const ends = [...box.notes].sort((a, b) => a.x + a.y - b.x - b.y)
+                    const some = [ends[0]!, ends.at(-1)!]
+                    const place = placeOf(map, { ...box.group!, nodes: some.map(n => n.node) })
+                    if (!place.rect) throw new Error('two of its notes are not the box')
+                    const to = cameraOver(place.rect, place.node, size, cell, place.at)
+                    const seen = some.map(n => onPane({ x: n.x, y: n.y, w: 0, h: 0 }, to)).filter(p => p.x >= 0 && p.x <= size.w && p.y >= 0 && p.y <= size.h)
+                    expect(seen.length).toBeGreaterThan(0)
+                })
+            })
+    for (const top of [0, 1, 2, 3, 4])
+        test(`level ${top}: all of it is beside what covers the right of the pane`, () => {
+            const map = mapOf(top)
+            const covered = 270
+            walk(map, n => {
+                if (!n.parent) return
+                const on = onPane(n.rect, cameraIn(n, pane, cell, undefined, covered))
+                expect(on.x).toBeGreaterThanOrEqual(-0.01)
+                expect(on.x + on.w).toBeLessThanOrEqual(pane.w - covered + 0.01)
+                expect(on.y).toBeGreaterThanOrEqual(-0.01)
+                expect(on.y + on.h).toBeLessThanOrEqual(pane.h + 0.01)
+                // A drag, a wheel turn or a rebuilt map goes on from there.
+                const to = cameraIn(n, pane, cell, undefined, covered)
+                const still = clampCamera(to, pane, to)
+                expect(still.z).toBeCloseTo(to.z)
+                expect(still.x).toBeCloseTo(to.x)
+                expect(still.y).toBeCloseTo(to.y)
+            })
+        })
+    test('one spread over a few boxes in a box is where those are', () => {
+        const map = mapOf(1)
+        const outer = map.children.find(c => c.children.length > 3)!
+        const some = outer.children.slice(0, 2)
+        const { node, rect } = placeOf(map, { ...outer.group!, nodes: some.flatMap(c => c.group!.nodes) })
+        expect(node).toBe(outer)
+        for (const c of some) expect(inside(c.rect, rect!)).toBe(true)
+    })
 })

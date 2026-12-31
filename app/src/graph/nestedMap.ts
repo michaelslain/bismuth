@@ -222,6 +222,29 @@ export function nodeLike(map: MapNode, hub: string, size: number): MapNode {
     return best
 }
 
+/** Where a group is on the map: its own box, however deep it lies, or else the place its notes take in the
+ *  smallest box that holds them (`rect`), and the one of them nearest its middle (`at`). */
+export function placeOf(map: MapNode, group: NoteGroup): { node: MapNode; rect?: undefined } | { node: MapNode; rect: Rect; at: { x: number; y: number } } {
+    const ids = new Set(group.nodes.map(n => n.id))
+    const count = (n: MapNode) => n.group!.nodes.reduce((c, m) => c + +ids.has(m.id), 0)
+    const own = (n: MapNode) => n.group?.nodes.length === ids.size
+    let node = map
+    while (!own(node)) {
+        const next = node.children.find(c => c.group!.nodes.length >= ids.size && count(c) === ids.size)
+        if (!next) break
+        node = next
+    }
+    if (own(node)) return { node }
+    const spots: Rect[] = node.children.length
+        ? node.children.filter(c => count(c) > 0).map(c => c.rect)
+        : node.notes.filter(n => ids.has(n.node.id)).map(n => ({ x: n.x, y: n.y, w: 0, h: 0 }))
+    const [x, y] = [Math.min(...spots.map(s => s.x)), Math.min(...spots.map(s => s.y))]
+    const rect = { x, y, w: Math.max(...spots.map(s => s.x + s.w)) - x, h: Math.max(...spots.map(s => s.y + s.h)) - y }
+    const off = (p: { x: number; y: number }) => Math.hypot(p.x - x - rect.w / 2, p.y - y - rect.h / 2)
+    const at = spots.map(s => ({ x: s.x + s.w / 2, y: s.y + s.h / 2 })).reduce((a, b) => (off(b) < off(a) ? b : a))
+    return { node, rect, at }
+}
+
 /** The deepest box that holds a note. */
 export function nodeOfNote(map: MapNode, id: string): MapNode {
     let node = map

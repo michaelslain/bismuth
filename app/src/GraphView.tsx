@@ -114,6 +114,8 @@ const MODE_ICON: Record<GraphMode, string> = {
     '3rd': 'Brain', // the daemon's memory graph
     both: 'Combine', // both brains + their cross-edges
 }
+/** The share of the field a group takes once the camera has gone to it, the rest left for its names. */
+const GROUP_FILL = 0.9
 
 export function GraphView(props: {
     graph: GraphData
@@ -230,7 +232,7 @@ export function GraphView(props: {
     const [mapHover, setMapHover] = createSignal<string | null>(null)
     /** A row of the group list under the pointer. */
     const [picked, setPicked] = createSignal<NoteGroup | null>(null)
-    /** A row clicked where there are no boxes to go into: its notes stay lit. */
+    /** The row last clicked where there are no boxes: its notes stay lit. */
     let chosen: NoteGroup | null = null
     const [matches, setMatches] = createSignal<ReadonlySet<string>>(new Set())
     /** Lights these notes up in the field, or the boxes that hold them. */
@@ -238,6 +240,13 @@ export function GraphView(props: {
         const set = new Set(ids)
         setMatches(set)
         renderer.setSearchMatches(set)
+    }
+    let findPanel: HTMLElement | undefined
+    /** Px of the field the open find list lies over, 0 where that is most of it: a small pane has no room beside it. */
+    const covered = () => {
+        const field = host.getBoundingClientRect()
+        const share = findPanel?.isConnected ? (field.right - findPanel.getBoundingClientRect().left) / field.width : 0
+        return share > 0 && share < 0.5 ? share * host.clientWidth : 0
     }
     const lit = createMemo(() => (picked() ? new Set(picked()!.nodes.map(n => n.id)) : matches()))
     const searchItems = createMemo<SearchItem[]>(() => {
@@ -815,7 +824,7 @@ export function GraphView(props: {
                 {/* Find panel: search only. Clusters live in the floating legend card; there's no
             reset-view button here (Escape / toggling Find closes it). */}
                 <Show when={props.fill && menuOpen()}>
-                    <Popover class={styles['graph-find-panel']}>
+                    <Popover ref={el => (findPanel = el)} class={styles['graph-find-panel']}>
                         <GraphSearch
                             embedded
                             items={searchItems()}
@@ -833,8 +842,12 @@ export function GraphView(props: {
                                 }}
                                 onPick={group => {
                                     setPicked(null)
-                                    if (boxed()) mapControls?.flyTo(scope.stepsTo(group))
-                                    else showMatches((chosen = group).nodes.map(n => n.id))
+                                    const ids = group.nodes.map(n => n.id)
+                                    // A box says which group it is; with no box of its own its notes stay lit.
+                                    chosen = boxed() ? null : group
+                                    if (boxed()) return showMatches(mapControls?.flyToGroup(group, covered()) ? [] : ids)
+                                    showMatches(ids)
+                                    renderer.frameSubset(ids, GROUP_FILL, covered())
                                 }}
                             />
                         </GraphSearch>

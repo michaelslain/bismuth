@@ -269,6 +269,8 @@ const BLOOM_PEAK_MAX_RATIO = 2.5
 const NOISE_DENSITY = 0.08 // texture, never the signal (the design card defaults GLYPHS to 0%)
 const NOISE_ALPHA = 0.45 // tokens/ascii.css --field-noise-op
 const DEPTH_BANDS = 3 // "." far / "o" mid / "@" near — the ramp shift, not a font change
+/** Cells a framed node's name may ask for beside it; a longer one is not worth standing further back for. */
+const NAME_ROOM = 20
 /** Fraction of the field a framed subset (`frameSubset`) or a clicked cluster (`clickEntity`'s fit
  *  ceiling) is asked to fill. Short of 1 on purpose: the radius it multiplies is measured to the
  *  member set's own extreme, so the remainder is what leaves room for that extreme node's GLYPH and
@@ -4044,9 +4046,16 @@ export class AsciiGraphRenderer implements GraphRenderer {
                     (this.adjacency.get(this.hoveredId)?.has(id) ?? false))
             )
         }
+        // The one note a person points at, has open or steps to in find: its name takes the place of a group's.
+        const first = (nv: NodeView) => {
+            const id = nv.node.id
+            return id === this.hoveredId || id === this.activeFile || nv.node.kind === 'self' || (this.searchMatches.size === 1 && this.searchMatches.has(id))
+        }
         const rank = (nv: NodeView) =>
-            forced(nv)
-                ? 1e9
+            first(nv)
+                ? 2e9 + (nv.node.id === this.hoveredId ? 1 : 0)
+                : forced(nv)
+                ? 1e9 + nv.deg
                 : this.alwaysOn.has(nv.node.id)
                   ? 1e6 + nv.deg
                   : nv.deg + nv.dr
@@ -4062,6 +4071,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         }
 
         let drawn = 0
+        const groupLabels = new Set(this.labels)
         for (const nv of ordered) {
             const force = forced(nv)
             if (!force && drawn >= budget) break // forced labels sort to the front, so this can break
@@ -4082,15 +4092,20 @@ export class AsciiGraphRenderer implements GraphRenderer {
             // names are its content, so "blocked on the right" should not silently unname a box while the
             // space to its left is empty. The knowledge graph deliberately does NOT do this: there a
             // dropped label is the budget doing its job, and a second placement attempt per candidate
-            // would spend the budget on whichever labels happen to be contested.
-            if (!free && (everyNode || groupNames)) {
+            // would spend the budget on whichever labels happen to be contested. A lit note does.
+            if (!free && (force || everyNode || groupNames)) {
                 const alt = col === nv.col + 2 ? nv.col - 2 - len : nv.col + 2
                 if (alt >= 0 && alt + len <= m.cols && !taken(alt, len, row)) {
                     col = alt
                     free = true
                 }
             }
-            if (!free && !force && !everyNode) continue
+            if (!free && !everyNode) {
+                if (!first(nv)) continue
+                const under = this.labels.filter(l => l.row === row && l.col <= col + len && l.col + l.widthCells >= col)
+                if (!under.every(l => groupLabels.has(l))) continue
+                this.labels = this.labels.filter(l => !under.includes(l))
+            }
             this.reserveLabelCells(col, len, row)
             const accent =
                 nv.node.id === this.activeFile ||
@@ -5023,12 +5038,19 @@ export class AsciiGraphRenderer implements GraphRenderer {
 
     // ---- camera commands -----------------------------------------------------
 
-    /** Glide world point `c` to the middle of the field. A 2D drag's pan is folded into the current
+    /** Glide world point `c` to the middle of the field, `panX` px beside it. The pan is folded into the current
      *  target first, so the field does not jump and `c` does not land off centre by the pan. */
-    private centreOn(c: [number, number, number]) {
-        const s = this.pxPerWorld * this.res
-        this.target = [this.target[0] - this.panX / s, this.target[1] - this.panY / s, this.target[2]]
-        this.panX = 0
+    private centreOn(c: [number, number, number], panX = 0) {
+        const { s, cyr, syr, cxr, sxr, camDist } = this.cameraFrame()
+        const k = (s * this.P) / camDist
+        const [dx, dy] = [(this.panX - panX) / k, this.panY / k]
+        // Right and down on the screen, as they lie in the graph.
+        this.target = [
+            this.target[0] - dx * cyr - dy * syr * sxr,
+            this.target[1] - dy * cxr,
+            this.target[2] - dx * syr + dy * cyr * sxr,
+        ]
+        this.panX = panX
         this.panY = 0
         this.goalTarget = c
     }
@@ -5042,7 +5064,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
      * Frame a subset by RAISING THE RESOLUTION until it fills the grid (and re-centring on it) — the
      * ASCII equivalent of a dolly-in; no glyph is scaled.
      *
-     * `frameSubset` asks for a MAGNIFICATION ("make this subset fill ~55% of the field"), and the two
+     * `frameSubset` asks for a MAGNIFICATION ("make this subset fill `fill` of the field"), and the two
      * view modes reach a magnification by different roads: 2D scales the world by `res`, 3D dollies
      * the camera (see cameraDolly()). Both are still expressed as ONE durable state — the resolution
      * stop — so this converts the wanted magnification into the stop that DELIVERS it, per mode, and
@@ -5057,11 +5079,16 @@ export class AsciiGraphRenderer implements GraphRenderer {
      * ladder and a deep-ladder graph under-frames (the camera ceiling caps it short of the request);
      * use only `zoomT` and a shallow-ladder graph under-frames instead (`res` runs out first).
      */
-    frameSubset(ids: string[]) {
+    frameSubset(ids: string[], fill?: number, covered = 0) {
         const views = ids
             .map(i => this.byId.get(i))
             .filter(Boolean) as NodeView[]
         if (!views.length) return
+        if (fill !== undefined) {
+            const { t, c, pan } = this.fitOf(views, fill, covered)
+            this.centreOn(c, pan)
+            return this.landAt(t)
+        }
         const is2d = this.cfg.viewMode === '2d'
         const pts = views.map(v => (is2d ? v.p2 : v.p3))
         const c = centroid3(pts)
@@ -5078,6 +5105,76 @@ export class AsciiGraphRenderer implements GraphRenderer {
                 zoomT(this.P * (1 - 1 / Math.max(1, wantMag)), this.P),
             )
         this.centreOn(c)
+        this.landAt(t)
+    }
+
+    /** The nearest camera at which these nodes, each with its name, stay inside `fill` of the field left of
+     *  `covered` px. Measured through the camera itself, as it is turned now: up close a node in front of the
+     *  middle stands further out than one behind it, so in 3D no radius says where the edges are. */
+    private fitOf(views: NodeView[], fill: number, covered: number): { t: number; c: [number, number, number]; pan: number } {
+        const is2d = this.cfg.viewMode === '2d'
+        const P = this.P
+        const [rx, ry] = is2d ? [0, 0] : [this.modeMorph?.toRx ?? this.rx, this.modeMorph?.toRy ?? this.ry]
+        const [cyr, syr, cxr, sxr] = [Math.cos(ry), Math.sin(ry), Math.cos(rx), Math.sin(rx)]
+        const fitted = this.fitPxPerWorldFor(is2d)
+        const { cols, rows, cellW, cellH } = this.m
+        const high = (rows * cellH - this.fitBottomReserve()) * fill
+        // Turned to the camera once: right, down and towards it.
+        const nodes = views.map(v => {
+            const [x, y, z] = is2d ? [v.p2[0], v.p2[1], 0] : v.p3
+            const z1 = -x * syr + z * cyr
+            const name = Math.min(labelText(v.node, false).length, NAME_ROOM) + 2
+            return { x: x * cyr + z * syr, y: y * cxr - z1 * sxr, z: y * sxr + z1 * cxr, name: name * cellW }
+        })
+        const mid = (vs: number[]) => (Math.min(...vs) + Math.max(...vs)) / 2
+        const start = { x: mid(nodes.map(n => n.x)), y: mid(nodes.map(n => n.y)), z: mid(nodes.map(n => n.z)) }
+        const at = (t: number, wide: number) => {
+            const res = resFromT(t, this.maxRes)
+            const s = is2d ? fitted * res : fitted
+            const near = P - (is2d ? 0 : Math.max(0, Math.min(dollyForT(t, P), P * (1 - 1 / res))))
+            const c = { ...start }
+            let [fits, isNarrow] = [false, false]
+            // Moving the middle changes what perspective does to the edges, less each time.
+            for (let i = 0; i < 5; i++) {
+                let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]
+                for (const n of nodes) {
+                    const away = is2d ? P : near - (n.z - c.z) * s
+                    if (away < near * NEAR_PLANE_SLACK) return { fits: false, isNarrow: false, c }
+                    const k = (s * P) / away
+                    const [x, y] = [(n.x - c.x) * k, (n.y - c.y) * k]
+                    x0 = Math.min(x0, x)
+                    x1 = Math.max(x1, x + n.name)
+                    y0 = Math.min(y0, y)
+                    y1 = Math.max(y1, y)
+                }
+                const k = (s * P) / near
+                c.x += (x0 + x1) / 2 / k
+                c.y += (y0 + y1) / 2 / k
+                isNarrow = x1 - x0 <= wide
+                fits = isNarrow && y1 - y0 <= high
+            }
+            return { fits, isNarrow, c }
+        }
+        // A group about as wide as the whole graph has no room beside what covers the field.
+        const beside = covered > 0 && at(0, (cols * cellW - covered) * fill).isNarrow
+        const wide = (cols * cellW - (beside ? covered : 0)) * fill
+        let [low, top] = [0, 1]
+        for (let i = 0; i < 20; i++) {
+            const t = (low + top) / 2
+            if (at(t, wide).fits) low = t
+            else top = t
+        }
+        const { c } = at(low, wide)
+        // Turned back into the graph.
+        const z1 = c.z * cxr - c.y * sxr
+        return {
+            t: low,
+            c: is2d ? [c.x, c.y, 0] : [c.x * cyr - z1 * syr, c.y * cxr + c.z * sxr, c.x * syr + z1 * cyr],
+            pan: beside ? -covered / 2 : 0,
+        }
+    }
+
+    private landAt(t: number) {
         this.goalRes = resFromT(t, this.maxRes)
         // Framing isn't a zoom STEP — it's a continuous camera command — but resync the durable percent
         // state to wherever it landed, so the next wheel notch / +- press steps from there.
@@ -5267,9 +5364,7 @@ export class AsciiGraphRenderer implements GraphRenderer {
         this.clearHighlight()
         this.zoomPct = 100
         this.goalRes = 1
-        this.goalTarget = [0, 0, 0]
-        this.panX = 0
-        this.panY = 0
+        this.centreOn([0, 0, 0])
         this.userTook = false
         this.dirty = true
     }

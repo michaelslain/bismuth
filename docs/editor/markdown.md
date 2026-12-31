@@ -41,7 +41,7 @@ Outside code, math and links, the word "bismuth" is drawn with the app's iridesc
 
 ## The title above a note
 
-The editor shows the note's title, its file name without the extension, above the text. When the note's first line after its properties is a `# heading` that says the same thing, ignoring case and spacing, the editor shows only the heading, so the title never appears twice. Change the heading and the title above it comes back.
+The editor shows the note's title, its file name without the extension, above the text. When the note's first line after its properties is a `# heading` that says the same thing, ignoring case and spacing, the name shows once. In a note with properties the title stays above them and the heading is left out of the view; move the caret into it with the arrow keys, or select across it, to see and edit it. It also shows while it is folded, while you draw, when ink is drawn on it, and in plain source (`editor.livePreview: false`). In a note with none, the heading stands alone at the top as the title. The heading stays in the file either way, and one that says something else shows under the title.
 
 ## When do I see raw markdown?
 

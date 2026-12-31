@@ -6,9 +6,9 @@ import { prefersReducedMotion } from '../smoothScroll'
 import Text from '../ui/Text'
 import MapInside from './MapInside'
 import { LOOSE_COLOR } from './groupColors'
-import { buildMap, nodeAt, nodeLike, nodeOfNote, type MapNode } from './nestedMap'
-import { boxesFor, type Nest, type Step } from './groupNest'
-import { between, boxInView, boxUnder, cameraIn, carry, clampCamera, deepest, ledInto, near, onPane, REST, towards, zoomAt, zoomFigure, type Camera, type Size } from './mapCamera'
+import { buildMap, nodeAt, nodeLike, nodeOfNote, placeOf, type MapNode } from './nestedMap'
+import { boxesFor, type Nest, type NoteGroup, type Step } from './groupNest'
+import { between, boxInView, boxUnder, cameraIn, cameraOver, carry, clampCamera, deepest, ledInto, near, onPane, REST, towards, zoomAt, zoomFigure, type Camera, type Size } from './mapCamera'
 import type { MapScreen } from './mapScreen'
 import styles from './GroupMap.module.css'
 
@@ -16,6 +16,8 @@ import styles from './GroupMap.module.css'
 export type MapControls = {
     /** To the box these steps lead to; none is the whole map. */
     flyTo: (steps: Step[]) => void
+    /** To a group, wherever on the map it is. False when it has no box of its own there. */
+    flyToGroup: (group: NoteGroup, covered?: number) => boolean
     /** To the box that shows this note. */
     flyToNote: (id: string) => void
 }
@@ -150,11 +152,12 @@ const GroupMap: Component<GroupMapProps> = props => {
             frame = requestAnimationFrame(tick)
         }
     }
-    const goTo = (node: MapNode, at?: { x: number; y: number }) => {
+    const flyInto = (node: MapNode, to: Camera) => {
         held = undefined
         setTarget(node)
-        move(cameraIn(node, pane(), cell(), at), 'fly')
+        move(to, 'fly')
     }
+    const goTo = (node: MapNode, at?: { x: number; y: number }) => flyInto(node, cameraIn(node, pane(), cell(), at))
     const zoomTo = (factor: number, x: number, y: number, how: 'glide' | 'fly' = 'glide') => {
         if (press?.moved) return
         held = undefined
@@ -165,7 +168,7 @@ const GroupMap: Component<GroupMapProps> = props => {
         const under = boxUnder(map(), from.x + x / from.z, from.y + y / from.z, from.z * Math.max(1, factor), 40)
         const most = deepest(under, p, cell())
         const z = factor > 1 ? Math.max(from.z, Math.min(from.z * factor, most)) : from.z * factor
-        const to = zoomAt(from, Math.max(1, z), x, y)
+        const to = zoomAt(from, Math.max(Math.min(1, from.z), z), x, y)
         // At its closest a box of notes settles in view; bare ground still leads to a box to go into.
         if (z > from.z || (factor > 1 && under.children.length)) {
             const at = { x: from.x + x / from.z, y: from.y + y / from.z }
@@ -174,7 +177,7 @@ const GroupMap: Component<GroupMapProps> = props => {
             to.x += (lead.x - at.x) * pull
             to.y += (lead.y - at.y) * pull
         }
-        move(clampCamera(factor > 1 ? ledInto(to, from, under, p, most) : to, p), how)
+        move(clampCamera(factor > 1 ? ledInto(to, from, under, p, most) : to, p, from), how)
     }
 
     /** The box these steps lead to, or the one that took its place: a pane with less room has broader ones. */
@@ -204,7 +207,7 @@ const GroupMap: Component<GroupMapProps> = props => {
             setStill(true)
             clearTimeout(settle)
             settle = setTimeout(() => setStill(false), 300)
-            const shift = (c: Camera) => (now.parent || size.w === oldSize.w ? carry(c, from.rect, now.rect, size) : clampCamera({ x: (c.x * size.w) / oldSize.w, y: (c.y * size.h) / oldSize.h, z: c.z }, size))
+            const shift = (c: Camera) => (now.parent || size.w === oldSize.w ? carry(c, from.rect, now.rect, size) : clampCamera({ x: (c.x * size.w) / oldSize.w, y: (c.y * size.h) / oldSize.h, z: c.z }, size, c))
             if (untrack(target)) setTarget(now)
             // One on its way goes on, to where that is now.
             if (flight) flight.from = shift(flight.from)
@@ -248,7 +251,7 @@ const GroupMap: Component<GroupMapProps> = props => {
             root.setPointerCapture?.(e.pointerId)
         }
         const c = press.from
-        move(clampCamera({ ...c, x: c.x - (x - press.x) / c.z, y: c.y - (y - press.y) / c.z }, pane()), 'jump')
+        move(clampCamera({ ...c, x: c.x - (x - press.x) / c.z, y: c.y - (y - press.y) / c.z }, pane(), c), 'jump')
     }
     const onLost = (e: PointerEvent) => {
         // A touch is first held by the button under it; the map taking it over is not the end of it.
@@ -282,10 +285,18 @@ const GroupMap: Component<GroupMapProps> = props => {
         ro.observe(probe)
         measure()
         window.addEventListener('keydown', onKey)
-        props.controls?.({ flyTo: steps => goTo(nodeAt(map(), steps)), flyToNote: id => {
-            const node = nodeOfNote(map(), id)
-            goTo(node, node.notes.find(n => n.node.id === id))
-        } })
+        props.controls?.({
+            flyTo: steps => goTo(nodeAt(map(), steps)),
+            flyToGroup: (group, covered = 0) => {
+                const to = placeOf(map(), group)
+                to.rect ? flyInto(to.node, cameraOver(to.rect, to.node, pane(), cell(), to.at, covered)) : flyInto(to.node, cameraIn(to.node, pane(), cell(), undefined, covered))
+                return !to.rect
+            },
+            flyToNote: id => {
+                const node = nodeOfNote(map(), id)
+                goTo(node, node.notes.find(n => n.node.id === id))
+            },
+        })
         onCleanup(() => {
             ro.disconnect()
             window.removeEventListener('keydown', onKey)

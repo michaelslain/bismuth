@@ -4,7 +4,7 @@ import { createMemo, createSignal, type Accessor } from 'solid-js'
 import type { GraphData } from '../../../core/src/graph'
 import { degreeCuts, tierForCuts } from './flatField'
 import { graphDetail, setGraphDetail } from './graphLayers'
-import { ALONE, buildNest, graphAlone, graphAtLevel, groupsAt, innerGroups, levelFor, named, OWN_PICK, SMALL_GROUPS, smallLevel, stepInto, stepNames, viewOf } from './groupNest'
+import { ALONE, buildNest, graphAlone, graphAtLevel, groupsAt, innerGroups, levelFor, named, OWN_PICK, SMALL_GROUPS, smallLevel, stepNames, viewOf } from './groupNest'
 import { stepKey } from './nestedMap'
 import type { NoteGroup, Step } from './groupNest'
 
@@ -99,15 +99,6 @@ export function createGraphScope(graph: Accessor<GraphData>, kind: Accessor<Scop
         shown,
         /** Where the map's camera is. */
         setSteps,
-        /** The steps to a listed group. */
-        stepsTo: (group: NoteGroup): Step[] => {
-            // Among the notes the list is that of the whole graph.
-            const from = view().groups ? view() : whole()
-            const box = from.groups?.find(b => b.key === group.key || b.nodes.some(n => n.id === group.nodes[0]!.id))
-            if (!box) return []
-            const into = [...from.steps, stepInto(from, box)]
-            return box.key === group.key ? into : [...into, { level: from.level, hub: group.hub }]
-        },
         /** Takes a stop of the slider; null is the graph's own pick. */
         setStop: (id: string | null) => {
             const last = ownStep()

@@ -2006,6 +2006,84 @@ describe('THE LAW — zoom is resolution, never scale', () => {
         r.destroy()
     })
 
+    it('frameSubset goes nearer the more of the field is asked for', () => {
+        const near = (fill?: number) => {
+            const { r, zooms } = mountRenderer('2d')
+            r.frameSubset(['n0', 'n1', 'n2'], fill)
+            settle(200)
+            r.destroy()
+            return zooms.at(-1)!
+        }
+        expect(near(0.9)).toBeLessThan(near(0.3))
+    })
+
+    it('frameSubset asked to fill the field keeps every node on it, in a graph that is not round', () => {
+        const { r } = mountRenderer('2d')
+        const wide = r as unknown as { nodes: { p2: [number, number, number]; node: { id: string } }[]; radius2: number; half2: { hx: number; hy: number } }
+        const reach = (axis: 0 | 1) => Math.max(...wide.nodes.map(n => Math.abs(n.p2[axis])))
+        for (const n of wide.nodes) n.p2[0] *= 6
+        wide.half2 = { hx: reach(0), hy: reach(1) }
+        wide.radius2 = Math.max(...wide.nodes.map(n => Math.hypot(...n.p2)))
+        // Nodes right above each other: tall, in a field that is wide.
+        const across = [...wide.nodes].sort((a, b) => a.p2[0] - b.p2[0]).map(n => n.node.id)
+        for (let i = 0; i + 3 <= across.length; i++) {
+            const some = across.slice(i, i + 3)
+            r.frameSubset(some, 0.9)
+            settle(200)
+            const p = lodPriv(r)
+            for (const n of p.nodes.filter(n => some.includes(n.node.id))) {
+                expect(n.col).toBeGreaterThanOrEqual(0)
+                expect(n.col).toBeLessThan(p.m.cols)
+                expect(n.row).toBeGreaterThanOrEqual(0)
+                expect(n.row).toBeLessThan(p.m.rows)
+            }
+        }
+        r.destroy()
+    })
+
+    for (const mode of ['2d', '3d'] as const)
+        for (const covered of [0, 260])
+            it(`${mode}, ${covered} px covered: a framed group and its names stay in the free part, no name over another`, () => {
+                const { r } = mountRenderer(mode, lodGraph())
+                const p = lodPriv(r) as unknown as LodPriv & { labels: { col: number; row: number; widthCells: number }[] }
+                const all = p.nodes.map(n => n.node.id)
+                for (const ids of [all.slice(0, 6), all.slice(6, 12), all.slice(0, 12)]) {
+                    r.setSearchMatches(new Set(ids))
+                    r.frameSubset(ids, 0.9, covered)
+                    settle(300)
+                    const free = p.m.cols - covered / p.m.cellW
+                    for (const n of p.nodes.filter(n => ids.includes(n.node.id))) {
+                        expect(n.onGrid).toBe(true)
+                        expect(n.col).toBeLessThan(free)
+                    }
+                    const [left, right] = [Math.min(...p.labels.map(l => l.col)), Math.max(...p.labels.filter(l => ids.some(id => p.nodes.some(n => n.node.id === id && n.row === l.row && n.col + 2 === l.col))).map(l => l.col + l.widthCells))]
+                    expect(right).toBeLessThanOrEqual(free)
+                    // In the middle of what is free, not of the field.
+                    if (ids.length === 6) expect(Math.abs((left + right) / 2 - free / 2)).toBeLessThan(free / 8)
+                    for (const [i, a] of p.labels.entries())
+                        for (const b of p.labels.slice(i + 1))
+                            expect(a.row === b.row && a.col < b.col + b.widthCells && b.col < a.col + a.widthCells).toBe(false)
+                }
+                r.destroy()
+            })
+
+    it('a group from top to bottom of the graph goes beside what covers the field, and reset starts from there', () => {
+        const { r } = mountRenderer('2d')
+        const p = lodPriv(r)
+        const [x, y] = [0, 1].map(axis => (n: unknown) => (n as { p2: number[] }).p2[axis]!)
+        const tall = [...p.nodes].sort((a, b) => y!(a) - y!(b))
+        const ids = [tall[0]!, tall.at(-1)!, ...p.nodes.filter(n => Math.abs(x!(n)) < 5)].map(n => n.node.id)
+        r.frameSubset(ids, 0.9, 260)
+        settle(300)
+        for (const n of p.nodes.filter(n => ids.includes(n.node.id))) expect(n.col).toBeLessThan(p.m.cols - 260 / p.m.cellW)
+        const before = p.nodes.map(n => n.col)
+        r.resetView()
+        frame()
+        const moved = p.nodes.map((n, i) => Math.abs(n.col - before[i]!))
+        expect(Math.max(...moved)).toBeLessThan(12)
+        r.destroy()
+    })
+
     it('frameSubset raises the resolution (drops the percent toward 0%) instead of scaling anything', () => {
         const { r, zooms } = mountRenderer('2d')
         const fontBefore = ctx.font

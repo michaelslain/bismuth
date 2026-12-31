@@ -112,7 +112,7 @@ These are the `graph-zoom-in`, `graph-zoom-out`, `graph-focus-node` and `graph-r
 
 ## Labels and clusters
 
-With `clusters` off in 2D, each group's name stands over its notes in bold, beside the note it is named for when there is one. The notes' own names join as you zoom in; a group of 60 notes or fewer shows them from the start. Names that would collide are dropped rather than overprinted.
+With `clusters` off in 2D, each group's name stands over its notes in bold, beside the note it is named for when there is one. The notes' own names join as you zoom in; a group of 60 notes or fewer shows them from the start. Names that would collide are dropped rather than overprinted, those of a group you picked too, in 2D and 3D.
 
 In 3D, `clusters` on shows the group names first and the biggest hubs' note names as you zoom in, and `clusters` off names notes only. The mini graph draws each group as one mass of characters with its name, and the notes in it once you zoom in. Note names carry no `[[ ]]` and clip at 28 characters with `…`.
 
@@ -129,7 +129,7 @@ Past 200 notes the flat field is quieted: glyph weight follows degree rank (abou
 
 ## Find a note in the graph
 
-The `find` button opens a list of the groups in the box you are in. Hover one to pick it out; click it to fly to it. Type to search every note by name, and by the group or folder it is in (case-insensitive substring); the closest names come first. The arrow keys and hover preview a note by lighting its name, or the box that holds it. Enter or a click flies to the note and opens it. Escape closes the list.
+The `find` button opens a list of the groups in the box you are in. Hover one to pick it out; click it to move to it until it fills the pane beside the list, or all of a pane the list covers half of: to its box on the map of groups, however deep inside other boxes, and to its notes, kept lit, where every note shows at once and in 3D. Type to search every note by name, and by the group or folder it is in (case-insensitive substring); the closest names come first. The arrow keys and hover preview a note by lighting its name, or the box that holds it. Enter or a click flies to the note and opens it. Escape closes the list.
 
 The Cmd+O switcher also lights its whole result set in the graph while it is open.
 
@@ -207,7 +207,7 @@ Every consumer works with `GraphNode`, `GraphEdge`, `GraphData` and `ViewLayout`
 
 `GroupMap.tsx` draws the map in the DOM over the canvas, and the renderer is paused behind it. `buildMap()` in `graph/nestedMap.ts` gives every group a place inside the group that holds it, in px of the pane at rest, worked out the first time it is asked for: near the median place of its notes on the 2D layout, sized by its share of the notes, pushed clear of its neighbours (`placeBoxes()`). `insideOf()` says what a box shows for the room it has: its name, a list, or what is in it. `MapBox.tsx` draws one box, `MapInside.tsx` the boxes and lines in an open one, `MapNotes.tsx` the notes of a group. `cutLine()` in `graph/cutLine.ts` stops each line at the boxes and names in its way, so nothing crosses the text in [transparent mode](../settings/themes.md#see-the-desktop-through-the-window), where no box has a ground.
 
-The camera is `{x, y, z}` in `graph/mapCamera.ts`. A wheel turn sets a goal and the camera glides to it (`between()`), with the point under the pointer kept still; a click flies in 420 ms. `towards()` leads the wheel off bare ground, `closest()` stops it once a group's notes are apart, and `boxInView()` names the box the camera is in, which sets the path and what the slider regroups. A box larger than the pane keeps its name at the pane's top (`pinned()` in `MapBox.tsx`). When the map is rebuilt, `carry()` keeps that box where it was. With reduced motion every move is a jump.
+The camera is `{x, y, z}` in `graph/mapCamera.ts`. A wheel turn sets a goal and the camera glides to it (`between()`), with the point under the pointer kept still; a click flies in 420 ms. `towards()` leads the wheel off bare ground, `closest()` stops it once a group's notes are apart, and `placeOf()` finds a group picked in `find`: its own box, or the place of its notes in the smallest box that holds them. `cameraIn()` and `cameraOver()` take the px the list covers, and `frameSubset()` of the field's renderer does the same in 2D and 3D, measuring the notes and their names through the camera. `boxInView()` names the box the camera is in, which sets the path and what the slider regroups. A box larger than the pane keeps its name at the pane's top (`pinned()` in `MapBox.tsx`). When the map is rebuilt, `carry()` keeps that box where it was. With reduced motion every move is a jump.
 
 ### Cluster names
 

@@ -43,6 +43,7 @@ import { LIST_STEP } from './listLayout'
 import { fencedLines } from './blockRegions'
 import { columnHostFacet, columnPlace, setColumnPlace } from './columnHost'
 import { columnsAsWords, columnsIn } from './columnsDoc'
+import { foldedLines } from './noteTitleField'
 import { isShown, sameShown, shownPart } from './showPart'
 import FoldArrow from '../ui/FoldArrow'
 import { disposeSolid, mountSolid } from './solidWidget'
@@ -768,7 +769,13 @@ export function foldBlocks(
                 deco: buildDeco(shownBlocks(tr.state, blocks), folded, locked, hasGutter),
             }
         },
-        provide: f => EditorView.decorations.from(f, v => v.deco),
+        provide: f => [
+            EditorView.decorations.from(f, v => v.deco),
+            foldedLines.from(
+                f,
+                v => new Set(v.blocks.filter(b => v.locked.has(b.id) || v.ephemeral.has(b.id)).map(b => b.anchorFrom)),
+            ),
+        ],
     })
 
     // Toggle a block's fold (left-click) or lock (right-click) with a height animation:

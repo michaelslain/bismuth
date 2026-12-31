@@ -19,7 +19,8 @@ export type GroupListProps = {
 const GroupList: Component<GroupListProps> = props => {
     onCleanup(() => props.onSelect(null))
     return (
-        <div onPointerLeave={() => props.onSelect(null)}>
+        // A press leaves the caret in the search field, so Escape still closes the panel.
+        <div onPointerLeave={() => props.onSelect(null)} onMouseDown={e => e.preventDefault()}>
             <For each={props.groups}>
                 {group => (
                     <PaletteRow

@@ -665,6 +665,46 @@ export const FindInGroups: Story = {
     },
 }
 
+/** Opens find, clicks a group by name and waits until the view has moved onto it. */
+const goToGroup = async (canvas: ReturnType<typeof within>, pick: (rows: HTMLElement[]) => HTMLElement) => {
+    const zoom = () => Number(canvas.getByTestId('graph-status-readout').textContent!.match(/(\d+)%/)![1])
+    const before = zoom()
+    if (!canvas.queryByRole('listbox', { name: 'groups' })) canvas.getAllByRole('button', { name: /find/i })[0]!.click()
+    const list = within(await canvas.findByRole('listbox', { name: 'groups' }))
+    await userEvent.click(pick(list.getAllByRole('option')))
+    await waitFor(() => expect(zoom()).toBeGreaterThan(before * 1.3), { timeout: 5000 })
+}
+
+/** A click on a group in find goes to its own box, also when the slider lists more groups than there
+ *  are boxes side by side and the group is inside a broader one. */
+export const FindAGroup: Story = {
+    render: vault(true),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(() => expect(canvas.queryAllByTestId('group-box').length).toBeGreaterThan(4))
+        setGraphDetail(1)
+        await goToGroup(canvas, rows => rows.find(r => r.textContent!.startsWith('Bread'))!)
+        await waitFor(() => expect(canvas.getByRole('navigation').textContent).toMatch(/Bread$/), { timeout: 3000 })
+        const list = canvas.getByRole('listbox', { name: 'groups' })
+        await waitFor(() => expect(canvas.getByRole('button', { name: /^Open Bread,/ }).getBoundingClientRect().right).toBeLessThan(list.getBoundingClientRect().left), { timeout: 3000 })
+    },
+}
+
+const findInField = (clusters: boolean, viewMode: '2d' | '3d'): Story => ({
+    render: vault(clusters, viewMode),
+    play: async ({ canvasElement }) => {
+        const canvas = within(canvasElement)
+        await waitFor(() => expect(canvas.getByTestId('graph-status-readout').textContent).toContain('100%'))
+        await goToGroup(canvas, rows => rows.find(r => r.textContent!.startsWith('travel'))!)
+    },
+})
+
+/** With `clusters` off there are no boxes: the field moves until the group fills it, its notes lit. */
+export const FindAGroupInEveryNote: Story = findInField(false, '2d')
+
+/** The same in 3D. */
+export const FindAGroupIn3d: Story = findInField(true, '3d')
+
 /** [clusters] off: every note, with the groups named over them. Note names join as the camera nears. */
 export const EveryNote: Story = { render: vault(false) }
 

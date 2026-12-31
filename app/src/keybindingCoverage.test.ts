@@ -27,6 +27,10 @@ type AllowEntry = {
 // report it (see docs/settings/keybindings.md + the task-12 report) instead of allow-listing it.
 const ALLOWED_FILES: AllowEntry[] = [
     {
+        file: 'editor/noteTitleField.ts',
+        reason: 'the arrow keys moving the caret, stopped at the heading line left out under a note title instead of stepping over it — caret motion, not a command',
+    },
+    {
         file: 'editor/CommentCard.tsx',
         reason: 'the first character typed on an open thread goes to its reply field, and an accent or an input method sends Dead or Process for it — text, not a command',
     },

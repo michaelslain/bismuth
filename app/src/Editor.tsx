@@ -93,7 +93,7 @@ import { datePropertyPicker } from './editor/datePickerExtension'
 import { completionIconNames } from './icons/iconLibrary'
 import { settingsCompletion, type VaultPath } from './editor/settingsComplete'
 import { aiLines, aiLinesInColumn } from './editor/aiLines'
-import { headingRepeatsTitle } from './editor/titleHeading'
+import { HEAD_CHARS, headingRepeatingTitle, showsTitle } from './editor/titleHeading'
 import { deriveTitle } from './noteTitleOps'
 import { editorContextMenu } from './editor/contextMenu'
 import { addCommentCommand, noteComments } from './editor/comments'
@@ -169,6 +169,7 @@ import {
     spotOfSnapshot,
 } from './editor/scrollSpot'
 import { noteTitleWidget } from './editor/noteTitleWidget'
+import { wholeText } from './editor/noteTitleField'
 import {
     insertEmbedsInTableCell,
     tableCellDropTargetAtPoint,
@@ -948,7 +949,7 @@ export function Editor(props: {
         v.dispatch({
             effects: [
                 editableCompartment.reconfigure(EditorView.editable.of(!on && !props.readOnly)),
-                drawSpaceCompartment.reconfigure(on ? drawScrollSpace : []),
+                drawSpaceCompartment.reconfigure(on ? [drawScrollSpace, wholeText.of(true)] : []),
             ],
             // Entering draw mode drops whatever text was selected: the pen owns the page, and a
             // highlighted range left under the ink reads as something the drawing will act on.
@@ -1843,7 +1844,7 @@ export function Editor(props: {
             // Seeded from the CURRENT draw state for the same reason as the line above: a
             // settings-driven same-path rebuild must not drop the scroll space out from under an
             // active drawing session.
-            drawSpaceCompartment.of(untrack(drawMode) ? drawScrollSpace : []),
+            drawSpaceCompartment.of(untrack(drawMode) ? [drawScrollSpace, wholeText.of(true)] : []),
             history(),
             cursor,
             // Going to a heading, a find match or a page glides there (smoothScroll.ts).
@@ -2335,6 +2336,7 @@ export function Editor(props: {
                             noteTitleWidget(path, {
                                 title: props.title,
                                 readOnly: props.titleReadOnly,
+                                source: !ed.livePreview,
                             }),
                         ]
                       : []),
@@ -2375,7 +2377,7 @@ export function Editor(props: {
                                 path,
                                 isPart: props.within?.section !== undefined,
                                 titled: state =>
-                                    !props.hideTitle && !headingRepeatsTitle(state.doc.sliceString(0, 20_000), props.title?.() || deriveTitle(path)),
+                                    !props.hideTitle && showsTitle(headingRepeatingTitle(state.doc.sliceString(0, HEAD_CHARS), props.title?.() || deriveTitle(path))),
                             }),
                         ]
                       : []),

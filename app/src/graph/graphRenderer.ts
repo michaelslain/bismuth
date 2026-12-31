@@ -284,7 +284,9 @@ export interface GraphRenderer {
     highlightNodes(ids: string[]): void
     clearHighlight(): void
     focusNode(id: string): void
-    frameSubset(ids: string[]): void
+    /** Moves the camera onto these nodes until they and their names take `fill` of the field, about half
+     *  without one. `covered`: px at the right of the field that something lies over. */
+    frameSubset(ids: string[], fill?: number, covered?: number): void
     resetView(): void
     getNodesForUI(): NodeForUI[]
     getCommunityCentroids(): Map<number, CommunityCentroid>

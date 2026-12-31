@@ -24,6 +24,8 @@ import { noteTitleField, titleChanged } from './noteTitleField'
 export type NoteTitleOptions = {
     title?: () => string | undefined
     readOnly?: boolean
+    /** Plain source: every line of the file is shown, a heading that repeats the title too. */
+    source?: boolean
 }
 
 class NoteTitleWidget extends SolidWidget {
@@ -84,7 +86,7 @@ class NoteTitleWidget extends SolidWidget {
 
 /**
  * Extension that renders the editable note title as a block widget at doc start. A note whose
- * body already opens with `# <its title>` shows that heading alone (noteTitleField.ts).
+ * body already opens with `# <its title>` still shows its name once (noteTitleField.ts).
  */
 export function noteTitleWidget(
     path: string,
@@ -111,7 +113,7 @@ export function noteTitleWidget(
         return { destroy: dispose }
     })
     return [
-        noteTitleField(title, () => new NoteTitleWidget(path, opts)),
+        noteTitleField(title, () => new NoteTitleWidget(path, opts), !opts.source),
         watchTitle,
     ]
 }
