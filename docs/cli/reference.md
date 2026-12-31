@@ -318,7 +318,7 @@ Reads, hides and deletes the owner's chat history (terminal and in-app sessions)
 | `chat read` | `<id> [--provider <p>]` | Replays one session's messages; an opencode id (`ses_…`) replays from opencode. | yes |
 | `chat search` | `<query> [--scope user\|daemon\|all]` | Searches sessions by content. | yes |
 | `chat visibility` | `<id> <all\|chat-only\|hidden>`, `<id> --clear`, or `--default <all\|chat-only\|hidden>` | Sets one chat's [visibility](../vault/visibility.md#how-do-i-hide-a-past-chat), clears it so the chat takes the default, or sets the default. | yes |
-| `chat delete` | `<id…>` or `--all [--scope user\|daemon\|all]` | Deletes chats into a trash for 10 minutes, then for good; removes their unprocessed transcript notes at once. `--all` deletes every chat in the scope, `user` when omitted. Prints `{deleted, sessionIds}`. | yes |
+| `chat delete` | `<id…>` or `--all [--scope user\|daemon\|all]` | Deletes chats into a trash for 10 minutes, then for good; removes any `auto-*` transcript notes of them from memory at once. `--all` deletes every chat in the scope, `user` when omitted. Prints `{deleted, sessionIds}`. | yes |
 | `chat restore` | `<id…>` | Puts deleted chats back from the trash within those 10 minutes. Prints `{restored}`. | yes |
 
 For an agent, `chat` sees every chat except those hidden from it by level and those that [name or quote a hidden note](../vault/visibility-for-agents.md#which-past-chats-can-an-agent-search). `chat list` and `chat delete --all` report them in `leftOut` with a `note`. `chat visibility` only tightens a level, and is refused while `agents.lockSettings` is on.

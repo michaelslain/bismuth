@@ -2,8 +2,8 @@
 
 A small Claude Code plugin that reports a terminal-tab Claude Code session and its subagents to
 core's **relay registry** (`core/src/relay.ts`). When the daemon is enabled for the vault it also
-recalls memory (core's `POST /memory/recall`) and can save session transcripts into memory. This
-workspace holds only the hook scripts; the registry lives in core.
+recalls memory (core's `POST /memory/recall`). This workspace holds only the hook scripts; the
+registry lives in core.
 
 ## How it works
 
@@ -46,10 +46,7 @@ workspace holds only the hook scripts; the registry lives in core.
    - `SubagentStop` → `bin/subagent-stop-hook.ts` → `POST /relay/subagent/stop`.
    - `SessionEnd` → `bin/session-end-hook.ts` → `POST /relay/session/end` (drop the
      session node when Claude exits, so it doesn't linger until the pane closes; skips
-     `clear`/`compact`, which keep the terminal's Claude running). Concurrently, when
-     `BISMUTH_MEMORY_DIR` is set and `.settings` has `daemon.saveSessions: true` (off by
-     default), `collectTranscript` writes the session transcript into memory as an auto note
-     (skipped on `compact`, since the same session continues).
+     `clear`/`compact`, which keep the terminal's Claude running).
 3. `core/src/relay.ts` holds the registry (sessions + subagents), pruned when a terminal tab
    closes (`terminal.ts`'s `killSession` → `relay.ts`'s `prune`). The registry is read by
    `GET /relay/snapshot` (`bismuth relay list`, `cli/src/commands/relay.ts`;
@@ -77,12 +74,12 @@ relay/
   lib/report.ts                # readHookInput + postRelay (best-effort) + hook() wrapper (gate + input + exit 0) + registerSession — reused by wrap.ts too
   lib/auth.ts                  # coreHeaders: the owner token for the core at a base URL, from the BISMUTH_RUN_RECORD file
   lib/recall.ts                # requestRecall (POST /memory/recall, null on any failure) + printContext + tool_response cap
-  lib/memory.ts                # collectTranscript and saveSessionsEnabled, over @bismuth/memory
   shim/claude                  # PATH shim: exec real claude --plugin-dir <relay> (claude only)
   shim/agent-shim               # generic multi-call PATH shim for other ("wrapper"-mode) backends
   shim/zdotdir/.zshrc           # defines one shell function per BISMUTH_SHIM_SPECS entry (claude + wrapper backends)
   test/recall.test.ts          # runs each recall hook as a subprocess against a stub core
   test/toolWrite.test.ts       # runs the file tools' hook as a subprocess against a stub core
+  test/sessionEnd.test.ts      # runs the session end hook as a subprocess against a stub core
   test/wrap.test.ts             # exercises wrap.ts's signal-forwarding + exit-code fidelity + never-wrap-claude guard
   package.json tsconfig.json
 ```

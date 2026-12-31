@@ -278,18 +278,18 @@ A vault's brain starts by writing any default file that is missing, so a new vau
 
 `dream` runs hourly with a 30-minute timeout at `tier: balanced` and `effort: high`, is incremental over both the vault and the memory directory, and has no `notify`. In one session it:
 
-1. Reads the vault notes and memory notes that changed, and every session transcript note (`auto-*`) in the memory graph. Before it deletes a transcript, it adds a line for the session to that day's `day-YYYY-MM-DD` note, and it lists changed vault notes there too ([day notes and `now`](memory.md#day-notes-and-now)).
+1. Reads the vault notes and memory notes that changed and, with `daemon.saveSessions` on, what was said in the chats since its last successful run ([learn from chats](memory.md#learn-from-chats)). New chat text runs it even when nothing else changed. It keeps each day's `day-YYYY-MM-DD` note, listing changed vault notes there too ([day notes and `now`](memory.md#day-notes-and-now)), and folds in and forgets any `auto-*` transcript note left in memory.
 2. Works the `{{brainReport}}` agenda worst first, item after item until 12 are fixed, the list runs out, or about 25 minutes pass; anything beyond 12 waits for the next hourly run, which runs for it even when nothing else changed. That covers collapsing dated snapshot notes into one note that carries its history inside it, merging duplicates, linking orphans, adding sources and splitting oversized notes. A `rollup` item folds day notes older than 30 days into their week note and forgets them, and has the month note link old week notes.
-3. Folds what matters into a small set of canonical memory notes (`user-profile`, `user-beliefs`, `user-reading`, `user-writing`, `user-projects`, `user-routine`, `user-context`, or one note named for a topic) with `remember`, and deletes each transcript note after extracting from it.
+3. Folds what matters into a small set of canonical memory notes (`user-profile`, `user-beliefs`, `user-reading`, `user-writing`, `user-projects`, `user-routine`, `user-context`, or one note named for a topic) with `remember`.
 4. Keeps `user-profile` (a `type: profile` note of at most 1,500 characters: who you are, what you do, how you work) current. Every session starts with it.
 5. Writes atomic notes of at most 2,000 characters, gives a topic with four or more notes one `type: hub` note, links each fact to its vault note or ends it with `(session YYYY-MM-DD)`, and moves a replaced fact to a dated line under `## History`.
-6. Rewrites the `now` note from the `{{nowFacts}}` block and the transcripts.
+6. Rewrites the `now` note from the `{{nowFacts}}` block and the chats it read.
 7. Files an inbox page only for something that needs you, with `source: "cron:dream"`.
 
 It writes memory and pages only. Its prompt forbids it from editing crons, processes, `identity.md` or your notes, and from writing a memory note about its own runs. It ends by printing one report line, which the activity log stores as the `summary` of its `finished` event. The summary is the session's last line made of three or more `key=value` pairs, so prose printed after the report does not replace it; a session with no such line logs its last line:
 
 ```
-vault=3 memory=1 transcripts=2 snapshots-collapsed=0 merged=1 pages=0 notes=48 size=212KB profile=unchanged hubs=1 agenda=5/5 days=2 now=updated
+vault=3 memory=1 chats=2 snapshots-collapsed=0 merged=1 pages=0 notes=48 size=212KB profile=unchanged hubs=1 agenda=5/5 days=2 now=updated
 ```
 
 Read the last reports with `bismuth daemon logs --vault <vault> --kind cron --name dream --limit 5 --pretty`. [Memory](memory.md) covers the graph `dream` maintains.
@@ -348,12 +348,12 @@ Crons and processes are read by `parseFrontmatter` in `core/src/definitionHead.t
 
 `fireJob` in `daemon/src/daemon/cron.ts` runs these steps; the scheduler does not wait for the session:
 
-1. When the body contains `{{brainReport}}`, build the report and its agenda fingerprint (`resolveBrainAgenda` in `daemon/src/daemon/brainReport.ts`). For an incremental cron, resolve the checkpoint plan, passing whether the agenda is pending (`agendaPending`). A skip records the result and returns before any bookkeeping.
+1. When the body contains `{{brainReport}}`, build the report and its agenda fingerprint (`resolveBrainAgenda` in `daemon/src/daemon/brainReport.ts`). For an incremental cron, resolve the checkpoint plan, passing whether the agenda is pending (`agendaPending`) and, for `dream`, whether there is chat text to read (`collectNewChats`, `daemon/src/daemon/newChats.ts`). A skip records the result and returns before any bookkeeping.
 2. Add the job to the in-memory running set, write it to `.running.json`, and log `started` with `cronStartDetail`'s line: the caller's `FireReason` and the cron's model.
 3. Snapshot the cron's own file and the processes folder, and seed the vault's inbox-page announcer if it has not been seeded.
-4. Replace `{{brainReport}}` in the body with the report built in step 1, and `{{nowFacts}}` with the block `nowFacts` (`daemon/src/daemon/nowFacts.ts`) builds, build the prompt with `buildCronPrompt` (`daemon/src/daemon/cronPrompt.ts`, which appends the memory and result-marker instructions), and call `sendMessage` with `newSession: true`, the cron's `model`, `effort`, `tier` and `timeout`. The session measures `timeout` with `startAwakeTimeout` (`daemon/src/daemon/awakeTimeout.ts`), which polls every 5 seconds and counts a gap longer than the poll plus 30 seconds as a suspend that adds nothing.
+4. Replace `{{brainReport}}` in the body with the report built in step 1, and `{{nowFacts}}` with the block `nowFacts` (`daemon/src/daemon/nowFacts.ts`) builds, put the new chats in place of `{{newChats}}` (`substituteNewChats`), build the prompt with `buildCronPrompt` (`daemon/src/daemon/cronPrompt.ts`, which appends the memory and result-marker instructions), and call `sendMessage` with `newSession: true`, the cron's `model`, `effort`, `tier` and `timeout`. The session measures `timeout` with `startAwakeTimeout` (`daemon/src/daemon/awakeTimeout.ts`), which polls every 5 seconds and counts a gap longer than the poll plus 30 seconds as a suspend that adds nothing.
 5. If `waitFor` is set, poll `pgrep -f` every 5 seconds until it stops matching or `timeout` seconds of awake time, counted from the start of the session by `startAwakeTimeout` (`daemon/src/daemon/awakeTimeout.ts`), run out.
-6. Parse the last result marker with `parseCronResult` (a `FAILURE` marker's same-line text is the reason), write `.last-fired.json` with the agenda fingerprint, log `finished` with the report line (`lastReportLine`) and `cronResultDetail`'s reason, advance the incremental bookmarks on success, and send the `notify` notification.
+6. Parse the last result marker with `parseCronResult` (a `FAILURE` marker's same-line text is the reason), write `.last-fired.json` with the agenda fingerprint, log `finished` with the report line (`lastReportLine`) and `cronResultDetail`'s reason, advance the incremental bookmarks and the place read in the chats on success, and send the `notify` notification.
 7. A timeout or shutdown abort records `killed`; any other error records `failed` with its classified cause.
 8. In every case: announce new inbox pages ([pages](pages.md#how-you-are-told-a-page-exists)), run the file guards, remove the job from `.running.json` and the running set.
 

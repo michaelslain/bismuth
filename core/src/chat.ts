@@ -17,6 +17,7 @@ import {
     eraseClaudeSession,
     privateChats,
 } from './chatProviders/privateErase'
+import { markPrivateChat, togglePrivateMark, unmarkErasedChat } from './privateChatMarks'
 import {
     buildDenyPaths,
     withOtherVaults,
@@ -84,7 +85,6 @@ import {
     streamEventFrame,
 } from './chat/translate'
 import { readSessionMessages, resolveChatOrigin } from './chat/history'
-import { captureToMemory } from './chat/memoryCapture'
 import { spawnChatQuery } from './chat/spawn'
 
 export { buildChatSandboxOption } from './chat/spawn'
@@ -140,10 +140,7 @@ export {
     claudeChatSystemPrompt,
     claudeSmallWindowSystemPrompt,
 } from './chat/systemPrompt'
-export {
-    extractEditorContextPaths,
-    captureToMemory,
-} from './chat/memoryCapture'
+export { extractEditorContextPaths } from './chat/editorContextPaths'
 
 /**
  * Visual Claude Code driver for the in-app chat surface. Each chat is ONE long-lived Agent-SDK
@@ -175,7 +172,7 @@ export function newChatId(): string {
  * handling (including the mid-turn queued-message dispatch, which fires on `done`) needs no special
  * case. While a turn runs it prints the status only: that turn's own result ends it.
  * Deliberately bypasses the real input queue/session transcript: this is introspection of already-
- * live session state, not a conversational turn, so turnCount/context-usage/title are left untouched
+ * live session state, not a conversational turn, so context-usage/title are left untouched
  * and a replay from the CLI's own store won't show it; the live transcript log does, for a reload.
  */
 async function answerMcpCommand(
@@ -573,7 +570,6 @@ async function createSession(
         buffer: [],
         log: [],
         memoryDir,
-        turnCount: 0,
         lastActivityAt: Date.now(),
         subagents: newSubagentRoster(),
         background: newBackgroundWork(),
@@ -583,6 +579,8 @@ async function createSession(
     }
 
     if (!wanted()) return null
+    // Marked before the CLI can write more into the resumed log.
+    if (session.private && resume) markPrivateChat(resume, true)
     // Spawned in the chat's mode: a later set_permission_mode would leave the first calls outside it.
     session.permissionMode = earlyModes.get(chatId) ?? permissionMode
     if (!spawnChatQuery(session, denyEntries, resume)) return null // spawn error already pushed
@@ -690,9 +688,8 @@ function endRunningSubagents(session: ChatSession): void {
  * Rebuild a session's deny list and respawn query() with fresh managedSettings/sandbox AND the
  * session's current spawn options (model, effort, permission mode), resuming the SAME Claude Code
  * session so the conversation history survives. Serves the pre-turn visibilityDirty flag (a
- * visibility settings change). Tears the old query() down WITHOUT firing captureToMemory (the
- * conversation continues: capture happens only on a real close). One respawn runs at a time: a call
- * while it runs joins it. A spawn failure closes the chat, after the spawn error.
+ * visibility settings change). The conversation continues in the new query(). One respawn runs at a
+ * time: a call while it runs joins it. A spawn failure closes the chat, after the spawn error.
  */
 function respawnSession(session: ChatSession): Promise<void> {
     session.respawning ??= replaceQuery(session).finally(() => {
@@ -735,7 +732,7 @@ async function replaceQuery(session: ChatSession): Promise<void> {
     // The old query's cards go with it, so none is answered late or replayed on a reload.
     denyAllPending(session)
     // Tear down the old query() (interrupt any in-flight, then close) — NOT closeChat, which would
-    // capture-to-memory and drop the session from the registry. NOTE: no await between the close and
+    // drop the session from the registry. NOTE: no await between the close and
     // spawnChatQuery below — session.q must already point at the NEW query when the old drain loop's
     // finally wakes up, so its respawn guard (drain's `session.q !== q` check) sees the swap and ends
     // silently instead of evicting the session.
@@ -957,7 +954,7 @@ async function drain(session: ChatSession): Promise<void> {
     // The query THIS drain iterates. A respawn (respawnSession: a visibility change or the /chrome
     // toggle) closes it and swaps session.q for a NEW query with its OWN drain — which ends THIS
     // loop. Without pinning it, the finally below would see the session still registered and tear it
-    // down (capture + evict + an "exited" error frame) right after every respawn; the guard makes an
+    // down (evict + an "exited" error frame) right after every respawn; the guard makes an
     // out-from-under swap end this drain silently instead (the new drain owns the session now).
     const q = session.q
     let drainError: string | null = null
@@ -983,6 +980,9 @@ async function drain(session: ChatSession): Promise<void> {
             // Capture the session id wherever it appears.
             const anyMsg = msg as { session_id?: string }
             if (typeof anyMsg.session_id === 'string' && anyMsg.session_id) {
+                // A private chat's id is marked before anything else is done with it.
+                if (session.private && anyMsg.session_id !== session.sessionId)
+                    markPrivateChat(anyMsg.session_id, true)
                 session.sessionId = anyMsg.session_id
                 // Tell the client the durable session_id the moment it's known so it can persist it keyed by
                 // the chat TAB (chatSessionStore.ts) — reopening the tab then resumes THIS conversation.
@@ -1174,7 +1174,6 @@ async function drain(session: ChatSession): Promise<void> {
                             : msg.total_cost_usd,
                 })
                 emit(session, { type: 'done' })
-                session.turnCount++
                 session.lastActivityAt = Date.now() // keep the agents-graph node awake through this turn
                 // The turn is fully over — a reconnect from here until the next push finds no active
                 // turn and gets a synthetic `done` from rebindSink (see ChatSession.turnActive).
@@ -1254,7 +1253,6 @@ async function drain(session: ChatSession): Promise<void> {
         // client; otherwise a queued turn would push into a dead input queue and the UI would hang
         // forever with no frame. A throw surfaces as `error`; a clean end as `exit`.
         if (sessions.get(session.id) === session) {
-            captureToMemory(session) // the conversation ended (child exit/throw) — same capture as closeChat
             sessions.delete(session.id)
             if (session.closeTimer) clearTimeout(session.closeTimer)
             denyAllPending(session)
@@ -1490,15 +1488,18 @@ export function abortTurn(chatId: string): void {
 }
 
 
-/** Mark a chat's conversation private, or not: decided at the moment it ends (setPrivate can be
- *  flipped mid-conversation either way). */
+/** Mark a chat's conversation private, or not. Whether the log is erased is decided at the moment it
+ *  ends (setPrivate can be flipped mid-conversation either way); the mark on disk follows at once. */
 export function setPrivate(chatId: string, on: boolean): void {
     const s = sessions.get(chatId)
-    if (s) s.private = on
+    if (!s) return
+    togglePrivateMark(s.sessionId ?? s.resumeId, s.private, on)
+    s.private = on
 }
 
 /** Erase a private conversation once its `claude` child has exited: the transcript and subagent
- *  directory under ~/.claude/projects, and the model chatModelStore.ts saved for it. */
+ *  directory under ~/.claude/projects, and the model chatModelStore.ts saved for it. Its mark goes
+ *  once the transcript is gone. */
 function erasePrivateTranscript(s: ChatSession): void {
     const sessionId = s.sessionId
     if (!sessionId) return
@@ -1509,7 +1510,9 @@ function erasePrivateTranscript(s: ChatSession): void {
         cwd: s.cwd,
         startedAt: 0,
         env: process.env,
-    }).catch(() => {})
+    })
+        .catch(() => {})
+        .then(() => unmarkErasedChat(sessionId))
 }
 
 /** Drop a session still being created: it is never spawned (see getOrCreateSession's `wanted`). */
@@ -1524,7 +1527,6 @@ export function closeChat(chatId: string): void {
     cancelOpening(chatId)
     const s = sessions.get(chatId)
     if (!s) return
-    captureToMemory(s)
     if (s.closeTimer) clearTimeout(s.closeTimer)
     sessions.delete(chatId)
     endChatToolWrites(s)

@@ -160,7 +160,7 @@ A chat hidden from a channel loses that channel three ways:
 
 - its session file is on the channel's deny list, so the agent's tools and Bash cannot read it;
 - `bismuth history` run by that agent leaves it out, and `bismuth history show <id>` refuses it;
-- a chat hidden from the daemon is never copied into memory, and setting the level removes its transcript note if the `dream` cron has not processed it yet. Facts the dream already took from it stay.
+- the daemon does not [learn from](../daemon/memory.md#learn-from-chats) a chat hidden from it, and setting the level removes any `auto-*` transcript note of the chat from memory. Facts the dream already took from it stay.
 
 A `chatVisibility` that is not a map, or holds a value other than `all`, `chat-only` or `hidden`, makes the vault unavailable to AI sessions until you fix the file.
 A chat started after an open chat built its deny list is not covered there until that chat re-gates; the daemon rebuilds its list for every message.

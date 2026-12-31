@@ -8,8 +8,8 @@
 //     <session id>: all    # one chat's own level, which wins over the default
 //
 // The same three levels and the same resolution as a note inside a folder: a chat's own level wins,
-// else the default, else `all`. Shared by core (deny list, routes, chat capture), the daemon's deny
-// list, the relay's transcript capture and the `bismuth history` command.
+// else the default, else `all`. Shared by core (deny list, routes), the daemon's deny
+// list and the `bismuth history` command.
 import { existsSync } from 'node:fs'
 import { readdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -148,8 +148,8 @@ export async function restrictedChatFiles(
     return out
 }
 
-/** The memory note a chat's transcript was captured into (`writeAutoNote` names it
- *  `auto-<timestamp>-<first 8 of the id>`). */
+/** Whether a memory file is the transcript note of this chat, named
+ *  `auto-<timestamp>-<first 8 of the id>.md`; a vault may hold such notes. */
 export function isAutoNoteFor(fileName: string, sessionId: string): boolean {
     return (
         fileName.startsWith('auto-') &&

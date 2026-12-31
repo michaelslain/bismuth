@@ -22,12 +22,11 @@ Run the **Open Terminal** command from the command palette, or press `` Mod+` ``
 
 ## What changes when I run `claude` in a terminal tab?
 
-A bare `claude` in an app terminal runs as `claude --plugin-dir <relay>`. The relay plugin loads for that session only, and nothing is installed in `~/.claude`. It does four things:
+A bare `claude` in an app terminal runs as `claude --plugin-dir <relay>`. The relay plugin loads for that session only, and nothing is installed in `~/.claude`. It does this:
 
 - Reports the session. The session and any subagents it spawns are registered with the app, and dropped when you exit or close the tab. `bismuth relay list` prints them.
 - Provides the MCP server. In a development checkout, `relay/.mcp.json` declares the Bismuth MCP server for the session. The packaged app registers it machine-wide instead ([MCP](../mcp/overview.md)).
 - Recalls memory. When the vault's [daemon](../daemon/overview.md) is enabled, the plugin injects relevant memory at session start, on each prompt, and after each batch of tool calls.
-- Collects transcripts. With the daemon enabled, a session's transcript is saved into memory as an auto note when the session ends.
 
 The plugin never blocks Claude: every hook has a short timeout, swallows its errors, and exits 0. Outside an app terminal there is no `CLAUDE_TERMINAL_ID`, so `claude` does not load the plugin at all.
 
@@ -162,7 +161,7 @@ Every hook script in `relay/bin/` follows one pattern, built from `relay/lib/rep
 | `PostToolBatch` | `tool-batch-hook.ts` | none | mode `tool`, each tool response capped at 2000 characters; also fires inside subagents |
 | `SubagentStart` | `subagent-start-hook.ts` | `POST /relay/subagent/start` | mode `subagent` |
 | `SubagentStop` | `subagent-stop-hook.ts` | `POST /relay/subagent/stop` | none |
-| `SessionEnd` | `session-end-hook.ts` | `POST /relay/session/end`, skipped on `clear` and `compact` | saves the transcript as an auto note, skipped on `compact` |
+| `SessionEnd` | `session-end-hook.ts` | `POST /relay/session/end`, skipped on `clear` and `compact` | none |
 
 Memory work runs only when `BISMUTH_MEMORY_DIR` is set. `relay/lib/recall.ts` sends each recall to core's `POST /memory/recall` with a timeout (1500 ms for prompt, session start and subagent; 700 ms for a tool batch).
 Core owns ranking, dedup and settings; the hooks only forward the payload and print `additionalContext`. If core is unreachable, the reply is not 2xx, or the call times out, nothing is printed.

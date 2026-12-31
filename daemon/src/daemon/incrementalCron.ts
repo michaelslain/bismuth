@@ -192,13 +192,14 @@ function areaBlock(area: IncrementalArea, since: string): string {
  * filter them, and decide skip vs. run - plus (if running) the prompt with the placeholder
  * resolved. Called from cron.ts's fireJob under its running-jobs claim but before markRunning, so a
  * skip is a true no-op (no session, no PTY, the claim released). Skip iff EVERY area is past its
- * first run and has zero filtered files, and `opts.pendingAgenda` is not set: a job whose
- * brain-report agenda still has work runs with every area reading "nothing changed".
+ * first run and has zero filtered files, and neither `opts.pendingAgenda` nor `opts.newChats` is set: a
+ * job whose brain-report agenda still has work, or that has chats to read, runs with every area reading
+ * "nothing changed".
  */
 export async function resolveIncrementalRun(
     ctx: VaultContext,
     job: IncrementalJob,
-    opts: { pendingAgenda?: boolean } = {},
+    opts: { pendingAgenda?: boolean; newChats?: boolean } = {},
 ): Promise<IncrementalRunPlan> {
     const kinds: CheckpointDirKind[] = job.checkpointDirs ?? ['vault']
     const areas: IncrementalArea[] = []
@@ -229,7 +230,7 @@ export async function resolveIncrementalRun(
     }
 
     const unchanged = areas.every(a => !a.firstRun && a.files.length === 0)
-    if (unchanged && !opts.pendingAgenda)
+    if (unchanged && !opts.pendingAgenda && !opts.newChats)
         return {
             skip: true,
             note: `skipped: no changes since ${sinces[0]}`,

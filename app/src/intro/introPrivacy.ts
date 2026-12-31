@@ -2,8 +2,8 @@ export type PrivacyId =
     | 'findAsksAi'
     | 'recall'
     | 'midTurn'
-    | 'saveSessions'
     | 'dream'
+    | 'saveSessions'
     | 'notifications'
     | 'inheritUserMcp'
     | 'email'
@@ -50,18 +50,19 @@ export const PRIVACY_OPTIONS: PrivacyOption[] = [
         needs: 'recall',
     },
     {
-        id: 'saveSessions',
-        path: ['daemon', 'saveSessions'],
-        icon: 'Archive',
-        name: 'save sessions',
-        desc: 'Finished sessions and chats become memory.',
-    },
-    {
         id: 'dream',
         cron: 'dream',
         icon: 'Moon',
         name: 'dream',
-        desc: 'Hourly, changed notes are folded into memory.',
+        desc: 'Hourly, what changed is folded into memory.',
+    },
+    {
+        id: 'saveSessions',
+        path: ['daemon', 'saveSessions'],
+        icon: 'Archive',
+        name: 'learn from chats',
+        desc: 'Each dream also sends what is new in your chats to your ai.',
+        needs: 'dream',
     },
     {
         id: 'notifications',
@@ -97,7 +98,7 @@ export const PRIVACY_LEVELS: PrivacyLevel[] = [
     {
         id: 'assist',
         label: 'assist',
-        on: ['findAsksAi', 'recall', 'midTurn', 'saveSessions', 'dream', 'notifications'],
+        on: ['findAsksAi', 'recall', 'midTurn', 'dream', 'saveSessions', 'notifications'],
     },
     { id: 'full', label: 'full', on: PRIVACY_OPTIONS.map(o => o.id) },
 ]
@@ -109,8 +110,8 @@ export const DEFAULT_PRIVACY: PrivacyValues = {
     findAsksAi: true,
     recall: false,
     midTurn: false,
-    saveSessions: false,
     dream: false,
+    saveSessions: false,
     notifications: false,
     inheritUserMcp: false,
     email: false,

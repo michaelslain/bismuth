@@ -10,7 +10,7 @@
 // from the file the backend writes (single source of truth).
 import { createStore, reconcile } from 'solid-js/store'
 import { createEffect, createRoot, createSignal, type Accessor } from 'solid-js'
-import { stringify } from 'yaml'
+import { parse, stringify } from 'yaml'
 import { api } from './api'
 import { readCache, writeCache } from './viewCache'
 import { diffLeaves, snapshotSettings } from './settingsDiff'
@@ -149,7 +149,7 @@ export interface Settings {
         keepLogs: boolean // keep the daemon's activity log forever + archive each daemon session transcript into .daemon/logs/sessions (off: 30-day activity log)
         notifications: boolean // desktop notification per new inbox page + per notify:true cron run (off by default: none for this vault)
         openNewPages: boolean // open a new inbox page in the app as soon as it arrives (off by default: it waits in the inbox)
-        saveSessions: boolean // save each finished agent session (Bismuth terminal) and in-app chat as a memory note (off by default)
+        saveSessions: boolean // learn from chats: each dream reads what is new in the chats held in this vault and keeps the facts (off by default)
         backend: string // which agent CLI runs this vault's brain: "claude" (default) | "codex" — a REQUEST; in a vault that hides notes, a run that cannot be held to them goes to claude
         inheritUserMcp: boolean // daemon sessions also get the machine's own user-scope MCP servers + plugins (off: bismuth only)
         email: {
@@ -488,6 +488,32 @@ export const settingsHydrated: Accessor<boolean> = hydratedSignal
 /** Stories only: they have no server to load settings from, so they say the defaults are the settings. */
 export const markSettingsHydrated = (): void => void setHydratedSignal(true)
 
+// What this vault's `.settings` file itself holds. GET /settings lays it over the defaults, so that
+// feed cannot say which keys were saved.
+const [savedSettings, setSavedSettings] = createSignal<Record<string, unknown>>()
+
+/** Whether this vault's `.settings` holds the key at `path`, at its default or not. Undefined until
+ *  the file was read. */
+export function isSettingSaved(path: string[]): boolean | undefined {
+    let node: unknown = savedSettings()
+    if (node === undefined) return undefined
+    for (const key of path) {
+        if (!node || typeof node !== 'object' || !(key in node)) return false
+        node = (node as Record<string, unknown>)[key]
+    }
+    return true
+}
+
+/** A file that cannot be read, or is half typed, keeps what was read last. */
+async function readSavedSettings(): Promise<void> {
+    try {
+        const data: unknown = parse(await api.read(SETTINGS_FILE))
+        setSavedSettings(data && typeof data === 'object' ? (data as Record<string, unknown>) : {})
+    } catch {
+        /* isSettingSaved keeps its last answer */
+    }
+}
+
 /** Show a change to `fileThemes` that core writes to `.settings` itself (a pick, a move), without this
  *  store saving it a second time. An undefined entry goes away. */
 export function showFileThemes(changes: Record<string, string | undefined>): void {
@@ -519,6 +545,7 @@ async function hydrateFromServer(): Promise<void> {
         } catch {
             /* leave legacy in place; retry next launch */
         }
+        void readSavedSettings()
         setSettings(reconcile(imported))
         lastSnapshot = structuredClone(imported) as unknown as Record<
             string,
@@ -529,6 +556,7 @@ async function hydrateFromServer(): Promise<void> {
         return
     }
 
+    void readSavedSettings()
     const merged = mergeServerSettings(data)
     setSettings(reconcile(merged))
     lastSnapshot = structuredClone(merged) as unknown as Record<string, unknown>
@@ -570,6 +598,8 @@ if (typeof window !== 'undefined') {
                         } catch {
                             return
                         }
+                        // before the early return: a saved default changes the file, not the store
+                        void readSavedSettings()
                         const merged = mergeServerSettings(data)
                         if (JSON.stringify(merged) === JSON.stringify(settings))
                             return // our echo / no-op

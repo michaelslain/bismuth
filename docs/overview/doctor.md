@@ -175,6 +175,7 @@ Ids are unique within a report. The human report pads the id column to at most 3
 | `vault.pages-link` | `.daemon/pages` is a link to a folder of notes, or to one that cannot be told from a hidden folder of this vault or another, so the inbox is empty. | none |
 | `vault.daemon-folder-link` | A folder the daemon keeps files in, such as `.daemon/crons`, is a link that leads out of the vault or to another folder of it, or all of `.daemon` is one to a hidden folder, so what needs it waits. The line gives the `bismuth link-writes allow` command that allows it, or says to remove a link to a hidden folder of the vault. | none |
 | `vault.pages-second-name` | A page has a second name on the disk, and a hidden folder that may hold it cannot be read, so the inbox leaves the page out. | none |
+| `vault.chats-not-read` | With [learn from chats](../daemon/memory.md#learn-from-chats) on, the last `dream` could not tell which chats hold a hidden note, so it read none: something hidden, `.settings`, the list of vaults or the private marks cannot be read. | none |
 | `vault.task-syntax` | Notes use the old emoji task syntax. | converts them to bracketed fields (safe) |
 | `vault.base-views-list` | Bases use a one-entry `views:` list. | rewrites each flat (destructive) |
 | `vault.base-views-multi` | Bases have a `views:` list with two or more entries, which cannot be flattened. | none |

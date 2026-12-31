@@ -23,6 +23,7 @@ import { framesForApp } from '../chat/historyFrames'
 import { endProcessWrites } from '../chat/chatProcessWrites'
 import { answerOutside, dropOutside } from './outsideAsk'
 import { privateChats } from './privateErase'
+import { togglePrivateMark } from '../privateChatMarks'
 import type { SessionSink } from './sessionSink'
 import { resolveVisibilityGate } from '../agentBackends/visibilityGate'
 
@@ -420,7 +421,9 @@ export function setAgent(chatId: string, agent: string): void {
 const keptTails = new Map<string, ChatFrame[]>()
 const MAX_KEPT_TAILS = 8
 
-export function setPrivate(chatId: string, on: boolean): void {
+/** `sessionId`: the conversation the tab shows, whose agent may have ended by now. Its mark follows all the same. */
+export function setPrivate(chatId: string, on: boolean, sessionId?: string): void {
+    togglePrivateMark(sessionId, privateChats.has(chatId), on)
     if (on) privateChats.add(chatId)
     else privateChats.delete(chatId)
     fallbackBackend(chatId).setPrivate(chatId, on)

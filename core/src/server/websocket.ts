@@ -539,7 +539,7 @@ export function createWebsocketHandlers(
                     typeof parsed.private === 'boolean'
                 ) {
                     // The chat's private toggle: the conversation is erased when it ends.
-                    chatSetPrivate(chatId, parsed.private)
+                    chatSetPrivate(chatId, parsed.private, typeof parsed.sessionId === 'string' ? parsed.sessionId : undefined)
                 } else if (parsed.type === 'stop') {
                     chatAbort(chatId)
                 }

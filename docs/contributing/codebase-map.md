@@ -159,7 +159,7 @@ Give it a colocated `<Name>.module.css` and `<Name>.stories.tsx`; the shared sto
 |---|---|---|
 | `core/src/server/` | The parts of `createServer`: the access gate, WebSocket handling, route dispatch, change invalidation (`classifyVault`, `bumpVersion`), the vault watchers, the deny-list memo, `mutatingHandler`, the Google sync ticker, daemon-noise filtering and the base index the watcher classifies against | `dispatch.ts`, `invalidation.ts` |
 | `core/src/routes/` | One route factory per area, each spread into the route table in `core/src/server.ts`, plus `context.ts`, `ownerWrite.ts` (marks a write as the person's own) and `ownerOnly.ts`, the one wrapper that refuses a route to a request off the owner channel | `context.ts` |
-| `core/src/chat/` | A Claude chat's parts: frames, the session registry, SDK-to-frame translation, history, `spawnChatQuery`, `captureToMemory` and the system prompt | `spawn.ts` |
+| `core/src/chat/` | A Claude chat's parts: frames, the session registry, SDK-to-frame translation, history, `spawnChatQuery` and the system prompt | `spawn.ts` |
 | `core/src/bases/` | The Bases engine: lexer, parser, evaluator, filters, functions, sources, query, chart data, task rows, and the base file format (`baseFile.ts`: `.base.jsonl` and markdown read and write) | `query.ts`, `baseFile.ts` |
 | `core/src/voice/` | [Dictation](../editor/dictation.md): the speech model child and the language setting | `speech.ts` |
 | `core/src/webClip/` | Saving a web page as a note: download, extract, convert, defuse, write (the app's dialog is `app/src/clip/`) | `saveClip.ts`, `pageToNote.ts` |

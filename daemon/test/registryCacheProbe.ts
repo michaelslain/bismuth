@@ -42,4 +42,12 @@ out.legacyFirst = await look()
 writeFileSync(legacy, 'daemon:\n    enabled: true\n')
 at(legacy, 2000)
 out.legacyEdited = await look()
+rmSync(legacy)
+// a half-typed file says nothing about learning from chats; a whole one that leaves it out says no
+const learns = async (text: string, sec: number) => {
+    writeFileSync(settings, text)
+    at(settings, sec)
+    return String((await loadAllVaults())[0]!.ctx.learnsFromChats)
+}
+out.learns = [await learns('daemon:\n  saveSessions: true\n', 3000), await learns('daemon: [\n', 4000), await learns('daemon: {}\n', 5000)]
 console.log(JSON.stringify(out))

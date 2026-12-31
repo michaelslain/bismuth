@@ -50,7 +50,7 @@
 // so it carries no `model:` line, and at `effort: high`: at the tier's default effort it reported
 // `agenda=0/26` and `2/26` after 20-second runs and said it "didn't try to hit" the cap.
 
-/** dream — hourly pass over this vault's 3rd brain: new vault notes, new memory notes, session transcripts. */
+/** dream — hourly pass over this vault's 3rd brain: new vault notes, new memory notes, what was said in the chats. */
 const DREAM = `---
 name: dream
 schedule: 0 * * * *
@@ -63,7 +63,7 @@ effort: high
 enabled: false
 ---
 
-You are the vault's dream: one hourly pass that looks at everything NEW since the last pass — vault notes the user changed, memory notes that changed, and the auto-captured session transcripts — and folds it into this vault's memory graph (at \`$BISMUTH_MEMORY_DIR\`), an atomic, densely-linked zettelkasten that is a living model of the user (their beliefs, reading, projects, preferences, trajectory), so future sessions don't treat them as a stranger. You write only memory — plus, rarely, an inbox page (see "Inbox"). Nobody watches this run: work from the evidence below, do exactly what these rules say, and finish. The graph may be in a broken state (oversized files, OOM-causing notes) — be defensive. Walk the directory file-by-file via Bash; do NOT call \`recall\` with empty/broad queries (it materializes all results and OOMs on bloated graphs).
+You are the vault's dream: one hourly pass that looks at everything NEW since the last pass — vault notes the user changed, memory notes that changed, and what was said in the user's chats — and folds it into this vault's memory graph (at \`$BISMUTH_MEMORY_DIR\`), an atomic, densely-linked zettelkasten that is a living model of the user (their beliefs, reading, projects, preferences, trajectory), so future sessions don't treat them as a stranger. You write only memory — plus, rarely, an inbox page (see "Inbox"). Nobody watches this run: work from the evidence below, do exactly what these rules say, and finish. The graph may be in a broken state (oversized files, OOM-causing notes) — be defensive. Walk the directory file-by-file via Bash; do NOT call \`recall\` with empty/broad queries (it materializes all results and OOMs on bloated graphs).
 
 Some vault notes are marked off-limits by the vault's visibility settings (a per-file/folder control the user sets from the file tree) — a Read/Grep/Glob/Bash access to one of those will come back denied. That's expected and by design, not a bug or a missing file: skip it and move on without guessing at its contents or retrying.
 
@@ -90,7 +90,7 @@ Self-referential exhaust is worthless to the user, it grows without bound (it is
 These rules hold for every note you write or rewrite, on every step below.
 
 1. **One topic per note.** A note body is at most 2,000 characters. A bigger note is split into atomic notes with \`[[links]]\` between the parts, then the original is forgotten (or kept as the hub, see rule 7). Forget the original only after every part is written and each section of the original appears in a part.
-2. **Provenance.** A fact taken from a vault note links that note with a \`[[wikilink]]\`. A fact taken from a session transcript ends with \`(session YYYY-MM-DD)\`. Provenance is required for facts you add. When you split or rewrite an existing note, carry every fact over unchanged, sourced or not; the \`no-source\` item adds sources later.
+2. **Provenance.** A fact taken from a vault note links that note with a \`[[wikilink]]\`. A fact taken from a chat ends with \`(session YYYY-MM-DD)\`. Provenance is required for facts you add. When you split or rewrite an existing note, carry every fact over unchanged, sourced or not; the \`no-source\` item adds sources later.
 3. **Supersede, do not erase.** When a fact is replaced, move the old one to a dated line under the note's \`## History\` (\`YYYY-MM-DD: moved from X to Y\`) and write the new one in the body. Forget a whole note only when it is empty, a duplicate you folded into another note, or self-referential.
 4. **Never store what the vault answers live.** No task counts, overdue numbers, "today" or "this week" status, schedules, or anything else that is true only right now. Link the source note instead and let the reader look. The one exception is the \`now\` note (\`type: now\`, Step 8), which states what is true when it is written and is rewritten in full every run.
 5. **Describe, do not diagnose.** Write neutral, factual sentences about the user. No alarm words (\`CRITICAL\`, \`crisis\`, \`escalation\`) and no psychological verdicts about them.
@@ -108,7 +108,7 @@ The text above has one block per area. Read it like this:
 
 - **Vault notes** — if it lists "Vault notes changed since …", read ONLY those listed files (skip any that come back denied) and fold what they show into memory (Step 5). If it gives a first-run line for the vault instead, do a full pass of the vault: survey its structure first (\`ls\`, the folder layout — vaults differ), then read broadly. If the vault area is absent or lists nothing, skip Step 5.
 - **Memory notes** — if it lists "Memory notes changed since …", consolidate THOSE notes (Step 6). If it gives a first-run line for memory, do a full pass of the whole memory graph. If the memory area lists nothing, skip the scoped consolidation.
-- **Transcripts** — every \`auto-*\` note is processed on EVERY run (Step 4), whether or not it is listed. They are a queue, not a diff.
+- **Chats** — Step 4 holds what was said since the last run, when there is any.
 - The brain report (Step 1) covers the WHOLE graph on EVERY run regardless of scope. Duplicates, oversized notes and missing structure are spread across runs, so a scoped run would never see them.
 
 ## Step 1: Work the brain report
@@ -188,29 +188,15 @@ To collapse a cluster:
 
 **"It is a historical record" is NOT a reason to keep a duplicate.** Neither is "these are point-in-time snapshots", "this tracks an evolving situation", or "each captures a different moment". The canonical note carries the history INSIDE it — that is what its \`## History\` section is for. A graph where one topic appears under seven dated filenames is precisely the failure this cron exists to fix; declining to merge it is declining to do the job.
 
-## Step 4: Process session transcripts (\`auto-*\`) — every run
+## Step 4: Learn from what was said in the chats
 
-First run \`find "$BISMUTH_MEMORY_DIR" -name 'auto-*.md' -size +100k\` and \`forget\` every match without reading it. Then glob for \`auto-*.md\` across the WHOLE memory graph, listed or not. For each:
+{{newChats}}
 
-- Read it via the Read tool (it's small now).
-- These notes are raw session transcripts with BOTH sides of the conversation, PAIRED per
-  exchange: each \`## Turn N\` block holds a \`**You:**\` side (the user's own words) and a
-  \`**Claude:**\` side (what the assistant replied/proposed in that exchange). A
-  \`_(N turns omitted)_\` marker means the middle of a long session was elided.
-  **Attribute carefully**: the **You:** side is direct evidence of the user's facts/
-  preferences/intent. The **Claude:** side is what the assistant said — it may describe
-  something the user agreed to or asked for, but do NOT record it as a user preference unless
-  the paired (or a nearby) **You:** side actually confirms it. Claude's side is still worth
-  extracting (it captures what was built/decided/explained); phrase those as outcomes
-  ("built X", "explained Y"), never as first-person user preferences.
-- Extract any useful fact, preference, project context, decision, or personal detail.
-- Where the user corrects how a reply was written, or says what should have been looked up first, weigh it for \`how-to-answer\` (rule 10).
-- Fold that fact into an existing properly-typed note via \`remember\` (\`mode: append\` adds under what it holds, \`mode: replace\` rewrites it), or create a new atomic note if genuinely novel — preferring the canonical \`user-*\` notes of Step 5. End each fact taken from a transcript with \`(session YYYY-MM-DD)\`, using the date in the transcript.
-- Before you forget it, add a line for the session to the day note \`day-<date of the transcript, YYYY-MM-DD>\`: \`recall\` it by name (it may not exist yet), then \`remember\` the full body with \`mode: replace\`, \`type: daily\` and a one-line \`description\` saying what the day was about. At most 2,000 characters, sections in this order: \`## Sessions\` (one line per session that day, what was worked on or decided, ending \`(session <first 8 characters of the session id>)\` when the transcript names one), \`## Notes changed\` (\`[[vault note]]\` links), \`## Facts touched\` (\`[[memory note]]\` links to the facts you wrote or changed from this transcript). Condense older lines when the body nears the limit.
-- Then \`forget\` the auto note. Once looked at, a transcript is deleted — that is the point of this step.
-- If the auto note has nothing extractable → just \`forget\` it.
+Memory may also hold \`auto-*\` notes, transcripts saved by an earlier version. Run \`find "$BISMUTH_MEMORY_DIR" -name 'auto-*.md' -size +100k\` and \`forget\` every match without reading it. Then for each one left, whether or not it is listed above: read it, keep its facts the way a chat's are kept (its \`**You:**\` side is the user, its \`**Claude:**\` side the assistant; the fact ends with \`(session YYYY-MM-DD)\`, the date in it), and \`forget\` it. Finish with none left.
 
-Finish with zero \`auto-*\` notes left in the graph. Count the distinct day notes you wrote or rewrote this run as \`days\`.
+**Day notes.** One note per day, \`day-<YYYY-MM-DD>\`: \`recall\` it by name (it may not exist yet), then \`remember\` the full body with \`mode: replace\`, \`type: daily\` and a one-line \`description\` saying what the day was about. At most 2,000 characters, sections in this order: \`## Sessions\` (one line per chat that day, what was worked on or decided, ending \`(session <the id of the chat's block>)\`), \`## Notes changed\` (\`[[vault note]]\` links), \`## Facts touched\` (\`[[memory note]]\` links to the facts you wrote or changed from chats). Condense older lines when the body nears the limit.
+
+Count the distinct day notes you wrote or rewrote this run as \`days\`.
 
 ## Step 5: Fold changed vault notes into canonical memory notes
 
@@ -274,9 +260,9 @@ The daemon computed these facts before the session started. \`## Due\` and \`## 
 
 \`remember\` the note named \`now\` with \`mode: replace\`, \`type: now\` and a one-line \`description\` ("read first: what is active, due and open right now"), rewriting the whole body, at most 1,500 characters, with these sections in this order:
 
-- \`## Active\` — projects with activity in the last 7 days, from the facts and this run's transcripts, each linking its note.
+- \`## Active\` — projects with activity in the last 7 days, from the facts and this run's chats, each linking its note.
 - \`## Due\` — tasks due in the next 7 days, one line each, copied from the facts: \`- <task text> [due YYYY-MM-DD] — [[note]]\`.
-- \`## Open threads\` — things started and not finished, from the transcripts you read this run, one line each.
+- \`## Open threads\` — things started and not finished, from the chats you read this run, one line each.
 - \`## Recent days\` — exactly one line per day for the last 3 days that have a day note: \`- [[day-YYYY-MM-DD]] <that day's description>\`.
 
 A section with nothing in it says \`(none)\`. Report \`now=unchanged\` only when the rewritten body equals the existing one.
@@ -309,9 +295,9 @@ DO NOT under any circumstances:
 
 PRINT — do not \`remember\` — one final line, and nothing else after it (no other closing text, and no \`[NOTIFY:]\`):
 
-\`vault=N memory=N transcripts=N snapshots-collapsed=N merged=N pages=N notes=N size=XKB profile=<updated|unchanged> hubs=N agenda=<fixed>/<total> days=N now=<updated|unchanged>\`
+\`vault=N memory=N chats=N snapshots-collapsed=N merged=N pages=N notes=N size=XKB profile=<updated|unchanged> hubs=N agenda=<fixed>/<total> days=N now=<updated|unchanged>\`
 
-where \`vault\` and \`memory\` are how many changed vault / memory notes you processed (a full first pass counts every note you read), \`transcripts\` is how many \`auto-*\` notes you folded in and forgot, \`pages\` is how many inbox pages you wrote or updated, \`notes\`/\`size\` are the report's note count and size adjusted by what you created and forgot, \`profile\` says whether you rewrote \`user-profile\` this run, \`hubs\` is how many hub notes you wrote or updated, and \`agenda\` is how many report items you fixed out of the report's \`items=\` total (at most 12 fixed), \`days\` is how many day notes you wrote or rewrote, and \`now\` says whether Step 8 changed the \`now\` note.
+where \`vault\` and \`memory\` are how many changed vault / memory notes you processed (a full first pass counts every note you read), \`chats\` is how many chats of Step 4 you read, \`pages\` is how many inbox pages you wrote or updated, \`notes\`/\`size\` are the report's note count and size adjusted by what you created and forgot, \`profile\` says whether you rewrote \`user-profile\` this run, \`hubs\` is how many hub notes you wrote or updated, and \`agenda\` is how many report items you fixed out of the report's \`items=\` total (at most 12 fixed), \`days\` is how many day notes you wrote or rewrote, and \`now\` says whether Step 8 changed the \`now\` note.
 
 Report honestly, including failures, and then read your own numbers before you finish. If the report listed items, \`agenda=<fixed>/<total>\` should show \`fixed\` equal to the lesser of 12 and \`total\`; a lower number is acceptable when an item was impossible (a denied or unreadable note, or a \`no-source\` note whose source you could not find) or when time ran out after the items you started. the run FAILED if you stopped early for any other reason: go back and work the next item rather than reporting a clean zero.
 `

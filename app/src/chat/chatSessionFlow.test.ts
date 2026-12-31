@@ -43,6 +43,9 @@ describe('the picked mode holds for the next session', () => {
     test('a private chat stays private in the session after an ended one', () => {
         expect(got.privateAfterEnd).toBe(true)
     })
+    test('made private while the socket is down, the server is told at the reconnect, with the conversation', () => {
+        expect(got.privateAfterReconnect).toEqual({ type: 'set_private', private: true, sessionId: 'kept-1' })
+    })
 })
 
 describe('a message written into a dead socket', () => {

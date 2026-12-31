@@ -442,9 +442,7 @@ export function spawnChatQuery(
                 // memory relevant to the prompt and inject it as `additionalContext`. the recall service wraps the
                 // block in a `<bismuth-memory>` envelope that demarcates the vault's 3rd brain from Claude's
                 // OWN memory, so an in-app chat never conflates the two stores. Read session.memoryDir via the
-                // closure so a respawnSession respawn keeps recall wired. captureToMemory already strips that
-                // injected `<bismuth-memory>` block (stripInjectedBlocks) before collecting, so recall never
-                // amplifies through the recall→collect→recall loop. the recall service never throws and each call
+                // closure so a respawnSession respawn keeps recall wired. the recall service never throws and each call
                 // is raced through recallWithin (prompt 1500 ms, tool batch 700 ms), so a bloated/slow graph
                 // degrades to "no recall" rather than stalling the turn.
                 ...(session.memoryDir

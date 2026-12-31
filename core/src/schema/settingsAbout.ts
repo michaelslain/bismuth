@@ -115,7 +115,7 @@ export const SETTING_ABOUT: Record<string, string> = {
         'desktop alerts when the assistant sends you a page',
     'daemon.openNewPages': 'open new inbox pages as soon as they arrive',
     'daemon.saveSessions':
-        'save your agent chats as notes the assistant remembers',
+        'learn from your chats while they happen',
     'daemon.backend': 'which ai tool runs the background assistant',
     'daemon.inheritUserMcp':
         'let the assistant use your own Claude tools and plugins',
@@ -255,7 +255,7 @@ export const SETTING_ALSO: Record<string, string> = {
     'daemon.enabled': 'memory crons',
     'daemon.inboxRetentionDays': 'delete expire',
     'daemon.notifications': 'notify',
-    'daemon.saveSessions': 'history transcripts',
+    'daemon.saveSessions': 'history transcripts learn memory',
     'daemon.inheritUserMcp': 'servers',
     'daemon.recall.enabled': 'context injection',
 

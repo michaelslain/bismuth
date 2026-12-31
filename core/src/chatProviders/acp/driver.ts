@@ -92,6 +92,7 @@ import {
 import type { FileSink } from 'bun'
 import { emitPromptTitle } from '../titleFromPrompt'
 import { PRIVATE_ERASERS, privateChats } from '../privateErase'
+import { markPrivateChat, togglePrivateMark, unmarkErasedChat } from '../../privateChatMarks'
 import {
     AcpRpcError,
     choosePermissionOption,
@@ -411,6 +412,8 @@ interface AcpSession {
     startedAt: number
     /** The chat's private toggle (setPrivate): erase the session from the agent's store on close. */
     private?: boolean
+    /** The id being resumed, known before `sessionId` is. */
+    resumeId?: string
     /** Undecoded tail of the stdout stream (a JSON-RPC line can arrive split across chunks). */
     stdoutPending: string
     /** True once the fallbackArgs respawn has been tried (retried ONCE, never looped). */
@@ -526,6 +529,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
     // only into arrow/expression closures defined after the guard — sees AcpAgentSpec, never
     // `AcpAgentSpec | undefined`.
     const agent: AcpAgentSpec = found
+    /** Its adapter runs Claude Code, so a private chat's id is marked on disk (privateChatMarks.ts). */
+    const writesClaudeLog = agent.privateErase === 'claude'
 
     const sessions = new Map<string, AcpSession>()
     const opening = new Map<string, AcpOpening>()
@@ -1153,6 +1158,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             lastActivityAt: Date.now(),
             startedAt: Date.now(),
             private: privateChats.has(chatId),
+            resumeId,
             stdoutPending: '',
             usedFallbackArgs: false,
             local,
@@ -1175,6 +1181,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
         // Put on the agent once its session exists, ahead of every turn (applyMode).
         if (o.permissionMode && (agent.askMode || agent.passModeNames))
             s.translateState.manifest.permissionMode = o.permissionMode
+        // Marked before the agent loads the resumed log.
+        if (s.private && resumeId && writesClaudeLog) markPrivateChat(resumeId, true)
         sessions.set(chatId, s)
         if (o.graceMs !== undefined)
             scheduleSessionClose(s, o.graceMs, () => closeChat(chatId))
@@ -1241,6 +1249,8 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
                         ? created.sessionId
                         : null
             }
+            // A private chat's id is marked before anything else is done with it.
+            if (s.private && s.sessionId && writesClaudeLog) markPrivateChat(s.sessionId, true)
             if (sessions.get(chatId) !== s) return null // closed while we awaited
             s.modelShape = detectModelShape(result)
             if (listed) {
@@ -1780,6 +1790,7 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
             env: process.env,
             bin: whichBinary(agent.binary) ?? undefined,
         }).catch(() => {})
+        if (writesClaudeLog && s.sessionId) unmarkErasedChat(s.sessionId)
     }
 
     shutdownHooks.push(() => {
@@ -1803,7 +1814,9 @@ function createAcpBackend(agentId: BackendId): ChatBackend {
 
         setPrivate: (chatId: string, on: boolean) => {
             const s = sessions.get(chatId)
-            if (s) s.private = on
+            if (!s) return
+            if (writesClaudeLog) togglePrivateMark(s.sessionId ?? s.resumeId, s.private, on)
+            s.private = on
         },
 
         openSession: (ctx: ChatTurnContext) => {

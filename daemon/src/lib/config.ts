@@ -57,6 +57,9 @@ export interface VaultContext {
      *  (pruneActivityLogs is skipped at brain-start) and every Claude session's transcript is copied
      *  into {@link sessionLogsDir} after each turn (lib/sessionArchive.ts). */
     keepLogs: boolean
+    /** settings.daemon.saveSessions — off by default. On: the dream reads what is new in this vault's chats
+     *  (daemon/newChats.ts). */
+    learnsFromChats: boolean | undefined
     daemonDir: string
     memoryDir: string
     cronsDir: string
@@ -106,6 +109,7 @@ export function vaultPaths(
         inheritUserMcp,
         email: { enabled: false, address: '' },
         keepLogs: false,
+        learnsFromChats: false,
         daemonDir,
         memoryDir: join(daemonDir, 'memory'),
         cronsDir,

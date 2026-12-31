@@ -33,6 +33,7 @@ The daemon keeps its state in two places: one machine directory shared by every 
 | `started-processes/<hash>` | the text of a pid file | Each background process the daemon started, so that it stops only its own |
 | `definition-notes/<vault hash>/<hash>.json` | `{ path, changes }`: the last whole text and the later changes of a setting or a part, each with its time | The cron and process files you last saved, switched, renamed or deleted, so the [end of a cron run](crons-and-processes.md#what-a-cron-session-cannot-change) leaves them |
 | `logs/bismuth-daemon.{stdout,stderr}.log` | text | The service's output |
+| `chats-read/<hash>.json` | JSON | How far each chat of one vault was read for [learning from chats](memory.md#learn-from-chats); present while the vault's `daemon.saveSessions` is on. Without it, reading starts from the present. `<hash>.stopped` beside it says that the last run could read no chat |
 | `logs/vault-registry.log` | text | A line each time a vault is dropped from `vaults.json`, or the list is found damaged |
 | `.claude-bot-migrated` | vault path | The vault that received a copy of a standalone `~/.claude-bot` brain; see [migrating](../overview/migrating.md) |
 
@@ -99,7 +100,7 @@ The activity log is the daemon's history: every cron, inbox page and button run,
   "event": "finished",
   "outcome": "success",
   "durationMs": 84213,
-  "summary": "vault=3 memory=1 transcripts=2 merged=1 pages=0",
+  "summary": "vault=3 memory=1 chats=2 merged=1 pages=0",
   "ts": "2026-10-08T03:25:25.415Z"
 }
 ```

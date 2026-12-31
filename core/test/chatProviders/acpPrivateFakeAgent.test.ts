@@ -9,6 +9,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:tes
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHAT_BACKENDS } from '../../src/chatProviders/backends'
+import { privateChats } from '../../src/chatProviders/privateErase'
+import { isPrivateChat } from '../../src/privateChatMarks'
 import { makeChatFrameCollector } from '../support/chatFrameCollector'
 import {
     makeAcpFakeAgentStubDir,
@@ -143,8 +145,31 @@ describeOrSkipSlow('a private ACP chat erases itself on close (fake agent)', () 
         writeFileSync(transcript, 'secret')
 
         CHAT_BACKENDS['claude-code-acp'].setPrivate(chatId, true)
+        expect(isPrivateChat(sessionId)).toBe(true)
         CHAT_BACKENDS['claude-code-acp'].closeChat(chatId)
         expect(await until(() => !existsSync(transcript))).toBe(true)
+        expect(await until(() => !isPrivateChat(sessionId))).toBe(true)
+    }, 20_000)
+
+    test('claude-code-acp: a session started private is marked when its id is learned', async () => {
+        stub('npx')
+        const claude = tempDir('bismuth-acp-private-learned-')
+        temps.push(claude)
+        process.env.CLAUDE_CONFIG_DIR = claude
+        const chatId = 'cca-3'
+        const c = makeChatFrameCollector()
+        privateChats.add(chatId)
+        try {
+            CHAT_BACKENDS['claude-code-acp'].openSession({ chatId, cwd: claude, sink: c.sink })
+            const frame = await c.waitFor(f => f.type === 'session')
+            pids.push(await waitForPidFile(pidFile))
+            const sessionId = frame.type === 'session' ? frame.sessionId : ''
+            expect(isPrivateChat(sessionId)).toBe(true)
+            CHAT_BACKENDS['claude-code-acp'].closeChat(chatId)
+            expect(await until(() => !isPrivateChat(sessionId))).toBe(true)
+        } finally {
+            privateChats.delete(chatId)
+        }
     }, 20_000)
 
     test('the toggle turned back off keeps the conversation', async () => {
@@ -164,6 +189,7 @@ describeOrSkipSlow('a private ACP chat erases itself on close (fake agent)', () 
 
         CHAT_BACKENDS['claude-code-acp'].setPrivate(chatId, true)
         CHAT_BACKENDS['claude-code-acp'].setPrivate(chatId, false)
+        expect(isPrivateChat(sessionId)).toBe(false)
         CHAT_BACKENDS['claude-code-acp'].closeChat(chatId)
         await new Promise(r => setTimeout(r, 1500))
         expect(existsSync(transcript)).toBe(true)

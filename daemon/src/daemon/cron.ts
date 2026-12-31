@@ -21,6 +21,7 @@ import {
     type BrainAgenda,
 } from './brainReport'
 import { refreshSummaries } from './summaryRefresh'
+import { WORTH_A_RUN_CHARS, collectNewChats, noteLearning, substituteNewChats } from './newChats'
 import { isOwnFolder, writeOwn } from '../lib/ownFolder.ts'
 import { startAwakeTimeout } from './awakeTimeout.ts'
 import {
@@ -75,7 +76,7 @@ import { logActivity, type ActivityEvent } from '../lib/activityLog'
 import { heartbeatDevice, isOwner } from '../lib/owner'
 import { eachVault } from '../lib/eachVault'
 import { safeTick } from '../lib/safeTick'
-import { loadEnabledVaults } from '../lib/registry.ts'
+import { loadAllVaults, loadEnabledVaults } from '../lib/registry.ts'
 import {
     DEFAULT_CRON_TIMEOUT,
     CRON_CHECK_INTERVAL_MS,
@@ -1342,12 +1343,15 @@ async function startJob(
         ? await resolveBrainAgenda(ctx)
         : undefined
     const agendaKey = agenda ? agenda.key : undefined
+    // Only the dream learns: two readers would share one place in each chat.
+    let chats = job.file === 'dream' ? await collectNewChats(ctx) : undefined
     if (job.incremental) {
         const pendingAgenda = agendaPending(
             agendaKey ?? null,
             lastFired[job.name]?.agenda,
         )
-        const plan = await resolveIncrementalRun(ctx, job, { pendingAgenda })
+        const newChats = (chats?.chars ?? 0) >= WORTH_A_RUN_CHARS
+        const plan = await resolveIncrementalRun(ctx, job, { pendingAgenda, newChats })
         if (plan.skip) {
             const note =
                 agendaKey && plan.note?.startsWith('skipped: no changes')
@@ -1452,17 +1456,23 @@ async function startJob(
                   })
                 : () => {}
         try {
+            const body = await substituteNowFacts(
+                agenda
+                    ? substituteBrainReport(
+                          promptOverride ?? job.prompt,
+                          agenda.text,
+                      )
+                    : (promptOverride ?? job.prompt),
+                ctx,
+            )
+            // looked at again: a chat made private or hidden since is not sent, and none is when it was switched off
+            if (chats?.chars) {
+                const known = (await loadAllVaults()).find(v => v.ctx.root === ctx.root)
+                chats = await collectNewChats(known ? { ...ctx, learnsFromChats: known.enabled && known.ctx.learnsFromChats === true } : ctx)
+            }
             const prompt = buildCronPrompt({
                 jobName: job.name,
-                body: await substituteNowFacts(
-                    agenda
-                        ? substituteBrainReport(
-                              promptOverride ?? job.prompt,
-                              agenda.text,
-                          )
-                        : (promptOverride ?? job.prompt),
-                    ctx,
-                ),
+                body: chats ? substituteNewChats(body, chats) : body,
                 memoryDir: ctx.memoryDir,
                 triggerContext,
                 notify: job.notify,
@@ -1513,6 +1523,7 @@ async function startJob(
             if (checkpoint && result === 'success') {
                 await advanceIncrementalCheckpoints(ctx, checkpoint)
             }
+            if (result === 'success') chats?.advance()
             if (job.notify) {
                 const status =
                     result === 'success'
@@ -1767,6 +1778,7 @@ export function startCronScheduler(): void {
                 if (!(await isOwner())) return
                 const now = new Date()
                 // One tick fans out across every enabled vault — the multiplex.
+                for (const { ctx, enabled } of await loadAllVaults()) noteLearning(enabled || ctx.learnsFromChats === undefined ? ctx : { ...ctx, learnsFromChats: false })
                 await eachVault('cron', await loadEnabledVaults(), async ctx => {
                     // the person may turn it off in another editor: known here, no agent can turn it on again
                     fullAutoOf(ctx.root)

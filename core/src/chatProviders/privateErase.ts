@@ -18,6 +18,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { openclawSessionKey, type PrivateEraser } from './acp/agents'
 import { agentSpawn } from '../claudeWhich'
+import { claudeProjectsDir } from '../privateChatMarks'
 
 /** Chat ids marked private, set by the router (./index.ts). Every session a driver creates for one
  *  starts private, so a chat stays private when its session ends and another starts in it. */
@@ -172,7 +173,7 @@ export async function eraseCodexThread(ctx: EraseContext): Promise<void> {
  *  project directory is searched, so the slug's encoding does not matter. */
 export async function eraseClaudeSession(ctx: EraseContext): Promise<void> {
     if (!ctx.sessionId) return
-    const projects = join(ctx.env.CLAUDE_CONFIG_DIR || join(home(ctx.env), '.claude'), 'projects')
+    const projects = claudeProjectsDir(ctx.env)
     for (const dir of children(projects)) {
         remove(join(dir, `${ctx.sessionId}.jsonl`))
         remove(join(dir, ctx.sessionId))

@@ -9,6 +9,7 @@ import { setTurnVault } from '../agentBackends/localModelProbe'
 import type { BackendId } from '../agentBackends/catalog'
 import type { ChatFrame, ChatImage } from '../chat'
 import { endProcessWrites } from '../chat/chatProcessWrites'
+import { privateChats } from './privateErase'
 
 export type HeadlessTurn = {
     backend: BackendId
@@ -91,6 +92,7 @@ export function runHeadlessTurn(
             } catch {
                 // closing is best effort; the outcome is already decided
             }
+            privateChats.delete(chatId)
             if (err) reject(err)
             else resolve(text)
         }
@@ -120,6 +122,8 @@ export function runHeadlessTurn(
             }
         }
 
+        // private from its first line: its log stands in the vault's own folder until the turn is over
+        privateChats.add(chatId)
         timer = setTimeout(
             () => finish(coded(`${turn.backend} turn timed out after ${timeoutMs} ms`, TURN_TIMED_OUT)),
             timeoutMs,

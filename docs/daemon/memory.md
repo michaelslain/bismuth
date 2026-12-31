@@ -136,30 +136,66 @@ Add `visibility: hidden` or `visibility: chat-only` to a note's frontmatter. A r
 
 The check fails closed. The strictest `visibility` line in the frontmatter wins, a value the parser cannot read counts as `hidden`, and a file that opens a `---` fence and never closes it counts as `hidden`. A restricted memory note is a per-note setting; there is no folder cascade inside the memory folder. [Visibility](../vault/visibility.md) covers the vault-wide controls.
 
-## Save sessions
+## Learn from chats
 
-`daemon.saveSessions` in `.settings` controls whether finished conversations are saved as memory. It is off by default. When it is `true`, each agent session that ends in a Bismuth terminal tab, and each in-app chat that ends, is written as an `auto-*` note holding your prompts and the replies. Sessions that are trivial or fired by a cron are skipped, and a chat that opened a file you restricted from the daemon is not saved. When it is `false` or absent, nothing is saved and no `auto-*` note appears.
+With `daemon.saveSessions` on, each hourly run of the `dream` cron reads what is new in this vault's chats and keeps the facts in memory: what you like, what you decide, what you are working on. A chat does not have to end first. It is off by default, and it needs the daemon and `dream` on.
 
 ```yaml
 daemon:
+  enabled: true
   saveSessions: true
 ```
 
-The key is read when a session ends, so flipping it applies to the next session end without restarting a terminal tab or the app. Ending a session still removes it from the agents graph either way.
+```bash
+bismuth daemon cron toggle dream --vault <vault>   # the cron that reads the chats
+```
+
+The app asks once, `learn from your chats?`, when the daemon is on and `.settings` has no `daemon.saveSessions`. **yes, learn from chats** sets the key and turns `dream` on. **no**, `Escape` and `[x]` save `false`. The first-run privacy slide has the same switch, `learn from chats`. Setting the key yourself leaves `dream` as it is.
+
+The text of your chats is sent to the AI the daemon runs on, which the question names, and counts toward its usage limit.
+
+### Which chats are read?
+
+The dream reads Claude Code chats held in the vault's folder: the app's own chats on Claude Code, its `Claude Code (ACP)` adapter included, and `claude` run in a terminal in that folder. Chats with other agents, such as Codex or opencode, are not read, and neither is a session started in a subfolder of the vault.
+
+It gets what you wrote and the text of the replies, whole. Tool calls, their results and subagent text are left out. Your last message an earlier run read and the last answer to it come along, shortened, so that a short answer such as "yes" can be understood.
+
+These chats are left out:
+
+- [private chats](../chat/overview.md#how-do-i-keep-a-conversation-private);
+- chats [hidden from the daemon](../vault/visibility.md#how-do-i-hide-a-past-chat), at `chat-only` or `hidden`;
+- chats that hold the text or the name of a note hidden from the daemon, in this vault or another one on this computer. When the other vault cannot be read, because its disk is not connected or its `.settings` is broken, every chat that names its folder;
+- chats in which a model that is not Claude answered, such as one of your own on this computer;
+- the daemon's own sessions.
+
+A chat that cannot be checked is left out and looked at again at the next run. When Bismuth cannot tell what is hidden, because a hidden note, a hidden folder or `.settings` cannot be read, no chat is read and `bismuth doctor` says so. Marking a chat private or hidden does not take back facts the dream already kept from it.
+
+### When is a chat read?
+
+Reading starts from the moment the daemon first sees the switch on. What was said while the switch or the daemon was off is not read, unless the daemon was not running to see it.
+
+- A run takes at most 120,000 characters, oldest first. The rest waits for the next hour. Of a single message longer than that, only the first 120,000 are read.
+- Under 50 characters of new text starts no run by itself; a run that happens anyway takes them.
+- A chat is left alone until its first message is a minute old, and a message until it was answered.
+- The place read up to moves only when the run succeeds, so a failed run's text is read again.
+
+The daemon writes no copy of a chat. It keeps how far each chat was read in [`~/.bismuth/daemon/chats-read/`](storage.md). The text is part of the dream run's prompt, so the agent's own record of that run holds it, as does [a kept daemon log](storage.md#keep-every-log-with-daemonkeeplogs).
+
+Only `dream` learns from chats. A `dream.md` you edited that has no `{{newChats}}` placeholder gets the chats at the end of its prompt.
 
 ## How `dream` maintains the graph
 
-The seeded `dream` cron works the memory health report worst first, up to 12 items per run and again each hour while items remain, then folds your changed notes and the session transcripts that your terminal sessions and chats save as `auto-*` notes into a small set of canonical notes. It writes memory only through `remember` and `forget`, and files an inbox page only when something needs you. [Crons and processes](crons-and-processes.md#seeded-crons-and-files) describes the full run.
+The seeded `dream` cron works the memory health report worst first, up to 12 items per run and again each hour while items remain, then folds your changed notes and, with [learn from chats](#learn-from-chats) on, what was said in your chats into a small set of canonical notes. It writes memory only through `remember` and `forget`, and files an inbox page only when something needs you. [Crons and processes](crons-and-processes.md#seeded-crons-and-files) describes the full run.
 
-The dream deletes each `auto-*` note once it has folded it in, so memory keeps facts, not conversations. To find what was said in a past conversation, run `bismuth history` ([CLI reference](../cli/reference.md#history)).
+Memory keeps facts, not conversations. The dream folds any `auto-*` note (a saved transcript) in the memory folder into those facts and forgets it. To find what was said in a past conversation, run `bismuth history` ([CLI reference](../cli/reference.md#history)).
 
 ### Day notes and `now`
 
 The dream keeps a dated trail of what happened, in notes of `type: daily` with exactly these names: `day-YYYY-MM-DD`, `week-YYYY-Www` (ISO week) and `month-YYYY-MM`. They are the one exception to the no-dates-in-names rule. The `now` note, below, is the other note the health report treats as exempt: the `dated-name`, `status-lines`, `dated-tags`, `cluster`, `duplicate` and `no-source` checks skip digest notes and `now`, because a digest is a dated log and `now` states what is true when it is written. The size, link and description checks still apply to them. The dream never merges either kind, and forgets a day note only by folding it into its week. A name such as `day-notes` is not a digest note and is still reported.
 
-- **Day note.** Before it deletes a transcript note, the dream adds a line for that session to the day note of the transcript's date. A day note is at most 2,000 characters with three sections in order: `## Sessions` (one line per session, ending `(session <first 8 characters of the id>)` when the transcript names one), `## Notes changed` (links to the vault notes that changed that day) and `## Facts touched` (links to the memory notes it wrote from the session). Its `description` says what the day was about.
+- **Day note.** For each chat it keeps something from, the dream brings up to date the day note of the day the chat was held on. A day note is at most 2,000 characters with three sections in order: `## Sessions` (one line per chat, ending `(session <first 8 characters of the id>)`), `## Notes changed` (links to the vault notes that changed that day) and `## Facts touched` (links to the memory notes it wrote from chats). Its `description` says what the day was about.
 - **Roll-up.** Memory keeps day notes for the last 30 days. The health report lists a `rollup` item, detail `fold into week-YYYY-Www`, for each week with day notes more than 30 days old, and one with detail `link from month-YYYY-MM` for each month with week notes more than 182 days old that its month note does not link. For a week, the dream writes or updates the week note with a `description` that summarises the week, a `## Days` section of one `- YYYY-MM-DD — <description>` line per day, and every distinct link from the days' `## Notes changed` and `## Facts touched` merged under the same headings. Those two link sections sit outside the 2,000-character limit, which the rest of the week note keeps; then it forgets those day notes. The week keeps what it already says, and a day's date stays as plain text, so the week still reaches the notes and facts of its days. For a month, the dream writes or updates the month note with a `## Weeks` section of one `- [[week-YYYY-Www]] — <description>` line per week; the week notes stay, and a `[[name]]`, `[[name|alias]]` or `[[name#heading]]` link counts. The item clears once no day note is older than 30 days and every old week is linked.
-- **`now`.** One note named `now`, `type: now`, is rewritten in full on every run, at most 1,500 characters, with `## Active` (projects with activity in the last 7 days), `## Due` (tasks due in the next 7 days as `- <task text> [due YYYY-MM-DD] — [[note]]`), `## Open threads` (started and not finished, from the transcripts) and `## Recent days` (one line for each of the last 3 days that have a day note). An empty section reads `(none)`. It is the one note allowed to state what is true at the moment it is written. Recall treats it like a digest: it is left out of the session-start index and is never injected as a note about the open note (the link boost); the session-start brain shows it under `# Now`.
+- **`now`.** One note named `now`, `type: now`, is rewritten in full on every run, at most 1,500 characters, with `## Active` (projects with activity in the last 7 days), `## Due` (tasks due in the next 7 days as `- <task text> [due YYYY-MM-DD] — [[note]]`), `## Open threads` (started and not finished, from the chats the run read) and `## Recent days` (one line for each of the last 3 days that have a day note). An empty section reads `(none)`. It is the one note allowed to state what is true at the moment it is written. Recall treats it like a digest: it is left out of the session-start index and is never injected as a note about the open note (the link boost); the session-start brain shows it under `# Now`.
 
 The daemon computes the facts for `## Due` and `## Recent days` before the session starts, so the model copies them: the tasks come from the query `bismuth task list --query 'not done and due before <today + 7 days>'` runs, the vault folders with notes modified in the last 7 days come with counts, and the three newest day notes come with their descriptions. Paths hidden from the daemon by [visibility](../vault/visibility.md) are left out.
 
@@ -189,6 +225,14 @@ The memory folder is its own git repository, separate from the vault's. While th
 
 `parseNoteFile` splits a file at `---` lines and parses the head with a hand-written parser rather than a YAML library: the first colon splits key from value, an `[a, b]` value becomes a list, and a bare `tags` value becomes a one-item list. Body text that itself contains a `---` line survives. `extractBacklinks` reads `[[…]]` with a regular expression, trims, and removes duplicates. Writing uses a fixed key order: `type`, `tags`, `created`, `updated`, then `description` (double-quoted when a plain value would misparse) and `visibility` when set.
 
+### Reading the chats
+
+`collectNewChats` (`daemon/src/daemon/newChats.ts`) reads the session logs under the agent CLI's `projects/<encoded vault>` folder and renders one `<chat>` block for each chat with unread messages, under rules on how to read them. `cron.ts` calls it for the `dream` job alone, puts the result where the prompt says `{{newChats}}` after every other placeholder, and calls `advance` when the run succeeds. `noteLearning` runs at each look at the crons: it starts the vault's file in `chats-read/` (`core/src/chatsRead.ts`) when the switch is on and removes it when the switch or the daemon is off. The chats are collected again right before the prompt is sent, so one made private or hidden meanwhile is not in it.
+
+A private chat is known by an empty file named after its session id in `~/.bismuth/private-chats/` (`core/src/privateChatMarks.ts`). Hidden notes are looked for with `chatsHoldingHidden` (`core/src/hiddenInChats.ts`).
+
+`bench/chatLearning.ts` replays days of real chats through the dream on a throwaway vault ([measurement tools](../contributing/visual-checks.md#performance-and-measurement-tools)).
+
 ### Retrieval modules
 
 | Module | Role |
@@ -200,9 +244,9 @@ The memory folder is its own git repository, separate from the vault's. While th
 | `answers.ts` | The `how-to-answer` note: its name, its size limit and its text for the brain |
 | `digests.ts` | Digest note names (`day-…`, `week-…`, `month-…`), `isDigestNote` and `isNowNote`, `digestsCovering` for time routing and `rollupPlan` for the `rollup` health item |
 | `health.ts` | `brainHealth` computes the health report items and `formatBrainHealth` renders them as a numbered list capped at 3,000 characters under a header carrying the item total; the daemon fills `{{brainReport}}` in a cron prompt with it (`daemon/src/daemon/brainReport.ts`) |
-| `transcript.ts` | Turn a finished conversation into an `auto-*` note; `relay/lib/memory.ts` and `core/src/chat/memoryCapture.ts` call it only when `daemon.saveSessions` is `true` |
+| `transcript.ts` | Turn a session log's entries into paired turns of text, for `bismuth history` and chat search |
 | `resultBudget.ts` | Order `recall` matches and split them into whole notes, pointers and an omitted count at the result and pointer budgets |
 | `sessionHistory.ts` | Parse a Claude Code session log for `bismuth history`, and apply the same budget to its sessions |
 | `search.ts` | `searchMemory`, a ranked search that returns whole notes (up to 10) above the prompt-mode score floor |
 
-Source: `memory/src/{graph,query,rank,pack,recall,search,health,digests,noteCache,transcript,resultBudget,sessionHistory}.ts`, `daemon/src/daemon/{brainReport,defaultCrons,nowFacts}.ts`, `mcp/src/memory.ts`, `cli/src/commands/memory.ts`, `core/src/{memoryRecall,memoryLinkBoost,backup,openFolder}.ts`, `core/src/chat/memoryCapture.ts`, `relay/lib/memory.ts`
+Source: `memory/src/{graph,query,rank,pack,recall,search,health,digests,noteCache,transcript,resultBudget,sessionHistory}.ts`, `daemon/src/daemon/{brainReport,defaultCrons,nowFacts,newChats,cron}.ts`, `mcp/src/memory.ts`, `cli/src/commands/memory.ts`, `core/src/{memoryRecall,memoryLinkBoost,backup,openFolder,privateChatMarks,hiddenInChats}.ts`, `app/src/app/useLearnFromChats.ts`, `app/src/daemon/LearnFromChatsDialog.tsx`

@@ -221,14 +221,11 @@ export interface ChatSession {
     lastManifest?: ChatManifest
     /** True while chat.ts reads the status of an MCP server that is still connecting. */
     watchingMcp?: boolean
-    /** The vault's 3rd-brain dir when the daemon is enabled — a finished chat's conversation is
-     *  captured there as an auto note (like the relay SessionEnd hook does for terminals), so
-     *  the dream cron consolidates in-app chats too. Undefined = daemon off = no capture. */
+    /** The vault's 3rd-brain dir when the daemon is enabled: each turn recalls from it (spawn.ts).
+     *  Undefined = daemon off = no recall. */
     memoryDir?: string
     /** Called when the model's answer starts: what the prompt's hooks added has reached it (spawn.ts). */
     onAnswer?: () => void
-    /** Completed turns this session — a conversation with none isn't worth a memory note. */
-    turnCount: number
     /** The conversation summary once known (maybeEmitTitle) — the agents-graph node label. Falls back
      *  to the cwd basename in the snapshot until a summary exists. */
     title?: string
@@ -240,10 +237,8 @@ export interface ChatSession {
     subagents: SubagentRoster
     /** Its background shells and workflows still running (chatBackgroundWork.ts). */
     background: BackgroundWork
-    /** Latch so a grace-timeout close after an explicit close can't write the note twice. */
-    captured?: boolean
-    /** The chat's private toggle (setPrivate): when the conversation ends its transcript and saved
-     *  model are erased, and it is never captured to memory. */
+    /** The chat's private toggle (setPrivate): its session id is marked on disk (privateChatMarks.ts),
+     *  and when the conversation ends its transcript and saved model are erased. */
     private?: boolean
     /** Set by abortTurn() right before interrupt(), cleared when the NEXT `result` message is
      *  handled. The SDK reports a user-interrupted turn as an error result (is_error: true,

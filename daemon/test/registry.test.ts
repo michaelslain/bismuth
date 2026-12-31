@@ -185,6 +185,7 @@ test('loadAllVaults reuses unchanged settings, sees an mtime bump, and defaults 
         noIdentity: { enabled: false, name: 'daemon', keepLogs: false },
         legacyFirst: { enabled: false, name: 'daemon', keepLogs: false },
         legacyEdited: { enabled: true, name: 'daemon', keepLogs: false }, // legacy-shape-only edit seen
+        learns: ['true', 'undefined', 'false'],
     })
 })
 

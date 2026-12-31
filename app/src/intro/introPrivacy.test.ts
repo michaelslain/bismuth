@@ -37,6 +37,21 @@ describe('introPrivacy', () => {
         expect(levelOf(togglePrivacy(applyLevel('assist'), 'saveSessions'))).toBe('custom')
     })
 
+    test('dream off clears learning from chats, which needs it', () => {
+        expect(togglePrivacy(applyLevel('assist'), 'dream').saveSessions).toBe(false)
+        expect(togglePrivacy(DEFAULT_PRIVACY, 'saveSessions')).toEqual(DEFAULT_PRIVACY)
+    })
+
+    test('every level holds what its switches need, and a needed switch comes first', () => {
+        const ids = PRIVACY_OPTIONS.map(o => o.id)
+        for (const o of PRIVACY_OPTIONS) {
+            if (!o.needs) continue
+            expect(ids.indexOf(o.needs)).toBeLessThan(ids.indexOf(o.id))
+            for (const level of PRIVACY_LEVELS)
+                if (level.on.includes(o.id)) expect(level.on).toContain(o.needs)
+        }
+    })
+
     test('recall off clears midTurn', () => {
         const on = togglePrivacy(togglePrivacy(DEFAULT_PRIVACY, 'recall'), 'midTurn')
         expect(on.midTurn).toBe(true)

@@ -1,17 +1,11 @@
 // memory/src/transcript.ts
-// Pure transcript→auto-note logic, shared by the relay SessionEnd hook (raw Claude Code JSONL
-// entries) and core's visual-chat capture (SDK SessionMessage[]) — both are {type, message:
-// {role, content}} shapes. Lives HERE (not in relay/) so it's unit-testable: memory/ has a test
-// suite and imports nothing from core/relay/daemon.
+// Pure transcript→turns logic over Claude Code's entries (raw JSONL, or the SDK's SessionMessage[]):
+// both are {type, message: {role, content}} shapes. Lives HERE so it's unit-testable: memory/ has a
+// test suite and imports nothing from core/relay/daemon. `bismuth history` and chat search read it.
 //
-// The output is a PAIRED-turn markdown body the daemon's dream cron consolidates: one logical
-// exchange (a real user prompt + everything Claude said before the next real prompt) becomes
-// ONE `## Turn N` block with **You:** / **Claude:** sides, so dreaming sees prompt+response as
-// a unit and can attribute facts correctly. All mechanical string work — collection never
-// spends a single LLM token.
+// A PAIRED turn is one logical exchange: a real user prompt and everything Claude said before the
+// next real prompt. All mechanical string work: it never spends a single LLM token.
 import { MEMORY_BLOCK_TAG } from './recall'
-import { todayISO } from './dates'
-import { writeNote } from './graph'
 
 export interface TranscriptEntry {
     type?: string
@@ -32,17 +26,14 @@ export interface Turn {
 }
 
 /** Head-truncate any single message: keeps the substance of long reasoning while stopping one
- *  code-dump answer from dominating the note. */
+ *  code-dump answer from dominating a turn. */
 export const PER_MESSAGE_CHARS = 1500
-/** Whole-body budget, enforced turn-aware (whole turns dropped from the middle, never split). */
+/** The budget `trimToBudget` holds turns to when none is given. */
 export const MAX_BODY_CHARS = 12000
-/** Below this (user + claude chars summed), a session is trivial — no note. Summing both roles
- *  matters: a "continue" prompt that made Claude do real work is NOT trivial. */
-export const MIN_BODY_CHARS = 50
 
 /** Pull the plain text out of a message's content (string or block array). Only `text` blocks
  *  count — tool_use/tool_result/thinking are dropped, so file dumps, bash output, and diffs
- *  never reach memory. */
+ *  are left out. */
 export function extractText(message: TranscriptEntry['message']): string {
     if (!message) return ''
     const c = message.content
@@ -56,8 +47,7 @@ export function extractText(message: TranscriptEntry['message']): string {
 }
 
 /** The demarcated 3rd-brain recall envelope (tag in recall.ts). Stripped from a
- *  transcript before collection so the injected memory is never re-collected into memory (no
- *  recall→collect→recall amplification) AND never bleeds into the model's own memory store. */
+ *  transcript's text so injected memory never reads as something that was said. */
 const MEMORY_BLOCK_RE = new RegExp(
     `<${MEMORY_BLOCK_TAG}>[\\s\\S]*?<\\/${MEMORY_BLOCK_TAG}>`,
     'g',
@@ -119,18 +109,6 @@ function clampMessage(text: string): string {
         : text
 }
 
-/** Render turns as the paired markdown format dream consumes. */
-export function renderTurns(turns: Turn[]): string {
-    return turns
-        .map((t, i) => {
-            const parts = [`## Turn ${i + 1}`]
-            if (t.user) parts.push(`**You:** ${t.user}`)
-            if (t.claude) parts.push(`**Claude:** ${t.claude}`)
-            return parts.join('\n\n')
-        })
-        .join('\n\n')
-}
-
 /**
  * Enforce the whole-body budget WITHOUT splitting a turn: keep whole turns from the front and
  * back, dropping whole turns from the middle with a single omission marker. (A naive
@@ -176,40 +154,3 @@ export function trimToBudget(turns: Turn[], budget = MAX_BODY_CHARS): Turn[] {
 
 /** Prefix marking a cron-fired session's prompt — those sessions are noise for memory. */
 export const CRON_PREFIX = '[Cron: '
-
-/**
- * The full pipeline: entries → auto-note body, or null when the session is trivial (too small)
- * or cron-fired. This is what the relay SessionEnd hook and the visual-chat capture both call.
- */
-export function buildAutoNoteBody(entries: TranscriptEntry[]): string | null {
-    const turns = extractTurns(entries)
-    if (turns.some(t => t.user.startsWith(CRON_PREFIX))) return null // cron noise
-    const total = turns.reduce((n, t) => n + t.user.length + t.claude.length, 0)
-    if (total < MIN_BODY_CHARS) return null // trivial
-    return renderTurns(trimToBudget(turns))
-}
-
-/** Write an auto-typed raw note for a finished conversation. `source` ('session' | 'chat') is the
- *  only tag that differs between the relay SessionEnd hook and core's visual-chat capture. */
-export async function writeAutoNote(
-    dir: string,
-    sessionId: string,
-    source: 'session' | 'chat',
-    body: string,
-): Promise<void> {
-    const now = new Date()
-    const pad = (n: number) => String(n).padStart(2, '0')
-    const ts = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
-    const date = todayISO(now)
-    await writeNote(
-        `auto-${ts}-${sessionId.slice(0, 8)}`,
-        {
-            type: 'auto',
-            tags: ['auto', 'raw', source],
-            created: date,
-            updated: date,
-        },
-        body,
-        dir,
-    )
-}

@@ -10,6 +10,7 @@ import {
     writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { chatsNotReadFile } from '../../src/chatsRead'
 import { vaultSection } from '../../src/doctor/sections/vault'
 import { parseFrontmatter } from '../../src/frontmatter'
 import type { Finding } from '../../src/doctor/types'
@@ -382,6 +383,19 @@ describe('vaultSection', () => {
         const ids = (await run(vault)).map(f => f.id)
         expect(new Set(ids).size).toBe(ids.length)
     })
+})
+
+test('says that the daemon reads no chats, until it can again', async () => {
+    const vault = vaultWith()
+    const file = chatsNotReadFile(vault)
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, '')
+    try {
+        expect(find(await run(vault), 'vault.chats-not-read')?.severity).toBe('warn')
+    } finally {
+        rmSync(file)
+    }
+    expect(find(await run(vault), 'vault.chats-not-read')).toBeUndefined()
 })
 
 describe('vault: jsonl bases', () => {

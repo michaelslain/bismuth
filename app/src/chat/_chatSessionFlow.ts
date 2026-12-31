@@ -205,6 +205,15 @@ const modes = () =>
     out.privateAfterEnd = sock.sent.slice(from).some((m: any) => m.type === 'set_private' && m.private)
 }
 
+{
+    const s = await open('private-offline', 'claude')
+    sock.push(manifest(), session('kept-1'))
+    sock.readyState = 3
+    s.setPrivate(true)
+    await reconnect()
+    out.privateAfterReconnect = sock.sent.find((m: any) => m.type === 'set_private')
+}
+
 // ── a message written into a socket that had died ──
 const state = (s: any) => ({ sent: users(), bubbles: bubbles(s), draft: s.draft() })
 /** A codex chat that sent `text` and heard nothing back. */

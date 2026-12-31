@@ -877,8 +877,7 @@ export function createChatSession(
                     if (providerCan(provider(), 'effort') && effort())
                         sendJson({ type: 'set_effort', effort: effort() })
                     // Toggled before the backend session existed: tell it now.
-                    if (isPrivate())
-                        sendJson({ type: 'set_private', private: true })
+                    if (isPrivate()) sendPrivate()
                     const wasResume = resumedSession
                     resumedSession = false // consumed — later manifests reconcile instead
                     const modelDecision = resolveInitialModel(
@@ -1242,6 +1241,9 @@ export function createChatSession(
             awaitingHistory = errorBeforeHistory = false
             inDoubt = []
             setTurnError(null)
+            // A socket that died in a sleep may have swallowed it, so a private chat says so again.
+            if (isReconnect && (isPrivate() || privateUnsent))
+                privateUnsent = !sendPrivate()
             // Answers first: what a resume brings back is what is still unanswered.
             if (pendingPermissions.length) {
                 const queued = pendingPermissions
@@ -1786,9 +1788,17 @@ export function createChatSession(
         if (hasTurn && lastSessionId && !isPrivate())
             rememberChatSession(chatId, lastSessionId, chatTitle(chatId))
     }
+    // The toggle was turned while the socket was down: told on the next onopen.
+    let privateUnsent = false
+    const sendPrivate = () =>
+        sendJson({
+            type: 'set_private',
+            private: isPrivate(),
+            ...(lastSessionId ? { sessionId: lastSessionId } : {}),
+        })
     const setPrivate = (on: boolean) => {
         setIsPrivate(on)
-        sendJson({ type: 'set_private', private: on })
+        privateUnsent = !sendPrivate()
         if (on) forgetChatSession(chatId)
         else rememberSession()
     }

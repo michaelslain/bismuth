@@ -644,7 +644,7 @@ export const SETTINGS_SCHEMA: Schema = {
         saveSessions: {
             type: 'boolean',
             default: false,
-            doc: 'Save each finished agent session from a Bismuth terminal, and each in-app chat, as a memory note in this vault so the daemon can recall it later. On means the text of your conversations with agents is written into the vault. Off is the default: no session is saved.',
+            doc: 'Learn from chats while they happen: each run of the hourly dream reads what is new in the Claude Code chats held in this vault, in the app or in a terminal, and keeps the facts as memory notes. The text goes to the AI the daemon runs on and counts toward its usage limit. Private chats, chats hidden from the daemon, chats that hold a hidden note and chats held with a local model are left out. What was said while this was off is never read. Off is the default.',
         },
         backend: {
             type: enumType(DAEMON_BACKEND_IDS),

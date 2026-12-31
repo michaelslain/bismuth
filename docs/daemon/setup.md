@@ -136,7 +136,7 @@ These `.settings` keys control the daemon. Every key is per vault; [the settings
 | `daemon.inheritUserMcp` | boolean | `false` | Lets daemon sessions use your own `claude` MCP servers and plugins. |
 | `daemon.recall.enabled` | boolean | `false` | Automatic memory injection into agent sessions. |
 | `daemon.recall.midTurn` | boolean | `false` | Also recall after each batch of tool calls. |
-| `daemon.saveSessions` | boolean | `false` | Save each finished terminal agent session and in-app chat as a memory note. |
+| `daemon.saveSessions` | boolean | `false` | The `dream` cron [learns from your chats](memory.md#learn-from-chats). |
 | `daemon.keepLogs` | boolean | `false` | [Keep every daemon log](storage.md#keep-every-log-with-daemonkeeplogs). |
 | `daemon.email.enabled` | boolean | `false` | Mail new inbox pages to you and read your replies. See [inbox by email](email.md). |
 | `daemon.email.address` | address | empty | Fresh mail to this address becomes a request page. |

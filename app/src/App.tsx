@@ -333,6 +333,10 @@ import { useDaemonInboxPoll } from './app/useDaemonInboxPoll'
 import WaitingPages from './daemon/WaitingPages'
 import { useSidebarPages } from './app/useSidebarPages'
 import { useInboxArrivals } from './app/useInboxArrivals'
+import { useLearnFromChats } from './app/useLearnFromChats'
+import { providerLabel } from './chat/chatProvider'
+import { resolveBackendId } from '../../core/src/agentBackends/catalog'
+import LearnFromChatsDialog from './daemon/LearnFromChatsDialog'
 import { useDoctorToast } from './app/useDoctorToast'
 import { useSettingsCssVars } from './app/useSettingsCssVars'
 import { canBeSeeThrough, useTransparentWindow } from './app/useTransparentWindow'
@@ -2759,6 +2763,7 @@ export default function App() {
     useDaemonInboxPoll({ refreshInbox })
     useInboxArrivals({ vaultPath, openPage: openFile, settingsRead: settingsHydrated })
     const sidebarPages = useSidebarPages(vaultPath)
+    const learnFromChats = useLearnFromChats()
     useMenuBar({ newChat })
     onMount(() =>
         registerFileEvents({
@@ -3869,6 +3874,15 @@ export default function App() {
                             command={pendingTrust()}
                             onConfirm={confirmTrust}
                             onCancel={() => closeModal('status-trust')}
+                        />
+                    </Show>
+                    {/* Asked unprompted, so it waits its turn and takes no `modal` slot. The first-run
+                        intro renders in place of App (index.tsx), so it is never under this. */}
+                    <Show when={modal() === null && learnFromChats.asking()}>
+                        <LearnFromChatsDialog
+                            ai={providerLabel(resolveBackendId(settings.daemon.backend))}
+                            onYes={() => learnFromChats.answer(true)}
+                            onNo={() => learnFromChats.answer(false)}
                         />
                     </Show>
                     <Show when={paneMenu()}>

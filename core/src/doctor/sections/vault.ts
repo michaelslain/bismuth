@@ -14,6 +14,7 @@ import { basename, join } from 'node:path'
 import { isLink, lostSettingsLink, readPlainSync } from '@bismuth/memory'
 import { baseFormatOf, readBaseConfigRaw } from '../../bases/baseFile'
 import { writeChecked } from '../../checkedWrite'
+import { chatsNotReadFile } from '../../chatsRead'
 import { checkOutsideWrite, mayWriteAt } from '../../outsideWrite'
 import { flattenBaseViews } from '../../bases/flattenViews'
 import { allowCommand, fixOf, foldersLedOut, ledTo, stopsWithout } from '../../daemonFolders'
@@ -94,6 +95,18 @@ function checkSettingsLocation(vault: string): Finding[] {
                         return []
                     }),
             },
+        },
+    ]
+}
+
+function checkChatsRead(vault: string): Finding[] {
+    if (!existsSync(chatsNotReadFile(vault))) return []
+    return [
+        {
+            id: 'vault.chats-not-read',
+            severity: 'warn',
+            title: 'The daemon has stopped learning from chats',
+            detail: `At its last run it could not tell which chats hold a hidden note, so it read none. A hidden note or folder, ${SETTINGS_FILE}, the list of vaults or ~/.bismuth/private-chats cannot be read, or a hidden folder is gone. \`bismuth settings deny-list\` names what is hidden; repair it and the next run reads the chats again`,
         },
     ]
 }
@@ -531,6 +544,7 @@ export const vaultSection: DoctorSection = {
             ...checkSettingsLocation(vault),
             ...checkRetiredKeys(vault),
             ...checkPagesFolder(vault),
+            ...checkChatsRead(vault),
             ...checkDaemonFolders(vault),
             ...checkTaskSyntax(vault, notes),
             ...checkBaseViews(vault, notes),

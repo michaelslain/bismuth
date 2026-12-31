@@ -1,6 +1,6 @@
 # Memory injection and device ownership
 
-With the daemon on and `daemon.recall.enabled` set, Bismuth puts the vault's memory in front of your AI agents without being asked; with `daemon.saveSessions` set, it saves their conversations back as raw notes for the `dream` cron to consolidate. A small plugin of Claude Code hooks does this in the app's terminal tabs, and the visual chat does it in-process. Every session opens with one orientation block, the brain, holding who you are, a map of the vault and an index of the memory. Separately, when several devices share one daemon, a single owner device runs its sessions.
+With the daemon on and `daemon.recall.enabled` set, Bismuth puts the vault's memory in front of your AI agents without being asked; with `daemon.saveSessions` set, the `dream` cron [learns from your chats](memory.md#learn-from-chats). A small plugin of Claude Code hooks does this in the app's terminal tabs, and the visual chat does it in-process. Every session opens with one orientation block, the brain, holding who you are, a map of the vault and an index of the memory. Separately, when several devices share one daemon, a single owner device runs its sessions.
 
 Memory reaches an agent inside a `<bismuth-memory>` block, labeled as read-only background from the vault's own store and kept apart from the agent's built-in memory. This is the prompt-time block for "who is going on the April climbing trip":
 
@@ -201,12 +201,9 @@ A memory with fewer than ten embedded notes, and every subagent, is ranked inste
 
 The compiled `bismuth serve` command and the in-process (mobile) backend match by words only.
 
-## What gets saved
+## What memory learns from chats
 
-Conversations are saved only with `daemon.saveSessions` on, and it is off by default ([save sessions](memory.md#save-sessions)).
-With it on, when a terminal session ends (not on `compact`), and when a visual chat ends, Bismuth saves the conversation as a memory note named `auto-<YYYYMMDD-HHMMSS>-<first 8 characters of the session id>`, with `type: auto` and the tags `auto`, `raw` and `session` (or `chat`). `dream` reads these notes, extracts what matters into real notes, and deletes them.
-
-The note is the conversation paired by turn, in `## Turn N` blocks with a `**You:**` and a `**Claude:**` line. Tool calls and results are dropped. Each message is cut at 1,500 characters, and a note is held to 12,000: the middle turns are replaced by `_(N turns omitted)_`. A session is not saved when a cron started it (a prompt that begins `[Cron: `) or when it holds under 50 characters in total. The injected `<bismuth-memory>` block is stripped first, so recalled notes never come back as new ones.
+With `daemon.saveSessions` on (it is off by default), each hourly `dream` run reads what is new in this vault's chats and keeps the facts as memory notes ([learn from chats](memory.md#learn-from-chats)). The `<bismuth-memory>` block is stripped from what it reads, so recalled notes never come back as new ones.
 
 ## Which device runs the daemon
 
@@ -238,7 +235,7 @@ Core starts each terminal tab's shell with a `claude` shim that runs `claude --p
 | `tool-write-hook.ts` | `PostToolUse` of `Write` and `Edit` | none | tell core which [lines of a note](../editor/ai-lines.md) the agent wrote |
 | `subagent-start-hook.ts` | `SubagentStart` | `mode: subagent` | register the subagent |
 | `subagent-stop-hook.ts` | `SubagentStop` | none | mark the subagent done |
-| `session-end-hook.ts` | `SessionEnd` | save the transcript, except on `compact` | drop the session, except on `clear` and `compact` |
+| `session-end-hook.ts` | `SessionEnd` | none | drop the session, except on `clear` and `compact` |
 
 Every hook reads its JSON from stdin, swallows every error, and exits 0 within 2 seconds, so a hook can never block your session. Core owns ranking, the already-sent record and the settings; the hook forwards the payload and prints the reply as `{"hookSpecificOutput": {"hookEventName": …, "additionalContext": …}}`. If core is unreachable, answers non-2xx or times out, the hook prints nothing: there is no fallback ranker in the hook. `POST /memory/recall` refuses any request that carries an `Origin` header, because relay hooks send none.
 
@@ -393,4 +390,4 @@ The file deny plan for the caller's channel is cached per vault and channel for 
 
 Ownership is two plain files in the machine directory, so devices see each other's entries only when they share that directory (`BISMUTH_DAEMON_DIR`). `devices.json` gets this device's entry on every scheduler tick, owner or not. `owner.json` is written by core's `setOwner`; the daemon only reads it. `isOwner()` is true when the file is absent, otherwise `ownerDeviceId` must equal this device's id. The check sits at the top of `sendMessage`, the scheduler tick, boot recovery and every trigger consumer. These files coordinate which device does the work; no message passes between devices. [Storage](storage.md) has their formats.
 
-Source: `relay/{bin,lib,hooks}/*`, `core/src/{memoryRecall,memoryLinkBoost,memoryEmbed,memoryRerank,embedWorker,brain,vaultMap,usedFiles,usedNotes,usedFilesEvidence,chatAnswersNote,toolPaths,terminal}.ts`, `core/src/chat/{spawn,memoryCapture}.ts`, `core/src/chatProviders/opencode/opencode.ts`, `core/src/routes/memory.ts`, `memory/src/{rank,pack,answers,graph,rerankGate,recall,transcript,timeRefs,digests,standingRules}.ts`, `mcp/src/{instructions,server}.ts`, `core/src/{sourcePack,agentCliNote,noteGate,openedNotes,sourceGate,timeRecall,semanticSources,vaultEmbed,chatEmbed,docsEmbed}.ts`, `core/src/{sourceGateModel,noteGateModel,usedNotesModel}.json`, `bench/{noteGateReplay,noteGateFit,openingReplay,openingReplayCases,brainUsedReplay,fitSourceGate,gateAB,gateEval,exchangeRate,recallJudge,judgeCalibrate,recallReplay,recallEval,qualityReplay,qualityReplayCases,ruleFollowEval,ruleFollowCases}.ts`, `daemon/src/daemon/persona.ts`, `daemon/src/lib/{owner,device}.ts`, `daemon/src/daemon/session.ts`, `cli/src/commands/daemon.ts`, `core/src/clearedChats.ts`
+Source: `relay/{bin,lib,hooks}/*`, `core/src/{memoryRecall,memoryLinkBoost,memoryEmbed,memoryRerank,embedWorker,brain,vaultMap,usedFiles,usedNotes,usedFilesEvidence,chatAnswersNote,toolPaths,terminal}.ts`, `core/src/chat/{spawn,editorContextPaths}.ts`, `core/src/chatProviders/opencode/opencode.ts`, `core/src/routes/memory.ts`, `memory/src/{rank,pack,answers,graph,rerankGate,recall,transcript,timeRefs,digests,standingRules}.ts`, `mcp/src/{instructions,server}.ts`, `core/src/{sourcePack,agentCliNote,noteGate,openedNotes,sourceGate,timeRecall,semanticSources,vaultEmbed,chatEmbed,docsEmbed}.ts`, `core/src/{sourceGateModel,noteGateModel,usedNotesModel}.json`, `bench/{noteGateReplay,noteGateFit,openingReplay,openingReplayCases,brainUsedReplay,fitSourceGate,gateAB,gateEval,exchangeRate,recallJudge,judgeCalibrate,recallReplay,recallEval,qualityReplay,qualityReplayCases,ruleFollowEval,ruleFollowCases}.ts`, `daemon/src/daemon/persona.ts`, `daemon/src/lib/{owner,device}.ts`, `daemon/src/daemon/session.ts`, `cli/src/commands/daemon.ts`, `core/src/clearedChats.ts`

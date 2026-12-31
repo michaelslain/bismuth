@@ -1,19 +1,11 @@
-import { afterAll, describe, expect, test } from 'bun:test'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { sweepTempDirs, tempDir } from './tempDirs'
+import { describe, expect, test } from 'bun:test'
 import {
     extractTurns,
     trimToBudget,
-    buildAutoNoteBody,
     stripInjectedBlocks,
-    writeAutoNote,
     PER_MESSAGE_CHARS,
-    MAX_BODY_CHARS,
     type TranscriptEntry,
 } from '../src/transcript'
-
-afterAll(sweepTempDirs)
 
 const user = (text: string): TranscriptEntry => ({
     type: 'user',
@@ -132,73 +124,6 @@ describe('trimToBudget', () => {
     test('no-op under budget', () => {
         const turns = [{ user: 'a', claude: 'b' }]
         expect(trimToBudget(turns)).toBe(turns)
-    })
-})
-
-describe('buildAutoNoteBody', () => {
-    test('renders the paired format', () => {
-        const body = buildAutoNoteBody([
-            user('what is bismuth? '.repeat(3)),
-            assistant('a knowledge tool '.repeat(3)),
-        ])
-        expect(body).toContain('## Turn 1')
-        expect(body).toContain('**You:** what is bismuth?')
-        expect(body).toContain('**Claude:** a knowledge tool')
-    })
-
-    test('MIN check sums BOTH roles — a tiny prompt with real work is kept', () => {
-        const body = buildAutoNoteBody([
-            user('continue'),
-            assistant('I refactored the entire parser and added twelve tests.'),
-        ])
-        expect(body).not.toBeNull()
-    })
-
-    test('drops trivial and cron-fired sessions', () => {
-        expect(buildAutoNoteBody([user('hi'), assistant('hey')])).toBeNull()
-        expect(
-            buildAutoNoteBody([
-                user('[Cron: dream] consolidate memory now please and thanks'),
-                assistant('done, consolidated everything'),
-            ]),
-        ).toBeNull()
-    })
-
-    test('respects the whole-body cap', () => {
-        const entries: TranscriptEntry[] = []
-        for (let i = 0; i < 60; i++) {
-            entries.push(
-                user(`q${i} ` + 'u'.repeat(400)),
-                assistant(`a${i} ` + 'c'.repeat(400)),
-            )
-        }
-        const body = buildAutoNoteBody(entries)!
-        expect(body.length).toBeLessThanOrEqual(MAX_BODY_CHARS + 200)
-        expect(body).toContain('omitted')
-    })
-
-    test('SDK SessionMessage-shaped input produces identical output to raw JSONL shape', () => {
-        const raw: TranscriptEntry[] = [
-            user('hello there friend of mine'),
-            assistant('greetings, wonderful human being'),
-        ]
-        // SDK SessionMessages have the same {type, message:{role, content}} shape.
-        const sdk: TranscriptEntry[] = JSON.parse(JSON.stringify(raw))
-        expect(buildAutoNoteBody(sdk)).toBe(buildAutoNoteBody(raw))
-    })
-})
-
-describe('writeAutoNote', () => {
-    test('writes auto-<ts>-<first 8 of id>.md with auto frontmatter + body', async () => {
-        const dir = tempDir('bismuth-autonote-test-')
-        await writeAutoNote(dir, 'abcdef0123456789', 'session', 'the body')
-        const files = readdirSync(dir)
-        expect(files).toHaveLength(1)
-        expect(files[0]).toMatch(/^auto-\d{8}-\d{6}-abcdef01\.md$/)
-        const text = readFileSync(join(dir, files[0]), 'utf8')
-        expect(text).toContain('type: auto')
-        expect(text).toContain('session')
-        expect(text).toContain('the body')
     })
 })
 

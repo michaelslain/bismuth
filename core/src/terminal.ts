@@ -376,7 +376,7 @@ export function buildPtyEnv(p: PtyEnvParams): Record<string, string> {
     // Same for the host session's own identity. A Claude Code that sees CLAUDE_CODE_CHILD_SESSION
     // treats itself as a child of that host and turns transcript saving OFF ("Transcript saving is
     // off — inherited CLAUDE_CODE_CHILD_SESSION marker"): no ~/.claude/projects JSONL, so --resume
-    // cannot find the tab's session and the relay's SessionEnd hook has nothing to save into memory.
+    // cannot find the tab's session and the daemon has nothing to learn from.
     // An app launched by an agent (or `dev:app` from a Claude terminal) carries all of these.
     for (const k of HOST_CLAUDE_SESSION_VARS) env[k] = ''
     // The tab IS an xterm.js terminal and says so: 24-bit colour, and its own program name. Without

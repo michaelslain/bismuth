@@ -51,10 +51,9 @@ import { shouldRunLiveTests } from './liveGate'
 import { tempDir } from './helpers'
 import { createFrameWaiter } from './support/frameWaiter'
 
-// extractEditorContextPaths backs captureToMemory's visibility gate (skip capturing a session
-// that touched a chat-only/hidden file) — it parses the SAME preamble format app/src/
-// chatEditorContext.ts's buildEditorContextText produces, so these fixtures mirror that shape.
-describe("extractEditorContextPaths (captureToMemory's visibility gate)", () => {
+// extractEditorContextPaths names the files a chat was shown — it parses the SAME preamble format
+// app/src/chatEditorContext.ts's buildEditorContextText produces, so these fixtures mirror that shape.
+describe('extractEditorContextPaths', () => {
     test('extracts the active file', () => {
         const text =
             '<editor-context>\nActive file: a.md\n</editor-context>\n\nsummarize this'
@@ -986,22 +985,15 @@ describeOrSkip('visual Claude Code chat driver (live)', () => {
         expect(frames.some(f => f.type === 'assistant-text')).toBe(true)
     }, 180_000)
 
-    test('a conversation toggled private mid-chat is erased on close and never captured to memory', async () => {
+    test('a conversation toggled private mid-chat is erased on close', async () => {
         const cwd = await newTempDir()
-        const memoryDir = join(cwd, '.daemon', 'memory')
         const prompt =
             'Reply with one short sentence naming three fruits that are yellow when ripe.'
-        const notes = async () => {
-            const { readdir } = await import('node:fs/promises')
-            return (await readdir(memoryDir, { recursive: true }).catch(() => []))
-                .map(String)
-                .filter(f => f.endsWith('.md'))
-        }
         const run = async (priv: boolean) => {
             const chatId = newChatId()
             chatIds.push(chatId)
             const { sink, waitFor } = makeCollector()
-            sendMessage(chatId, prompt, cwd, sink, undefined, memoryDir)
+            sendMessage(chatId, prompt, cwd, sink)
             await waitFor(f => f.type === 'done')
             // Flipped after the turn has already been written to disk.
             if (priv) setPrivate(chatId, true)
@@ -1016,12 +1008,10 @@ describeOrSkip('visual Claude Code chat driver (live)', () => {
         await settle(async () => (await listChatSessions(cwd)).length === 0)
         await new Promise(r => setTimeout(r, 3000))
         expect(await listChatSessions(cwd)).toEqual([])
-        expect(await notes()).toEqual([])
 
         await run(false)
-        await settle(async () => (await notes()).length === 1)
+        await settle(async () => (await listChatSessions(cwd)).length === 1)
         expect((await listChatSessions(cwd)).length).toBe(1)
-        expect((await notes()).length).toBe(1)
     }, 300_000)
 
     // The header model picker must be USABLE BEFORE the first message. The backend now fetches the

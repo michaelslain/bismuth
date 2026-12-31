@@ -204,9 +204,6 @@
     "relay": {
       "name": "@bismuth/relay",
       "version": "0.1.0",
-      "dependencies": {
-        "@bismuth/memory": "workspace:*",
-      },
       "devDependencies": {
         "@types/bun": "1.4.2",
         "@types/node": "^25",

@@ -59,6 +59,9 @@ interface DaemonSettings {
     email: { enabled: boolean; address: string }
     /** settings.daemon.keepLogs — opt-in, default false; see VaultContext.keepLogs. */
     keepLogs: boolean
+    /** settings.daemon.saveSessions — opt-in, default false, undefined when .settings could not be read; see
+     *  VaultContext.learnsFromChats. */
+    learnsFromChats: boolean | undefined
 }
 
 /** A vault's daemon config: the `enabled` master switch + `backend`/`codexWriteAgentsMd` choices
@@ -71,6 +74,7 @@ async function readDaemonSettings(root: string): Promise<DaemonSettings> {
     let codexWriteAgentsMd = false
     let inheritUserMcp = false
     let keepLogs = false
+    let learnsFromChats: boolean | undefined
     const email = { enabled: false, address: '' }
     // Settings live in the single `.settings` file; readVaultSettingsDoc walks the fallback shapes.
     const doc = (await readVaultSettingsDoc(root)) as {
@@ -79,6 +83,7 @@ async function readDaemonSettings(root: string): Promise<DaemonSettings> {
             backend?: unknown
             inheritUserMcp?: unknown
             keepLogs?: unknown
+            saveSessions?: unknown
             email?: { enabled?: unknown; address?: unknown }
         }
         codex?: { writeAgentsMd?: unknown }
@@ -90,6 +95,7 @@ async function readDaemonSettings(root: string): Promise<DaemonSettings> {
         codexWriteAgentsMd = doc.codex?.writeAgentsMd === true
         inheritUserMcp = doc.daemon?.inheritUserMcp === true
         keepLogs = doc.daemon?.keepLogs === true
+        learnsFromChats = doc.daemon?.saveSessions === true
         email.enabled = doc.daemon?.email?.enabled === true
         if (typeof doc.daemon?.email?.address === 'string')
             email.address = doc.daemon.email.address.trim()
@@ -113,6 +119,7 @@ async function readDaemonSettings(root: string): Promise<DaemonSettings> {
         inheritUserMcp,
         email,
         keepLogs,
+        learnsFromChats,
     }
 }
 
@@ -298,6 +305,7 @@ export async function loadAllVaults(): Promise<
         )
         ctx.email = s.email
         ctx.keepLogs = s.keepLogs
+        ctx.learnsFromChats = s.learnsFromChats
         out.push({ ctx, enabled: s.enabled })
     }
     return out

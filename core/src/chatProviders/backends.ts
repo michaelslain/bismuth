@@ -106,7 +106,7 @@ export interface ChatBackend {
     /** Switch the session's primary agent live. Present iff capabilities.agents. */
     setAgent?(chatId: string, agent: string): void
     /** Mark the conversation private (or not). A private conversation is erased from the agent's own
-     *  store when it ends and never captured to memory (privateErase.ts). Every backend has it. */
+     *  store when it ends (privateErase.ts). Every backend has it. */
     setPrivate(chatId: string, on: boolean): void
 
     // --- reconnect: the live session's transcript, so a reload replays the reply so far ---------

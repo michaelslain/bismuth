@@ -23,7 +23,7 @@ export interface HookInput {
     reason?: string
     /** UserPromptSubmit: the submitted prompt text (used for memory recall). */
     prompt?: string
-    /** SessionEnd: path to the session transcript jsonl (used for memory collection). */
+    /** Path to the session transcript jsonl (sent with a recall). */
     transcript_path?: string
     /** SessionStart: startup | resume | clear | compact. */
     source?: string
@@ -72,8 +72,8 @@ export function workflowId(): string | undefined {
 }
 
 /** This vault's daemon memory dir, or undefined. terminal.ts injects BISMUTH_MEMORY_DIR
- *  only when settings.daemon.enabled — so its presence is the gate for memory recall +
- *  collection (both no-op without it). */
+ *  only when settings.daemon.enabled — so its presence is the gate for memory recall (a no-op
+ *  without it). */
 export function memoryDir(): string | undefined {
     return process.env.BISMUTH_MEMORY_DIR
 }

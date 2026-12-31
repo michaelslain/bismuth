@@ -1,0 +1,9 @@
+.panel {
+    width: min(520px, 92vw);
+}
+
+.stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-6);
+}
