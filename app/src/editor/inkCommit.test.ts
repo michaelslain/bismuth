@@ -35,7 +35,7 @@ import {
     writeDrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
 
-import { closeDrawings, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, codeAtEnds, editColumn, keepsWords, openCode, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { findColumns, writeColumns } from '../../../core/src/noteColumns'
 
 function removeDrawBlock(text: string, block: DrawBlock): string {
@@ -2331,4 +2331,129 @@ describe('ink on code', () => {
                 expect(out).toContain(`${F}js\na\n\nb\n${F}\n\n${F}draw block`)
             }
     })
+})
+
+describe('a note with mixed or unclosed code', () => {
+    const ink = (y: number): Stroke => pen([10, y, 180, 30, y + 2, 180])
+    const F = '```'
+    const d = (y: number, lead = '') => [`${F}draw block`, encodeStrokes([ink(y)]), F].map(l => lead + l).join('\n')
+
+    test('a move leaves no code open at the note end, and turns no words into code', () => {
+        for (const note of [
+            `- b\n  ${F}\n${d(5)}`,
+            `- b\n  ~~~\n${d(5)}\n- a\n\n- b`,
+            `${d(5)}\nwords\n- a\n- b\n  ${F}\n- a\n- ${F}\n    ${F}`,
+        ]) {
+            for (let to = 0; to <= note.split('\n').length; to++) {
+                const out = planReorder(note, scanNoteInk(note)[0]!, to)
+                expect(openCode(out)).toBeNull()
+                expect(keepsWords(out, note)).toBe(true)
+                expect(scanNoteInk(out)).toHaveLength(1)
+            }
+        }
+    })
+
+    test('columns are found with Windows line ends, so a fence open in one hides nothing in the other', () => {
+        const note = `${writeColumns([`${F}js\ncode`, d(5)])}\n\nend`.replaceAll('\n', '\r\n')
+        expect(scanNoteInk(note).map(b => b.strokes.map(ys))).toEqual([[[5, 7]]])
+    })
+
+    test('ink committed to a note with Windows line ends adds no other line ends', () => {
+        const note = `${F}js\nx`.replaceAll('\n', '\r\n')
+        const out = planCommitStrokes(note, [ink(10)], [{ y: 40, afterLine: 2, origin: 0, scale: 1 }])
+        expect(scanNoteInk(out)).toHaveLength(1)
+        expect(out).not.toMatch(/(^|[^\r])\n|\r(?!\n)/)
+    })
+
+    test('a move leaves no new code open to the end of a column', () => {
+        const note = `${writeColumns([`- b\n  ~~~\n${d(5)}`, 'right'])}\n\nend`
+        for (let to = 0; to <= note.split('\n').length; to++) {
+            const out = planReorder(note, scanNoteInk(note)[0]!, to)
+            expect(codeAtEnds(out).filter((open, i) => open && !codeAtEnds(note)[i])).toEqual([])
+        }
+    })
+
+    test('ink in a column with Windows line ends, under a first line without them, is kept', () => {
+        const note = `first\n${writeColumns(['b\nc', 'right']).replaceAll('\n', '\r\n')}`
+        const lines = note.split('\n')
+        const column = { line: 4, box: { minX: 0, minY: 0, maxX: 100, maxY: 100 }, dx: 0, dy: 0, scale: 1, seams: [{ y: 100, afterLine: 4 }] }
+        const close = lines.findIndex(l => l.includes('/columns')) + 1
+        const out = planCommitStrokes(note, [ink(10)], [{ y: 200, afterLine: close, columns: [column] }])
+        expect(scanNoteInk(out)).toHaveLength(1)
+        expect(out).not.toContain('\r\r')
+    })
+})
+
+test('a column with Windows line ends in a mixed note takes strokes as a plain one does', () => {
+    const F = '```'
+    const ink = (y: number): Stroke => pen([10, y, 180, 30, y + 2, 180])
+    const commit = (note: string, under?: string): string => {
+        let out = note
+        for (let n = 0; n < 2; n++) {
+            const lines = out.split('\n').map(l => l.replace(/\r$/, ''))
+            const close = lines.indexOf('<!-- /columns -->') + 1
+            const line = under ? lines.indexOf(under) + 1 : lines.indexOf('<!-- column -->') - 1
+            const column = { line, box: { minX: 0, minY: 0, maxX: 100, maxY: 100 }, dx: 0, dy: 0, scale: 1, seams: [{ y: 100, afterLine: line }] }
+            out = planCommitStrokes(out, [ink(10)], [{ y: 200, afterLine: close, columns: [column] }])
+        }
+        return out
+    }
+    for (const left of ['b\n\nc', `b\n${F}\ncode`, `- b\n  ${F}\n  code`, `b\n\n${F}draw\n${encodeStrokes([ink(5)])}\nkept words\n${F}`]) {
+        const columns = writeColumns([left, 'right'])
+        const out = commit(`first\n${columns.replaceAll('\n', '\r\n')}`)
+        expect(out).not.toContain('\r\r')
+        expect(out.replaceAll('\r', '')).toBe(commit(`first\n${columns}`))
+    }
+    // the stroke joins the drawing under `b`, whose closing line is the column's last
+    const drawn = writeColumns([`b\n${F}draw\n${encodeStrokes([ink(5)])}\nkept words\n${F}`, 'right'])
+    const out = commit(`first\n${drawn.replaceAll('\n', '\r\n')}`, 'b')
+    expect(out).not.toContain('\r\r')
+    expect(out.replaceAll('\r', '')).toBe(commit(`first\n${drawn}`, 'b'))
+})
+
+test('a column that stops ending in code does not let the note start to', () => {
+    const d = `\`\`\`draw block\n${encodeStrokes([pen([10, 5, 180, 30, 7, 180])])}\n\`\`\``
+    const note = `${writeColumns([`- b\n  ~~~\n${d}\n  \`\`\``, 'right'])}\n\n- q\n  ~~~`
+    for (let to = 0; to <= note.split('\n').length; to++)
+        expect(openCode(planReorder(note, scanNoteInk(note)[0]!, to)) === null).toBe(openCode(note) === null)
+})
+
+test('a column that stops ending in code does not let another one start to', () => {
+    const d = `\`\`\`draw block\n${encodeStrokes([pen([10, 5, 180, 30, 7, 180])])}\n\`\`\``
+    const note = writeColumns(['- q\n\n  ~~~', `- b\n  ~~~\n${d}\n  \`\`\``])
+    for (let to = 0; to <= note.split('\n').length; to++) {
+        const before = codeAtEnds(note)
+        expect(codeAtEnds(planReorder(note, scanNoteInk(note)[0]!, to)).some((open, i) => open && !before[i])).toBe(false)
+    }
+})
+
+test('a move in a column with Windows line ends lands as in a plain note', () => {
+    const d = `\`\`\`draw block\n${encodeStrokes([pen([10, 5, 180, 30, 7, 180])])}\n\`\`\``
+    const plain = `first\n${writeColumns([`- a\n\n  \`\`\`\n  code\n${d}\n  more`, 'right'])}\n\nend`
+    const mixed = plain.replaceAll('\n', '\r\n').replace('first\r\n', 'first\n')
+    for (let to = 0; to <= plain.split('\n').length; to++) {
+        const out = planReorder(mixed, scanNoteInk(mixed)[0]!, to)
+        expect(out.replaceAll('\r', '')).toBe(planReorder(plain, scanNoteInk(plain)[0]!, to))
+    }
+})
+
+test('a column with Windows line ends keeps a lone carriage return and takes a doubled one', () => {
+    const column = (left: string) => `first\n${writeColumns([left, 'right']).replaceAll('\n', '\r\n')}`
+    const lone = column('one\rtwo')
+    expect(editColumn(lone, findColumns(lone.split('\n'))[0]!, 0, c => c)).toBe(lone)
+    const d = `\`\`\`draw block\n${encodeStrokes([pen([10, 5, 180, 30, 7, 180])])}\n\`\`\``
+    const doubled = column(`- a\n\n  \`\`\`\n  code\n  \`\`\`\r\n${d}\n  more`)
+    for (let to = 0; to <= doubled.split('\n').length; to++)
+        expect(() => planReorder(doubled, scanNoteInk(doubled)[0]!, to)).not.toThrow()
+})
+
+test('a stroke into a column with a doubled line end is found again', () => {
+    const note = `first\n${writeColumns(['a\nb', 'right']).replaceAll('\n', '\r\n')}`.replace('a\r\n', 'a\r\r\n')
+    const lines = note.split('\n').map(l => l.replace(/\r+$/, ''))
+    const line = lines.indexOf('b') + 1
+    const column = { line, box: { minX: 0, minY: 0, maxX: 100, maxY: 100 }, dx: 0, dy: 0, scale: 1, seams: [{ y: 100, afterLine: line }] }
+    const close = lines.indexOf('<!-- /columns -->') + 1
+    const out = planCommitStrokes(note, [pen([10, 10, 180, 30, 12, 180])], [{ y: 200, afterLine: close, columns: [column] }])
+    expect(scanNoteInk(out)).toHaveLength(1)
+    expect(out).not.toContain('\r\r')
 })

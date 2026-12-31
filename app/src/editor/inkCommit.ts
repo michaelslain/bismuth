@@ -116,7 +116,7 @@ import {
     writeDrawBlock,
     type DrawBlock,
 } from '../../../core/src/drawing/drawBlocks'
-import { closeDrawings, codeEnds, columnsClosingAt, editColumn, keepsWords, openCode, openItemCode, openFences, openItemCodeAt, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
+import { closeDrawings, codeEnds, columnsClosingAt, editColumn, codeAtEnds, keepsWords, openCode, openItemCode, openFences, openItemCodeAt, readsNoWorse, scanNoteInk } from '../../../core/src/drawing/noteInk'
 import { readFences } from '../../../core/src/codeFences'
 import { columnText, type ColumnsBlock } from '../../../core/src/noteColumns'
 import { roundStrokes, type Stroke } from '../../../core/src/drawing/model'
@@ -620,7 +620,7 @@ const staysIn = ({ pts }: Stroke, { box }: SeamColumn): boolean =>
 const columnHolding = ({ open, breaks, close }: ColumnsBlock, line: number): number =>
     line > close ? -1 : [open, ...breaks].findLastIndex(n => n < line)
 
-const hasOpenFence = (lines: string[]): boolean => [...readFences(lines).closer.values()].includes(-1)
+const hasOpenFence = (lines: string[]): boolean => [...readFences(lines.map(l => l.replace(/\r$/, ''))).closer.values()].includes(-1)
 
 /** Write the pieces of a columns block's band: those inside one column into that column, the rest
  *  after the block. */
@@ -657,7 +657,7 @@ function writeColumnsBand(
     for (const [index, { column, pieces: own }] of [...inside].sort(([a], [b]) => b - a)) {
         const { from } = block!.columns[index]!
         out = editColumn(out, block!, index, text =>
-            planCommitStrokes(text, own.map(p => toColumn(p, column)), shiftSeams(column.seams, -from), pad, true),
+            committed(text, own.map(p => toColumn(p, column)), shiftSeams(column.seams, -from), pad, true),
         )
     }
     return out
@@ -682,6 +682,20 @@ export function planCommitStrokes(
     pad: number = DEFAULT_STANDALONE_PAD,
     inColumn = false,
 ): string {
+    return keepingLineEnds(note, plain => committed(plain, strokes, table, pad, inColumn))
+}
+
+/** `edit` of `note`. A note with Windows line ends is edited without them and gets them back on every line, the
+ *  added ones too. */
+function keepingLineEnds(note: string, edit: (plain: string) => string): string {
+    const windows = note.includes('\r\n') && !/(^|[^\r])\n/.test(note)
+    const plain = windows ? note.replaceAll('\r\n', '\n') : note
+    const out = edit(plain)
+    if (out === plain) return note
+    return windows ? out.replaceAll('\n', '\r\n') : out
+}
+
+function committed(note: string, strokes: Stroke[], table: Seam[], pad: number, inColumn: boolean): string {
     const seamYs = table.map(s => s.y)
     const byBand = new Map<number, Stroke[]>()
     for (const stroke of strokes) {
@@ -739,7 +753,7 @@ export function planCommitStrokes(
         const under = moveSeams(seams, code.lineOf).map((s, i, all) =>
             i === all.length - 1 && !s.standalone ? { ...s, y: s.y + (s.row ?? 0) } : s,
         )
-        return planCommitStrokes(code.closed, strokes, under, pad, inColumn)
+        return committed(code.closed, strokes, under, pad, inColumn)
     }
 
     // BOTTOM-UP over bands. Inserting a fence adds three lines, which invalidates the `afterLine`
@@ -889,16 +903,14 @@ export function planReorder(
     block: DrawBlock,
     afterLine: number,
 ): string {
-    // A note with Windows line ends is moved without them and gets them back on every line, the added ones too.
-    const windows = text.includes('\r\n') && !/(^|[^\r])\n/.test(text)
-    const plain = windows ? text.replaceAll('\r\n', '\n') : text
-    let out = movedDrawing(plain, block, afterLine)
-    if (out === plain) return text
-    // A drawing inside code is not found again. Where the move would put one there, the code is read without
-    // the drawing that was lifted out of it; if that loses ink too, nothing moves.
-    if (!keepsInk(out, plain)) out = liftedFirst(plain, block, afterLine)
-    if (out === plain) return text
-    return windows ? out.replaceAll('\n', '\r\n') : out
+    return keepingLineEnds(text, plain => {
+        let out = movedDrawing(plain, block, afterLine)
+        if (out === plain) return plain
+        // A drawing inside code is not found again, and words there stop being words. Where the move would do
+        // either, the code is read without the drawing that was lifted out of it; if that does too, nothing moves.
+        if (!movesSafely(out, plain, block)) out = liftedFirst(plain, block, afterLine)
+        return movesSafely(out, plain, block) ? out : plain
+    })
 }
 
 /** Whether `out` holds every drawing of `text` with its strokes. It may hold more, where moving a drawing ended
@@ -914,8 +926,20 @@ function keepsInk(out: string, text: string): boolean {
     return all && (!left.length || keepsWords(out, text))
 }
 
+/** Whether `out`, which moves `block` of `text`, reads as it should: every drawing, no new code open to the end of
+ *  the note or of a column (what is typed there would be that code), and every line of words. Words the drawing alone held
+ *  out of code may join it, when its own closing line then ends it and no code is left open. */
+function movesSafely(out: string, text: string, block: DrawBlock): boolean {
+    const before = codeAtEnds(text)
+    if (!keepsInk(out, text) || codeAtEnds(out).some((open, i) => open && !before[i])) return false
+    if (keepsWords(out, text)) return true
+    const lines = text.split('\n')
+    const without = [...lines.slice(0, block.fromLine - 1), ...lines.slice(block.toLine)].join('\n')
+    return !openFences(out) && openFences(text) > 0 && keepsWords(out, without)
+}
+
 /** `planReorder` with the drawing taken out first, so the code it goes after is the code that is there without
- *  it. `text` when that loses a drawing or turns a line of words into code. */
+ *  it. */
 function liftedFirst(text: string, block: DrawBlock, afterLine: number): string {
     const { text: closed, lineOf } = closeDrawings(text)
     const drawing = scanNoteInk(closed).find(b => b.fromLine === (block.fromLine === 1 ? 1 : lineOf(block.fromLine - 1) + 1))
@@ -944,7 +968,7 @@ function liftedFirst(text: string, block: DrawBlock, afterLine: number): string 
     all.splice(target, 0, ...fence)
     let out = all.join('\n')
     if (text.endsWith('\n') && !out.endsWith('\n')) out += '\n'
-    return keepsInk(out, text) && keepsWords(out, text) ? out : text
+    return keepsWords(out, text) ? out : text
 }
 
 /** The move itself, for `planReorder`. */

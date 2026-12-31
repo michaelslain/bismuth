@@ -311,7 +311,7 @@ function markDiagramBlocks(html: string): string {
 // text of its own, so nothing left open in one (a fence, a list) reaches the next. The classes are
 // styled in global.css and, for an exported document, in export/htmlTemplate.ts.
 function renderWithColumns(src: string, links = ''): string {
-    const lines = src.split('\n')
+    const lines = src.split(/\r?\n/)
     const blocks = findColumns(lines)
     if (!blocks.length) return renderText(src, links)
     // the addresses of `[text][name]` links serve the whole note, whichever part they are written in

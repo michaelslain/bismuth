@@ -59,7 +59,9 @@ function fenceStaysInColumn(lines: string[], from: number, to: number): boolean 
 }
 
 /** The outermost columns blocks of a note, in order. */
-export function findColumns(lines: string[]): ColumnsBlock[] {
+export function findColumns(own: string[]): ColumnsBlock[] {
+    // A note with Windows line ends has the same columns.
+    const lines = own.map(l => (l.endsWith('\r') ? l.slice(0, -1) : l))
     if (!lines.some(l => OPEN.test(l))) return []
     const blocks: ColumnsBlock[] = []
     // Every opener still waiting for its closer, outermost first.

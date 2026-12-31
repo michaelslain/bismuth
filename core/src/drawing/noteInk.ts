@@ -121,12 +121,14 @@ export function openItemCodeAt(text: string, line: number, lead: string): Closed
         const index = marks.findLastIndex(n => n < line - 1)
         if (index < 0 || line - 1 >= block.close) continue
         const { from } = block.columns[index]!
-        const own = openItemCodeAt(columnText(all, block.columns[index]!), line - from, lead)
-        if (!own) return null
-        return {
-            closed: editColumn(text, block, index, () => own.closed),
-            lineOf: n => (n > from ? from + own.lineOf(n - from) : n),
-        }
+        // Read once, from the text `editColumn` hands over, which may have its line ends taken off.
+        let own: Closed | null = null
+        const closed = editColumn(text, block, index, column => {
+            own = openItemCodeAt(column, line - from, lead)
+            return own?.closed ?? column
+        })
+        const found = own as Closed | null
+        return found && { closed, lineOf: n => (n > from ? from + found.lineOf(n - from) : n) }
     }
     return openItemCode(text, line, lead)
 }
@@ -152,6 +154,13 @@ function reading(text: string): { words: string[]; open: number } {
 
 /** How many fences of `text` nothing closes, its columns' own included. */
 export const openFences = (text: string): number => reading(text).open
+
+/** For the note's own text, then each column's: whether it ends in code that nothing closes. */
+export function codeAtEnds(text: string): boolean[] {
+    const lines = text.split('\n').map(l => l.replace(/\r$/, ''))
+    const columns = findColumns(lines).flatMap(b => b.columns)
+    return [openCode(text) !== null, ...columns.flatMap(c => codeAtEnds(columnText(lines, c)))]
+}
 
 /** Whether every line of `theirs` is in `mine`, counting repeats. */
 function holds(mine: string[], theirs: string[]): boolean {
@@ -221,7 +230,11 @@ export function editColumn(
 ): string {
     const lines = text.split('\n')
     const column = block.columns[index]!
-    const edited = edit(columnText(lines, column))
+    // Windows line ends that the rest of the note does not have are the column's own: it is edited without them.
+    const own = columnText(lines, column)
+    const windows = own !== '' && own.split('\n').every(l => l.endsWith('\r'))
+    const plain = edit(windows ? own.split('\n').map(l => l.replace(/\r+$/, '')).join('\n') : own)
+    const edited = windows ? plain.split('\n').map(l => l + '\r').join('\n') : plain
     if (column.from < column.to) lines.splice(column.from, column.to - column.from, ...edited.split('\n'))
     else {
         // an empty column: whatever is between its markers makes way, with a blank line at each

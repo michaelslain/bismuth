@@ -494,3 +494,8 @@ describe('renderMarkdown — mermaid fences', () => {
         expect(html).not.toContain('bismuth-tag')
     })
 })
+
+test('a link whose address is written under columns works with Windows line ends', () => {
+    const note = '<!-- columns -->\n\n[x][ref]\n\n<!-- column -->\n\nr\n\n<!-- /columns -->\n\n[ref]: https://e.com\n'
+    expect(renderMarkdown(note.replaceAll('\n', '\r\n'))).toContain('href="https://e.com"')
+})
