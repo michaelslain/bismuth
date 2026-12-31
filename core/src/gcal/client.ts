@@ -207,6 +207,17 @@ export async function getEvent(
     return JSON.parse(text) as GEvent
 }
 
+/** {@link getEvent}, or a bare `cancelled` event when Google does not know the id any more. */
+export async function findEvent(accessToken: string, calendarId: string, eventId: string): Promise<GEvent> {
+    const res = await fetch(eventsUrl(calendarId, eventId), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+    })
+    const text = await res.text()
+    if (res.status === 404 || res.status === 410) return { id: eventId, status: 'cancelled' }
+    if (!res.ok) throw new Error(`google calendar get ${res.status}: ${text}`)
+    return JSON.parse(text) as GEvent
+}
+
 /** Whether Google holds a deleted event under this id. False for an id it never had. */
 export async function wasDeleted(accessToken: string, calendarId: string, eventId: string): Promise<boolean> {
     const res = await fetch(eventsUrl(calendarId, eventId), {

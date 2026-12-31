@@ -38,7 +38,7 @@ Afterwards the same section shows the connected account and these controls.
 To sync a calendar other than your main one, paste its ID into **google calendar**. Find the ID in Google Calendar under Settings, Integrate calendar, Calendar ID. Changing the ID points the calendar at a different Google calendar: Bismuth drops its stored links to the old one, leaves the old calendar's events untouched, and does a full sync against the new one.
 
 To disconnect, use **disconnect** in the same section or the Disconnect Google Calendar command. Disconnecting revokes the token and erases the stored client credentials and every sync link; reconnecting asks for the client ID and secret again.
-A disconnect waits for a sync that is running. When another copy of Bismuth is syncing and does not finish within a minute, the disconnect fails with HTTP `409` and nothing changes.
+A disconnect waits for a sync that is running, and the command shows `Disconnecting from Google Calendar…` until it ends. When another copy of Bismuth is syncing and does not finish within a minute, the disconnect fails with HTTP `409` and nothing changes.
 Your events stay in both places, and after a reconnect [the next sync finds them again](#what-happens-when-the-sync-links-are-lost).
 
 ## How do I move an existing synced calendar to a `.base.jsonl` file?
@@ -65,7 +65,7 @@ A move that fails after the state was carried puts the state back where it was.
 
 A calendar whose sync links are missing or damaged keeps its events single: the next sync finds the Google event of each row again and links it. Links are lost when you disconnect, when the vault folder moves outside Bismuth, when `sync.json` is deleted or does not read, or when the calendar is pointed at another Google calendar and back.
 
-- An event is found by the row ID Bismuth stores on it in Google, however old it is. A copy made on Google carries the same ID; the event made first is the row's.
+- An event is found by the row ID Bismuth stores on it in Google, however old it is. A copy made on Google carries the same ID; the event made first is the row's, and the copy is an event of its own.
 - An event that says something else than its row is a conflict, and the [conflict policy](#what-happens-when-both-sides-changed-the-same-event) picks the version to keep.
 - An event without that ID is matched by its content: title, date, times, place, description and repeat all have to be equal. One that changed on either side in the meantime cannot be matched, and shows twice.
 - An event you deleted here while the links were lost comes back if it is within 90 days back and 365 days ahead, because nothing says it was yours to delete.
@@ -122,6 +122,7 @@ Anything else, such as "the second Tuesday", `BYSETPOS`, `COUNT`, `YEARLY`, `RDA
 - **Deleting a row deletes the event in Google.** A synced event removed from the base file, by you, by the CLI, or by replacing the file with one that lacks it, is deleted from Google on the next sync. Delete in either place on purpose.
 - **A deleted event in Google deletes the row.** A cancelled Google event removes the linked row on the next pull.
 - **Restoring a deleted row brings its Google event back.**
+- **An event duplicated in Google Calendar is a second event here.** The copy gets a row of its own, and editing or deleting one leaves the other as it is.
 - **A local edit is never written over a Google version Bismuth cannot represent.** The event counts as skipped.
 - **A calendar that does not read in full is not synced.** The sync fails with `PARSE_ERROR`, and nothing is sent to or deleted from Google.
 - **The Sync Google Calendar palette command names no calendar.** It only works when `googleCalendar.basePath` names a base; otherwise it fails with "no calendar base to sync". Use **sync now** in the calendar's settings, or `bismuth gcal sync <basePath>`.
@@ -206,15 +207,17 @@ The manifest key is `<realpath of the vault>::<base path>`, so a copy of a vault
 | B, push | inserts rows with no link and patches rows whose content signature changed |
 | C, delete | deletes the Google event of each link whose row is missing from the base |
 
-In phase A, a cancelled linked event deletes its row, an unmappable event counts as skipped, and a new event becomes a row with a fresh UUID. A linked event applies the remote change, or the conflict policy when both sides changed. An unlinked event carrying a known `bismuthId` re-links; when its content differs, that is a conflict. An unlinked event without one links to an unlinked row of equal content, one row each, and is stamped with its ID.
+In phase A, a cancelled linked event deletes its row, an unmappable event counts as skipped, and a new event becomes a row with a fresh UUID. A linked event applies the remote change, or the conflict policy when both sides changed. An unlinked event carrying the `bismuthId` of a row with no link re-links; when its content differs, that is a conflict. When that row has an event already, the unlinked one is a copy made on Google: it becomes a row with a fresh UUID and is stamped with that. An unlinked event without one links to an unlinked row of equal content, one row each, and is stamped with its ID.
 
-In phase B, inserts use a deterministic Google ID. A `409` on a cancelled event patches it back, and a `409` on a live one links it when the content matches, applies the conflict policy when it differs, and skips it when no row can hold it. A patch carries the stored etag; a `412` re-reads the event and applies the policy. A repeating event that Google holds in a form no row can hold is counted as skipped, not patched. A patch clears by name the time kind, repeat rule or category colour the row has dropped since the last sync.
+A row has one event. Two links to one row in `sync.json` are its event and a copy: before phase A, `releaseCopies` keeps the link of the event the row holds, which `keptBy` finds by comparing each `sig` with the row and with what its event says, and treats the other as an unlinked event. When nothing tells which one, both become rows and an edit waiting in the row is pushed as an event of its own. When the row is missing from the base, its event is deleted by the next sync, once the copy has a row.
+
+In phase B, inserts use a deterministic Google ID, and a second one when another row holds the event with the first. A `409` on a cancelled event patches it back, and a `409` on a live one links it when the content matches, applies the conflict policy when it differs, and skips it when no row can hold it. A patch carries the stored etag; a `412` re-reads the event and applies the policy. A repeating event that Google holds in a form no row can hold is counted as skipped, not patched. A patch clears by name the time kind, repeat rule or category colour the row has dropped since the last sync.
 
 In phase C, a `404` or `410` counts as success. A `412` takes the new etag, so the next sync deletes the event; under `googleWins` the next listing restores the row instead.
 
 #### After a full listing
 
-A listing without a sync token means the links may be lost, so between phases A and B `syncEvents` looks for the rows that still have no link in a listing of the whole calendar. It links by `bismuthId`, then by equal content for an event that has no `bismuthId`, and pulls nothing else from it. Of several events with one `bismuthId` it links one: the event the row was inserted as, else the one with the earliest `created`, else one of equal content. The listing is skipped when every row is linked, and a failure of it stops the sync before anything is sent.
+A listing without a sync token means the links may be lost, so between phases A and B `syncEvents` looks for the rows that still have no link in a listing of the whole calendar. It links by `bismuthId`, then by equal content for an event that has no `bismuthId`, and pulls nothing else from it. Of several events with one `bismuthId` it links one: the event the row was inserted as, else the one with the earliest `created`, else one of equal content. The others are copies: one inside the listed window becomes a row, one outside it stays out. The listing is skipped when every row is linked, and a failure of it stops the sync before anything is sent.
 
 An event that carries a row's `bismuthId` in a form no row can hold is linked without an etag or time, so the row is not pushed as a second event. An edit of such a row counts as skipped until the event has a form a row can hold.
 
@@ -247,4 +250,4 @@ Within a process, `index.ts` queues every `sync` behind the previous one, and ea
 
 All but status answer `403` through `onlyWhenGcalEnabled` when the core is not allowed to use Google. `POST /gcal/sync` returns `404` for a missing base and `400` when no base is named or the sync fails. Shapes are in the [HTTP API reference](../api/http-reference.md). In the app, `GcalConnectModal.tsx` polls `GET /gcal/status` every 1.5 seconds for up to 3 minutes while sign-in completes, and `GcalSyncPanel.tsx` writes the per-calendar keys through `POST /set-property`.
 
-Source: `core/src/gcal/index.ts`, `core/src/gcal/oauth.ts`, `core/src/gcal/pkce.ts`, `core/src/gcal/sync.ts`, `core/src/gcal/client.ts`, `core/src/gcal/map.ts`, `core/src/gcal/recurrence.ts`, `core/src/gcal/colors.ts`, `core/src/gcal/config.ts`, `core/src/gcal/discover.ts`, `core/src/gcal/state.ts`, `core/src/gcal/manifest.ts`, `core/src/gcal/moveSynced.ts`, `core/src/gcal/lock.ts`, `core/src/routes/gcal.ts`, `core/src/server/gcalTicker.ts`, `core/src/schema/settingsSchema.ts`, `app/src/GcalConnectModal.tsx`, `app/src/calendar/components/GcalSyncPanel.tsx`, `cli/src/commands/gcal.ts`
+Source: `core/src/gcal/index.ts`, `core/src/gcal/oauth.ts`, `core/src/gcal/pkce.ts`, `core/src/gcal/sync.ts`, `core/src/gcal/client.ts`, `core/src/gcal/map.ts`, `core/src/gcal/recurrence.ts`, `core/src/gcal/colors.ts`, `core/src/gcal/config.ts`, `core/src/gcal/discover.ts`, `core/src/gcal/state.ts`, `core/src/gcal/manifest.ts`, `core/src/gcal/moveSynced.ts`, `core/src/gcal/lock.ts`, `core/src/routes/gcal.ts`, `core/src/server/gcalTicker.ts`, `core/src/schema/settingsSchema.ts`, `app/src/GcalConnectModal.tsx`, `app/src/gcalDisconnect.ts`, `app/src/calendar/components/GcalSyncPanel.tsx`, `cli/src/commands/gcal.ts`

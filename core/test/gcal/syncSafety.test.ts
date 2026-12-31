@@ -8,6 +8,7 @@ import { rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDir } from '../helpers'
 import { syncEvents, type ConflictPolicy } from '../../src/gcal/sync'
+import { eventFieldsOf, googleEventId, signature } from '../../src/gcal/map'
 import { parseBaseFile } from '../../src/bases/parse'
 import { readManifest, writeManifest, manifestKey } from '../../src/gcal/manifest'
 
@@ -786,9 +787,10 @@ for (const days of [1, 3])
         g.seed('copy', { summary: 'A', start: { date: day(7) }, end: { date: day(7 + days) }, ...stamp })
         g.seed('abcde1', { summary: 'A', ...allDay(-120), ...stamp })
         write([{ id: 'abcde1', title: 'A', date: day(-120) }])
-        expect(await sync()).toMatchObject({ pushedNew: 0, pulledNew: 0 })
-        expect(rows()).toMatchObject([{ id: 'abcde1', date: day(-120) }])
-        write([])
+        const shown = days === 1 // one several days long fits no row
+        expect(await sync()).toMatchObject({ pushedNew: 0, pulledNew: shown ? 1 : 0 })
+        expect(rows()).toMatchObject([{ id: 'abcde1', date: day(-120) }, ...(shown ? [{ title: 'A', date: day(7) }] : [])])
+        write(rows().filter(r => r.id !== 'abcde1'))
         await sync()
         expect(g.live().map(e => e.id)).toEqual(['copy'])
     })
@@ -834,10 +836,14 @@ for (const days of [1, 7])
         g.seed('copy', { summary: 'A copy', start: { date: day(30) }, end: { date: day(30 + days) }, ...stamp })
         write([{ id: 'abcde1', title: 'A', date: day(3), localUpdated: '2026-01-01T00:00:00.000Z' }])
         await sync()
-        expect(rows()).toMatchObject([{ id: 'abcde1', title: 'A', date: day(3) }])
+        const shown = days === 1 // one several days long fits no row
+        expect(rows()).toMatchObject([
+            { id: 'abcde1', title: 'A', date: day(3) },
+            ...(shown ? [{ title: 'A copy', date: day(30) }] : []),
+        ])
         expect(g.events.get('copy')).toMatchObject({ summary: 'A copy' })
-        expect(Object.keys(links())).toEqual(['abcde1'])
-        write([])
+        expect(Object.keys(links()).sort()).toEqual(shown ? ['abcde1', 'copy'] : ['abcde1'])
+        write(rows().filter(r => r.id !== 'abcde1'))
         await sync()
         expect(g.live().map(e => e.id)).toEqual(['copy'])
     })
@@ -915,3 +921,441 @@ test('a listing of the whole calendar that fails stops the sync before anything 
     expect(await sync()).toMatchObject({ pushedNew: 0, relinked: 1 })
     expect(g.live()).toHaveLength(1)
 })
+
+// ---- An event duplicated on Google, which gives the copy the row id of the first ----
+
+const rowIdOf = (id: string) => links()[id]?.bismuthId
+/** A synced event made here or on Google, then duplicated there with `change`. */
+async function copied(madeHere: boolean, change: Ev = {}) {
+    if (madeHere) write([{ id: 'abcde1', title: 'Gym', date: day(3) }])
+    else g.seed('abcde1', { summary: 'Gym', ...allDay(3), created: '2025-01-01T00:00:00Z' })
+    await sync()
+    const { id: _, ...first } = g.events.get('abcde1')!
+    g.seed('copy', { ...first, created: '2025-02-01T00:00:00Z', ...change })
+}
+
+for (const madeHere of [true, false]) {
+    const where = madeHere ? 'here' : 'on Google'
+    test(`a copy of an event made ${where} is an event of its own: edits and a deletion of the first leave it`, async () => {
+        await copied(madeHere, allDay(5))
+        expect(await sync()).toMatchObject({ pulledNew: 1, pushedNew: 0, pushedUpdate: 0, deletedRemote: 0 })
+        expect(rows()).toMatchObject([{ title: 'Gym', date: day(3) }, { title: 'Gym', date: day(5) }])
+        const [first, copy] = rows()
+        expect(copy.id).not.toBe(first.id)
+        expect(stampOf('copy')).toBe(copy.id) // so a lost state finds each again
+        g.writes = 0
+        expect(await sync()).toMatchObject({ pulledNew: 0, pulledUpdate: 0 })
+        expect(g.writes).toBe(0)
+
+        write([{ ...first, title: 'Gym moved', localUpdated: '2099-01-01T00:00:00.000Z' }, copy])
+        await sync()
+        expect([g.events.get('abcde1')!.summary, g.events.get('copy')!.summary]).toEqual(['Gym moved', 'Gym'])
+        g.change('copy', { summary: 'Swim' })
+        await sync()
+        expect(rows().map(r => r.title)).toEqual(['Gym moved', 'Swim'])
+        write(rows().filter(r => r.id === copy.id))
+        await sync()
+        expect(g.live().map(e => e.id)).toEqual(['copy'])
+        expect(rows()).toMatchObject([{ id: copy.id, title: 'Swim' }])
+    })
+}
+
+test('two copies of one event, one of them unchanged, are two events', async () => {
+    await copied(true)
+    g.seed('copy2', { ...g.events.get('copy')!, ...allDay(9) })
+    expect(await sync()).toMatchObject({ pulledNew: 2 })
+    expect(new Set(rows().map(r => r.id)).size).toBe(3)
+    expect(rows().map(r => r.date)).toEqual([day(3), day(3), day(9)])
+})
+
+test('an event duplicated on Google and then deleted there leaves its copy', async () => {
+    await copied(true, allDay(5))
+    g.change('abcde1', { status: 'cancelled' })
+    expect(await sync()).toMatchObject({ deletedLocal: 1, pulledNew: 1, deletedRemote: 0 })
+    expect(rows()).toMatchObject([{ title: 'Gym', date: day(5) }])
+    await sync()
+    expect(g.live().map(e => e.id)).toEqual(['copy'])
+})
+
+test('a copy several days long stays off the calendar, and stays on Google when the first is deleted here', async () => {
+    await copied(true, { end: { date: day(8) } })
+    expect(await sync()).toMatchObject({ pulledNew: 0, skipped: 1 })
+    write([])
+    await sync()
+    expect(g.live().map(e => e.id)).toEqual(['copy'])
+})
+
+test('a lost state after a copy: each event finds its own row', async () => {
+    await copied(true, allDay(5))
+    await sync()
+    const before = rows()
+    writeManifest({ bases: {} }, home)
+    expect(await sync()).toMatchObject({ relinked: 2, pulledNew: 0, pushedNew: 0 })
+    expect(rows()).toEqual(before)
+    expect([rowIdOf('abcde1'), rowIdOf('copy')]).toEqual(before.map(r => String(r.id)))
+})
+
+test('a lost state, a copy that never got the id of its row: it is linked to it, not doubled', async () => {
+    await copied(true, allDay(5))
+    await sync()
+    const before = rows()
+    g.change('copy', { extendedProperties: { private: { bismuthId: 'abcde1' } } })
+    writeManifest({ bases: {} }, home)
+    expect(await sync()).toMatchObject({ relinked: 2, pulledNew: 0, pushedNew: 0 })
+    expect(rowIdOf('copy')).toBe(String(before[1].id))
+    expect(stampOf('copy')).toBe(before[1].id)
+})
+
+test('a copy whose row could not be written comes with the next sync', async () => {
+    await copied(true, allDay(5))
+    const whole = read()
+    g.meanwhile = () => writeFileSync(path(), '{"type":"base"\n{oops\n')
+    await expect(sync()).rejects.toThrow()
+    writeFileSync(path(), whole)
+    await sync()
+    expect(rows().map(r => r.date)).toEqual([day(3), day(5)])
+    expect(g.live()).toHaveLength(2)
+})
+
+/** The state an older sync left: the copy linked to the first one's row, as in sync. */
+async function hidden(change: Ev = {}) {
+    await copied(true, change)
+    const m = readManifest(home)
+    const bs = m.bases[manifestKey(vault, FILE)]
+    const copy = g.events.get('copy')!
+    bs.links.copy = { ...bs.links.abcde1, etag: copy.etag, updated: copy.updated }
+    bs.syncToken = `v${g.version}` // Google has no more news of it
+    writeManifest(m, home)
+}
+
+test('a copy hidden by an earlier sync is shown, and nothing of either is written over', async () => {
+    await hidden(allDay(5))
+    expect(await sync()).toMatchObject({ pulledNew: 1, pushedNew: 0, pushedUpdate: 0, deletedRemote: 0 })
+    expect(rows()).toMatchObject([{ id: 'abcde1', date: day(3) }, { title: 'Gym', date: day(5) }])
+    g.requests = 0
+    await sync()
+    expect(g.requests).toBe(1) // healed: only the listing
+    write(rows().slice(1))
+    await sync()
+    expect(g.live().map(e => e.id)).toEqual(['copy'])
+})
+
+test('a hidden copy the row took a change from keeps the row; the first event comes back with its own words', async () => {
+    await hidden()
+    const m = readManifest(home)
+    const bs = m.bases[manifestKey(vault, FILE)]
+    g.change('copy', { summary: 'Swim', ...allDay(5) })
+    write([{ id: 'abcde1', title: 'Swim', date: day(5) }])
+    bs.links.copy = {
+        bismuthId: 'abcde1',
+        etag: g.events.get('copy')!.etag,
+        updated: g.events.get('copy')!.updated,
+        sig: signature({ title: 'Swim', date: day(5) }),
+    }
+    bs.syncToken = `v${g.version}`
+    writeManifest(m, home)
+    await sync()
+    expect(g.events.get('abcde1')).toMatchObject({ summary: 'Gym', start: { date: day(3) } })
+    expect(g.events.get('copy')).toMatchObject({ summary: 'Swim', start: { date: day(5) } })
+    expect(rows().map(r => [r.title, r.date])).toEqual([['Swim', day(5)], ['Gym', day(3)]])
+    expect(rowIdOf('copy')).toBe('abcde1')
+})
+
+test('an edit made here while a copy is hidden goes to the first event alone', async () => {
+    await hidden()
+    write([{ id: 'abcde1', title: 'Gym moved', date: day(3), localUpdated: '2099-01-01T00:00:00.000Z' }])
+    await sync()
+    expect(g.live().map(e => [e.id, e.summary]).sort()).toEqual([['abcde1', 'Gym moved'], ['copy', 'Gym']])
+    expect(rows().map(r => r.title)).toEqual(['Gym moved', 'Gym'])
+})
+
+test('a row deleted here while a copy is hidden deletes its own event alone', async () => {
+    await hidden(allDay(5))
+    write([])
+    expect(await sync()).toMatchObject({ deletedRemote: 0, pulledNew: 1 })
+    expect(await sync()).toMatchObject({ deletedRemote: 1, pulledNew: 0 }) // once the copy is sure to have a row
+    expect(g.live().map(e => e.id)).toEqual(['copy'])
+    expect(rows()).toMatchObject([{ title: 'Gym', date: day(5) }])
+})
+
+for (const gone of ['abcde1', 'copy'])
+    test(`${gone} deleted on Google while the copy is hidden leaves the other`, async () => {
+        await hidden(allDay(5))
+        g.change(gone, { status: 'cancelled' })
+        await sync()
+        await sync()
+        const left = gone === 'copy' ? 'abcde1' : 'copy'
+        expect(g.live().map(e => e.id)).toEqual([left])
+        expect(rows().map(r => r.date)).toEqual([day(left === 'copy' ? 5 : 3)])
+    })
+
+test('a hidden copy Google no longer knows is forgotten', async () => {
+    await hidden()
+    g.events.delete('copy')
+    expect(await sync()).toMatchObject({ failed: 0, pulledNew: 0, deletedRemote: 0 })
+    expect(Object.keys(links())).toEqual(['abcde1'])
+    expect(rows()).toHaveLength(1)
+})
+
+test('a hidden copy that cannot be read stops the sync before anything is sent', async () => {
+    await hidden()
+    const answer = g.fetch
+    globalThis.fetch = (async (input: any, init: any) =>
+        /\/events\/copy$/.test(String(input)) ? new Response('busy', { status: 503 }) : answer(input, init)) as unknown as typeof fetch
+    write([])
+    g.writes = 0
+    await expect(sync()).rejects.toThrow('503')
+    expect(g.writes).toBe(0)
+    globalThis.fetch = answer
+    await sync()
+    await sync()
+    expect(g.live().map(e => e.id)).toEqual(['copy'])
+})
+
+for (const policy of ['lastWriteWins', 'googleWins', 'bismuthWins'] as const)
+    for (const category of [undefined, 'Work'])
+        test(`a copy linked as if it said what its row did does not take the row (${policy}, ${category ?? 'no category'})`, async () => {
+            write([{ id: 'abcde1', title: 'Gym', date: day(3), category }])
+            await sync(policy)
+            const { id: _, ...first } = g.events.get('abcde1')!
+            const copy = g.seed('copy', { ...first, ...allDay(5) })
+            const edited = { id: 'abcde1', title: 'Edited', date: day(3), category: 'Home', localUpdated: '2099-01-01T00:00:00.000Z' }
+            write([edited])
+            const m = readManifest(home)
+            const bs = m.bases[manifestKey(vault, FILE)]
+            bs.links.copy = { bismuthId: 'abcde1', etag: copy.etag, updated: copy.updated, sig: signature(edited) }
+            bs.syncToken = `v${g.version}`
+            writeManifest(m, home)
+            await sync(policy)
+            await sync(policy)
+            const said = (e: Ev) => [e.id, e.summary, e.start.date]
+            expect(g.live().map(said).sort()).toEqual([['abcde1', 'Edited', day(3)], ['copy', 'Gym', day(5)]])
+            expect(rows().map(r => [r.title, r.date])).toEqual([['Edited', day(3)], ['Gym', day(5)]])
+        })
+
+for (const how of ['broken', 'removed'] as const)
+    test(`a hidden copy survives its row deleted here and the base ${how} during the sync`, async () => {
+        await hidden(allDay(5))
+        write([])
+        const whole = read()
+        g.meanwhile = () => (how === 'broken' ? writeFileSync(path(), '{"type":"base"\n{oops\n') : rmSync(path()))
+        await sync().catch(() => {})
+        writeFileSync(path(), whole)
+        await sync()
+        await sync()
+        expect(g.live().map(e => e.id)).toEqual(['copy'])
+        expect(rows()).toMatchObject([{ title: 'Gym', date: day(5) }])
+    })
+
+test('a row that kept a copy, deleted here and brought back, takes no event of another row', async () => {
+    await hidden()
+    g.change('copy', { summary: 'Swim', ...allDay(5) })
+    write([{ id: 'abcde1', title: 'Swim', date: day(5) }])
+    const m = readManifest(home)
+    const bs = m.bases[manifestKey(vault, FILE)]
+    const { etag, updated } = g.events.get('copy')!
+    bs.links.copy = { bismuthId: 'abcde1', etag, updated, sig: signature({ title: 'Swim', date: day(5) }) }
+    bs.syncToken = `v${g.version}`
+    writeManifest(m, home)
+    await sync()
+    const both = rows()
+    for (let i = 0; i < 2; i++) {
+        write(both.filter(r => r.id !== 'abcde1'))
+        await sync()
+        write(both.map(r => ({ ...r, localUpdated: '2020-01-01T00:00:00.000Z' })))
+        await sync()
+    }
+    expect(rows().map(r => [r.id, r.title])).toEqual(both.map(r => [r.id, r.title]))
+    expect(g.live().map(e => e.summary).sort()).toEqual(['Gym', 'Swim'])
+})
+
+for (const change of [{}, allDay(5)])
+    test(`the first event gone from Google with no word of it, a copy ${'start' in change ? 'moved' : 'unchanged'}: the copy is shown as it is`, async () => {
+        await hidden(change)
+        g.events.delete('abcde1')
+        await sync()
+        await sync()
+        expect(g.live().map(e => e.id)).toEqual(['copy'])
+        expect(rows()).toMatchObject([{ title: 'Gym', date: day('start' in change ? 5 : 3) }])
+        expect(rows()).toHaveLength(1)
+    })
+
+test('an event and its hidden copy both gone from Google do not come back', async () => {
+    await hidden()
+    for (const id of ['abcde1', 'copy']) g.change(id, { status: 'cancelled' })
+    const m = readManifest(home)
+    m.bases[manifestKey(vault, FILE)].syncToken = `v${g.version}`
+    writeManifest(m, home)
+    await sync()
+    await sync()
+    expect(g.live()).toHaveLength(0)
+    expect(rows()).toHaveLength(0)
+})
+
+test('an old copy that never got the id of its row, and lost its link: it is linked again, not doubled', async () => {
+    g.windowed = true
+    await copied(true, allDay(5))
+    await sync()
+    const mine = String(rows()[1].id)
+    g.change('copy', { ...allDay(-300), extendedProperties: { private: { bismuthId: 'abcde1' } } })
+    write(rows().map(r => (r.id === mine ? { ...r, date: day(-300) } : r)))
+    const m = readManifest(home)
+    delete m.bases[manifestKey(vault, FILE)].links.copy
+    delete m.bases[manifestKey(vault, FILE)].syncToken
+    writeManifest(m, home)
+    expect(await sync()).toMatchObject({ pushedNew: 0 })
+    expect(rowIdOf('copy')).toBe(mine)
+    expect(g.live()).toHaveLength(2)
+})
+
+// A row is not always word for word what Google makes of it.
+const SHAPES = {
+    'all day': {},
+    'no end time': { startTime: '09:00' },
+    'spaces around its title': { title: ' Gym ' },
+    'a category no longer listed': { category: 'Old' },
+    'a weekly repeat that starts off its days': {
+        recurrence: JSON.stringify({
+            type: 'weekly',
+            startDate: day(3),
+            daysOfWeek: [(new Date(`${day(3)}T12:00:00Z`).getUTCDay() + 1) % 7],
+            seriesId: 's',
+        }),
+    },
+}
+for (const [shape, over] of Object.entries(SHAPES)) {
+    const row = { id: 'abcde1', title: 'Gym', date: day(3), notes: 'mine', ...over }
+    /** The row synced, and a copy of its event linked to it the way an older sync did, when the row said `linked`. */
+    const older = async (linked: Ev, copyChange: Ev = {}) => {
+        write([row])
+        await sync()
+        const { id: _, ...first } = g.events.get('abcde1')!
+        const copy = g.seed('copy', { ...first, ...copyChange })
+        write([linked])
+        const m = readManifest(home)
+        const bs = m.bases[manifestKey(vault, FILE)]
+        bs.links.copy = { bismuthId: 'abcde1', etag: copy.etag, updated: copy.updated, sig: signature(eventFieldsOf(linked)) }
+        bs.syncToken = `v${g.version}`
+        writeManifest(m, home)
+    }
+    const edited = { ...row, title: 'Edited', localUpdated: '2099-01-01T00:00:00.000Z' }
+    const told = (id: string) => String(g.events.get(id)!.summary).trim()
+    const both = async (first: string, copy: string) => {
+        await sync()
+        await sync()
+        expect([told('abcde1'), told('copy')]).toEqual([first, copy])
+        expect(rows().find(r => r.id === 'abcde1')).toMatchObject({ notes: 'mine' })
+        expect(rowIdOf('abcde1')).toBe('abcde1')
+        expect(rows()).toHaveLength(2)
+    }
+
+    test(`a hidden copy changed on Google, the row edited here (${shape}): each keeps its own`, async () => {
+        await older(row)
+        g.change('copy', { summary: 'Swim', location: 'Pool' })
+        write([edited])
+        await both('Edited', 'Swim')
+    })
+    test(`a copy linked with an edit it never had (${shape}): the edit reaches the first event`, async () => {
+        await older(edited, { summary: 'Copy words' })
+        await both('Edited', 'Copy words')
+    })
+    test(`a copy linked with an edit it never had, and the row edited again (${shape})`, async () => {
+        await older(edited, { summary: 'Copy words' })
+        write([{ ...edited, title: 'Edited twice' }])
+        await both('Edited twice', 'Copy words')
+    })
+    for (const how of ['deleted', 'unknown'])
+        for (const pending of [false, true])
+            test(`a hidden copy ${how} on Google (${shape}, ${pending ? 'an edit waiting' : 'no edit'}) leaves the row as it is`, async () => {
+                await older(pending ? edited : row, pending ? { summary: 'Copy words' } : {})
+                if (how === 'deleted') g.change('copy', { status: 'cancelled' })
+                else g.events.delete('copy')
+                await sync()
+                await sync()
+                expect(rows()).toMatchObject([pending ? edited : row])
+                expect(rows()).toHaveLength(1)
+                expect(told('abcde1')).toBe(pending ? 'Edited' : 'Gym')
+            })
+}
+
+test('a row inserted under its second id is found by it after a lost state', async () => {
+    const id2 = googleEventId('abcde1/2')
+    const stamp = { extendedProperties: { private: { bismuthId: 'abcde1' } } }
+    g.seed('abcde1', { summary: 'Gym', status: 'cancelled', ...allDay(3), ...stamp })
+    g.seed(id2, { summary: 'Swim', ...allDay(5), ...stamp })
+    write([{ id: 'abcde1', title: 'Swim edited', date: day(5), localUpdated: '2099-01-01T00:00:00.000Z' }])
+    await sync()
+    expect(g.live().map(e => [e.id, e.summary])).toEqual([[id2, 'Swim edited']])
+    expect(rows()).toHaveLength(1)
+})
+
+/** Under googleWins, an earlier sync's row with both its events changed on Google since: nothing tells which it holds. */
+async function bothChanged(first: Ev = {}) {
+    await hidden()
+    const events = [g.change('abcde1', { summary: 'First changed' }), g.change('copy', { summary: 'Copy changed' })]
+    const m = readManifest(home)
+    const bs = m.bases[manifestKey(vault, FILE)]
+    for (const ev of events)
+        bs.links[ev.id] = { bismuthId: 'abcde1', etag: ev.etag, updated: ev.updated, sig: signature({ title: ev.summary, date: day(3) }) }
+    bs.syncToken = `v${g.version}`
+    writeManifest(m, home)
+    if (first.end) g.change('abcde1', first)
+    const { id: _, ...fresh } = g.events.get('copy')!
+    g.seed('copy2', { ...fresh, summary: 'New copy', created: '2025-03-01T00:00:00Z' })
+}
+const editedRow = (title: string) => ({ id: 'abcde1', title, date: day(3), localUpdated: '2099-01-01T00:00:00.000Z' })
+const failOnce = async (how: 'broken' | 'removed') => {
+    const whole = read()
+    g.meanwhile = () => (how === 'broken' ? writeFileSync(path(), '{"type":"base"\n{oops\n') : rmSync(path()))
+    await sync('googleWins').catch(() => {})
+    writeFileSync(path(), whole)
+}
+const settled = async (all: string[], held = all) => {
+    for (let i = 0; i < 3; i++) await sync('googleWins')
+    expect(g.live().map(e => e.summary).sort()).toEqual([...all].sort())
+    expect(rows().map(r => r.title).sort()).toEqual([...held].sort())
+    expect(Object.keys(links())).toHaveLength(held.length)
+}
+const THREE = ['Copy changed', 'First changed', 'New copy']
+
+for (const act of ['edited', 'deleted'])
+    for (const fails of [undefined, 'broken', 'removed'] as const)
+        test(`googleWins, a hidden copy and its first event both changed, the row then ${act} here${fails ? `, the base ${fails} meanwhile` : ''}: neither is lost`, async () => {
+            await bothChanged()
+            write(act === 'edited' ? [editedRow('Edited')] : [])
+            if (fails) await failOnce(fails)
+            await settled(act === 'edited' ? [...THREE, 'Edited'] : THREE)
+        })
+
+test('the same, the row edited once more after a sync that could not write the base', async () => {
+    await bothChanged()
+    write([editedRow('Edited')])
+    await failOnce('broken')
+    write([editedRow('Edited twice')])
+    await settled([...THREE, 'Edited twice'])
+})
+
+test('the same, the first event several days long: the edit still gets an event', async () => {
+    await bothChanged({ end: { date: day(8) } })
+    write([editedRow('Edited')])
+    await settled([...THREE, 'Edited'], ['Copy changed', 'New copy', 'Edited'])
+})
+
+for (const policy of ['lastWriteWins', 'bismuthWins'] as const)
+    test(`a copy linked with words it never had and changed on Google since is not deleted with the row (${policy})`, async () => {
+        write([{ id: 'abcde1', title: 'Gym', date: day(3), startTime: '09:00' }])
+        await sync(policy)
+        const { id: _, ...first } = g.events.get('abcde1')!
+        const copy = g.seed('copy', first)
+        const m = readManifest(home)
+        const bs = m.bases[manifestKey(vault, FILE)]
+        const sig = signature({ title: 'Edited', date: day(3), startTime: '09:00' })
+        bs.links.copy = { bismuthId: 'abcde1', etag: copy.etag, updated: copy.updated, sig }
+        bs.syncToken = `v${g.version}`
+        writeManifest(m, home)
+        g.change('copy', { summary: 'Swim' })
+        write([])
+        for (let i = 0; i < 3; i++) await sync(policy)
+        expect(g.live().map(e => e.summary)).toContain('Swim')
+        expect(rows().map(r => r.title)).toContain('Swim')
+    })

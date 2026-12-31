@@ -143,6 +143,7 @@ import { setVaultGraph } from './graph/vaultGraph'
 import { viewCacheStructureSig } from './graph/graphStability'
 import type { GraphData } from '../../core/src/graph'
 import { companionTarget } from './companionTarget'
+import { disconnectGcal } from './gcalDisconnect'
 import { updateReasonMessage } from '../../core/src/updateReason'
 import { normalizeSidebarSections, otherSide } from '../../core/src/shellLayout'
 import type { NoteCandidate } from './editor/wikilink'
@@ -1504,14 +1505,7 @@ export default function App() {
         }
     }
     // Direct "Disconnect Google Calendar" command (revoke + wipe stored tokens).
-    const gcalDisconnect = async () => {
-        try {
-            await api.gcalDisconnect()
-            pushToast('Disconnected from Google Calendar')
-        } catch (e) {
-            pushFailureToast(`Disconnect failed: ${(e as Error).message}`, e)
-        }
-    }
+    const gcalDisconnect = () => disconnectGcal(api.gcalDisconnect)
     const newSpreadsheet = () => createAndOpen('sheet')
     const newDrawing = () => createAndOpen('draw')
     // The "+" create chooser: one menu listing every creatable artifact (note, folder,

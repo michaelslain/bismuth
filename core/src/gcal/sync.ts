@@ -34,6 +34,7 @@ import {
     insertEvent,
     patchEvent,
     getEvent,
+    findEvent,
     wasDeleted,
     deleteEvent,
     PreconditionFailed,
@@ -117,6 +118,9 @@ export interface SyncOpts {
 }
 
 const DAY_MS = 86_400_000
+
+/** The id a row is inserted under when the event with its {@link googleEventId} is not its own. */
+const secondEventId = (bid: string): string => googleEventId(`${bid}/2`)
 
 /** Build a category-name → Google colorId map from the base file's `categories` frontmatter. */
 export function categoryColorMap(
@@ -333,6 +337,14 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     // Google ids whose pulled change is only in memory until the base is written
     const unwritten = new Set<string>()
 
+    // Every category a row can have been synced with, none included
+    const configured = readBaseConfigRaw(text)?.categories
+    const categories = [
+        undefined,
+        ...(Array.isArray(configured) ? configured : []).map(c => String((c as { name?: unknown } | null)?.name ?? '')),
+        ...rows.map(r => eventFieldsOf(r.note).category),
+    ].filter((c, i, all) => all.indexOf(c) === i)
+
     const byBid = new Map<string, Row>()
     rows.forEach(r => {
         if (r.note.id != null) byBid.set(String(r.note.id), r)
@@ -362,10 +374,10 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     } else {
         listed = await listEvents(accessToken, calendarId, fullWindow)
     }
-    const events = listed.items
+    const events = [...listed.items]
 
     const res: SyncResult = {
-        total: events.length,
+        total: listed.items.length,
         pulledNew: 0,
         pulledUpdate: 0,
         pushedNew: 0,
@@ -463,11 +475,11 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     }
 
     // Which of several events with a row's id is its own: the one the row was inserted as, else the one made first, since
-    // a copy is made later; where Google does not say, one that reads as the row does.
-    const ownOf = (bid: string, row: Row, found: GEvent[]): GEvent => {
-        const inserted = found.find(ev => ev.id === googleEventId(bid))
+    // a copy is made later; where Google does not say, one that reads as the row does. The others are copies.
+    const ownOf = (bid: string, row: Row | undefined, found: GEvent[]): GEvent => {
+        const inserted = found.find(ev => ev.id === secondEventId(bid)) ?? found.find(ev => ev.id === googleEventId(bid))
         if (inserted || found.length === 1) return inserted ?? found[0]
-        const content = contentOf(row.note, timeZone)
+        const content = row && contentOf(row.note, timeZone)
         const differs = (ev: GEvent) => {
             const mapped = fromGoogle(ev)
             return mapped && signature(mapped) === content ? 0 : 1
@@ -476,35 +488,115 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         return [...found].sort((x, y) => made(x) - made(y) || differs(x) - differs(y))[0]
     }
 
+    // The events of no row here, in the listing (each gets a row) and beyond the time it covers (none does).
+    const strangers: Array<{ ev: GEvent; mapped: MappedEvent }> = []
+    const outside: typeof strangers = []
+
+    // A row has one event. Any other with its id is a copy made on Google: an event of its own, never this row's, or it
+    // would be hidden here, take the row's edits and be deleted with it.
     const relinkStamped = async () => {
+        const inListing = new Set(events.map(e => e.id))
         const unlinked = new Set(unlinkedRows().map(r => String(r.note.id)))
         for (const [bid, found] of claimed) {
-            const row = byBid.get(bid)!
-            if (deleteBids.has(bid)) continue
-            if (unlinked.has(bid)) {
-                const ev = ownOf(bid, row, found)
-                const mapped = fromGoogle(ev)
-                // Content that differs may be a copy's, when the event the row was inserted as was deleted on Google. The
-                // row does not take it: with no link, Phase B brings its own event back.
-                if (
-                    ev.id !== googleEventId(bid) &&
-                    (!mapped || signature(mapped) !== contentOf(row.note, timeZone)) &&
-                    (await wasDeleted(accessToken, calendarId, googleEventId(bid)))
-                )
-                    continue
-                if (mapped) adopt(ev, row, mapped)
-                // No row can hold it (made several days long on Google). Linked all the same, or the row would be pushed
-                // as a second event; with no etag or time, since nothing of it was taken. An event with the id an insert
-                // would use needs no link: Google refuses the insert.
-                else if (ev.id !== googleEventId(bid)) bs.links[ev.id] = { bismuthId: bid, sig: sigOfNote(row.note) }
-                continue
-            }
+            // A row that let all its events go has none, unless an earlier try of this sync already pushed one for it.
+            const possible = apart.has(bid)
+                ? found.filter(ev => ev.id === secondEventId(bid))
+                : found
+            const own = unlinked.has(bid) && possible.length ? await linkOwn(bid, byBid.get(bid)!, possible) : undefined
             for (const ev of found) {
-                if (!fromGoogle(ev)) continue
-                bs.links[ev.id] = { bismuthId: bid, etag: ev.etag, updated: ev.updated, sig: sigOfNote(row.note) }
-                res.relinked++
+                const mapped = ev !== own && fromGoogle(ev)
+                if (mapped) (inListing.has(ev.id) ? strangers : outside).push({ ev, mapped })
             }
         }
+    }
+
+    /** Link a row that has no link to its own event among those with its id. Undefined when all of them are copies. */
+    const linkOwn = async (bid: string, row: Row, found: GEvent[]): Promise<GEvent | undefined> => {
+        const ev = ownOf(bid, row, found)
+        const mapped = fromGoogle(ev)
+        // Content that differs may be a copy's, when the event the row was inserted as was deleted on Google. The
+        // row does not take it: with no link, Phase B brings its own event back.
+        if (
+            ev.id !== googleEventId(bid) &&
+            ev.id !== secondEventId(bid) &&
+            (!mapped || signature(mapped) !== contentOf(row.note, timeZone)) &&
+            (await wasDeleted(accessToken, calendarId, googleEventId(bid)))
+        )
+            return undefined
+        if (mapped) adopt(ev, row, mapped)
+        // No row can hold it (made several days long on Google). Linked all the same, or the row would be pushed
+        // as a second event; with no etag or time, since nothing of it was taken. An event with the id an insert
+        // would use needs no link: Google refuses the insert.
+        else if (ev.id !== googleEventId(bid)) bs.links[ev.id] = { bismuthId: bid, sig: sigOfNote(row.note) }
+        return ev
+    }
+
+    // Sync state can hold two links to one row, its event's and a copy's. The row keeps one event; the other loses its link,
+    // so Phase A meets it as an event with no link and it gets a row of its own.
+    const released = new Map<string, string>() // the event let go → the event its row keeps, itself when it keeps none
+    const apart = new Set<string>() // the rows that kept none
+    const releaseCopies = async () => {
+        const byRow = new Map<string, string[]>()
+        for (const [id, link] of Object.entries(bs.links))
+            byRow.set(link.bismuthId, [...(byRow.get(link.bismuthId) ?? []), id])
+        const inListing = new Map(events.map(e => [e.id, e]))
+        for (const [bid, ids] of byRow) {
+            if (ids.length < 2) continue
+            const found: GEvent[] = []
+            for (const id of ids) found.push(inListing.get(id) ?? (await findEvent(accessToken, calendarId, id)))
+            const own = keptBy(bid, byBid.get(bid), found)
+            for (const ev of found) {
+                if (ev !== own) {
+                    delete bs.links[ev.id]
+                    released.set(ev.id, own?.id ?? ev.id)
+                    if (!own) apart.add(bid)
+                }
+                // Phase A deletes the row of an event that is gone
+                if (!inListing.has(ev.id) && (ev !== own || ev.status === 'cancelled')) events.push(ev)
+            }
+        }
+    }
+
+    /** Which of the events linked to one row the row holds: the wrong one would be written over with the row. A copy may
+     *  have been linked with the row's own signature, whatever it said itself, so a signature is held against its event.
+     *  Undefined when nothing tells: each event then gets a row, and an edit waiting in this row an event of its own. */
+    const keptBy = (bid: string, row: Row | undefined, found: GEvent[]): GEvent | undefined => {
+        const linkOf = (ev: GEvent) => bs.links[ev.id]
+        const contentHeld = (ev: GEvent): MappedEvent | null =>
+            ev.start ? fromGoogle({ ...asOurs(ev, linkOf(ev)), status: 'confirmed' }) : null
+        // The signature holds the category and Google does not, so each one is tried. False says little: a row is not
+        // always word for word what Google makes of it.
+        const isTrue = (ev: GEvent): boolean => {
+            const held = contentHeld(ev)
+            return !!held && categories.some(category => signature({ ...held, category }) === linkOf(ev).sig)
+        }
+        const isUnchanged = (ev: GEvent) => !!linkOf(ev).updated && ev.updated === linkOf(ev).updated
+        const isGone = (ev: GEvent) => ev.status === 'cancelled'
+        const rowSig = row && sigOfNote(row.note)
+        const rowContent = row && contentOf(row.note, timeZone)
+        const isFalse = (ev: GEvent): boolean => {
+            const held = isUnchanged(ev) && !isGone(ev) && linkOf(ev).sig === rowSig && contentHeld(ev)
+            return !!held && !!rowContent && signature(held) !== rowContent
+        }
+        const orAll = (some: GEvent[], all: GEvent[]) => (some.length ? some : all)
+
+        const pushed = found.find(ev => ev.id === secondEventId(bid) && !isGone(ev))
+        if (pushed) return pushed // only this row is ever inserted under that id
+        const first = ownOf(bid, row, found)
+        // A copy deleted on Google takes the row with it only when it is sure that the row held the copy.
+        const possible = orAll(found.filter(ev => !isFalse(ev) && (ev === first || !isGone(ev) || isTrue(ev))), found)
+        const inSync = possible.filter(ev => linkOf(ev).sig === rowSig)
+        if (inSync.length) return ownOf(bid, row, orAll(inSync.filter(ev => !isGone(ev)), inSync))
+        // The row was edited or deleted here since: it held the content of the link written last, if that is true of it.
+        if (new Set(possible.map(ev => linkOf(ev).sig)).size === 1) return ownOf(bid, row, possible)
+        // Where Google always wins, a row whose events both changed took the one listed last, which nothing here tells.
+        const liveSigs = new Set(possible.filter(ev => !isGone(ev)).map(ev => linkOf(ev).sig))
+        if (policy === 'googleWins' && liveSigs.size > 1) return undefined
+        const credible = possible.filter(ev => isTrue(ev) || !isUnchanged(ev))
+        if (!credible.length) return ownOf(bid, row, possible)
+        const latest = credible.reduce((x, y) => ((linkOf(y).updated ?? '') > (linkOf(x).updated ?? '') ? y : x))
+        if (!isTrue(latest) && !isGone(latest)) return undefined // changed on Google since: its signature cannot be checked
+        return ownOf(bid, row, credible.filter(ev => linkOf(ev).sig === linkOf(latest).sig))
     }
 
     const unlinkedRows = (): Row[] => {
@@ -531,13 +623,14 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             const row = byContent.get(signature(mapped))?.shift()
             if (!row) return true
             adopt(ev, row, mapped) // a colour may still differ
-            if (!readBid(ev)) toStamp.push({ gcalId: ev.id, bid: String(row.note.id) })
+            const stamp = readBid(ev) // a copy still has the id of the row it was copied from
+            if (!stamp || byBid.has(stamp)) toStamp.push({ gcalId: ev.id, bid: String(row.note.id) })
             return false
         })
     }
 
     // ---- Phase A: reconcile remote → local ----
-    const strangers: Array<{ ev: GEvent; mapped: MappedEvent }> = []
+    await releaseCopies()
     for (const listed of events) {
         const link = bs.links[listed.id]
         const ev = link ? asOurs(listed, link) : listed
@@ -625,7 +718,6 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
     // Without a sync token the links may be lost, and the listing covers a limited time: a row pulled from an event
     // outside it has no link, and pushing it would make the event a second time. Look through the whole calendar
     // first. Nothing else found there is pulled.
-    const outside: typeof strangers = []
     if (!changesOnly && unlinkedRows().length) {
         const seen = new Set(events.map(e => e.id))
         const wanted = new Set(unlinkedRows().map(r => String(r.note.id)))
@@ -633,10 +725,11 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         for (const ev of everything.items) {
             if (seen.has(ev.id) || bs.links[ev.id] || ev.status === 'cancelled') continue
             const bid = readBid(ev)
-            // One with another id is a copy of a linked row's event, or another calendar base's.
+            // One with the id of a linked row is a copy, whose own row may have lost its link; one with an id unknown here
+            // is another calendar base's.
             if (bid) {
                 if (wanted.has(bid)) claimStamped(ev)
-                continue
+                if (wanted.has(bid) || !byBid.has(bid)) continue
             }
             const mapped = fromGoogle(ev)
             if (mapped) outside.push({ ev, mapped })
@@ -680,12 +773,15 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
             if (!entry) {
                 // Insert with a deterministic id + bismuthId stamp. If the event already exists on
                 // Google (lost link / crash), Google returns 409 → re-link instead of duplicating.
+                // When a row took over a copy, the event with its deterministic id is another row's: a second id then.
+                const holder = bs.links[googleEventId(bid)]?.bismuthId
+                const gid = apart.has(bid) || (holder && holder !== bid) ? secondEventId(bid) : googleEventId(bid)
                 try {
                     const ev = await insertEvent(
                         accessToken,
                         calendarId,
                         stamped(toGoogle(fields, timeZone, colorMap), bid),
-                        googleEventId(bid),
+                        gid,
                     )
                     bs.links[ev.id] = {
                         bismuthId: bid,
@@ -697,7 +793,6 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
                     continue
                 } catch (e) {
                     if (!(e instanceof DuplicateId)) throw e
-                    const gid = googleEventId(bid)
                     let ev = await getEvent(accessToken, calendarId, gid)
                     if (ev.status === 'cancelled') {
                         // Google keeps a deleted event's id: a restored row is brought back under it.
@@ -824,8 +919,10 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
         if (!deleteBids.has(String(row.note.id ?? '')))
             currentBids.add(String(row.note.id ?? ''))
     for (const row of newRows) currentBids.add(String(row.note.id ?? ''))
+    const keepers = new Set(released.values())
     for (const [gcalId, link] of Object.entries(bs.links)) {
         if (currentBids.has(link.bismuthId)) continue
+        if (keepers.has(gcalId)) continue // the next sync deletes it, when its copy is sure to have a row
         try {
             await deleteEvent(accessToken, calendarId, gcalId, link.etag)
             delete bs.links[gcalId]
@@ -914,6 +1011,8 @@ export async function syncEvents(opts: SyncOpts): Promise<SyncResult> {
                 if (linksBefore[id]) bs.links[id] = linksBefore[id]
                 else delete bs.links[id]
             }
+            // A copy linked again goes as its row's event would, so that one stays linked too: the next sync tells them apart.
+            for (const own of released.values()) bs.links[own] ??= linksBefore[own]
         } else {
             if (listed.nextSyncToken) bs.syncToken = listed.nextSyncToken // enable next incremental sync
             bs.lastSyncAt = new Date().toISOString()
